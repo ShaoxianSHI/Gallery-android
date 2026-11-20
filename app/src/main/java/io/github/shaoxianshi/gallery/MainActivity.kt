@@ -291,20 +291,47 @@ fun GalleryApp() {
             scope.launch {
                 scanning = true
                 scanError = null
-                val result = withContext(Dispatchers.IO) {
-                    val scanned = SafPhotoScanner.scan(context, Uri.parse(libraryUri))
-                    if (scanned.ok) {
-                        photoDao.syncAll(scanned.photos.map { it.toEntity() })
-                    }
-                    scanned
+                val structural = withContext(Dispatchers.IO) {
+                    SafPhotoScanner.scan(
+                        context = context,
+                        treeUri = Uri.parse(libraryUri),
+                        withMetadata = false,
+                    )
                 }
-                photos = result.photos
-                folderCount = result.folderCount
-                scanError = result.error
+                if (!structural.ok) {
+                    scanError = structural.error
+                    scanning = false
+                    return@launch
+                }
+                photos = structural.photos
+                folderCount = structural.folderCount
                 scanning = false
-                if (result.ok) {
-                    lastScanAt = System.currentTimeMillis()
-                    AppSettings.saveLastScan(context, lastScanAt)
+                android.util.Log.d(
+                    "Gallery",
+                    "scan structure: ${structural.photos.size} items, ${structural.folderCount} folders",
+                )
+                lastScanAt = System.currentTimeMillis()
+                AppSettings.saveLastScan(context, lastScanAt)
+                withContext(Dispatchers.IO) {
+                    photoDao.syncAll(structural.photos.map { it.toEntity() })
+                }
+
+                // 第二阶段：网格已经可用，再分批补 EXIF / GPS / 视频时长。
+                for (batch in structural.photos.chunked(16)) {
+                    val enriched = withContext(Dispatchers.IO) {
+                        batch.map { SafPhotoScanner.enrich(context, it) }
+                    }
+                    val alive = enriched.associateBy { it.relPath }
+                    photos = photos.map { alive[it.relPath] ?: it }
+                    val currentPaths = photos.mapTo(HashSet()) { it.relPath }
+                    withContext(Dispatchers.IO) {
+                        photoDao.upsertAll(
+                            enriched
+                                .filter { it.relPath in currentPaths }
+                                .map { it.toEntity() },
+                        )
+                    }
+                    android.util.Log.d("Gallery", "enriched ${enriched.size} items")
                 }
             }
         }

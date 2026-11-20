@@ -76,9 +76,13 @@ object SafPhotoScanner {
         Document.COLUMN_LAST_MODIFIED,
     )
 
-    fun scan(context: Context, treeUri: Uri): ScanResult {
+    fun scan(
+        context: Context,
+        treeUri: Uri,
+        withMetadata: Boolean = true,
+    ): ScanResult {
         return try {
-            scanOrThrow(context, treeUri)
+            scanOrThrow(context, treeUri, withMetadata)
         } catch (error: Exception) {
             ScanResult(
                 photos = emptyList(),
@@ -88,9 +92,38 @@ object SafPhotoScanner {
         }
     }
 
+    /**
+     * 第二阶段：给一张已经进索引的照片补 EXIF / GPS / 视频时长。
+     * 失败就原样返回，不影响结构网格。
+     */
+    fun enrich(context: Context, photo: ScannedPhoto): ScannedPhoto {
+        return runCatching {
+            val metadata = SafMetadataReader.read(context, photo.uri, photo.mimeType)
+            val place = if (metadata.latitude != null && metadata.longitude != null) {
+                PlaceCatalog.nearest(context, metadata.latitude, metadata.longitude)
+            } else {
+                null
+            }
+            photo.copy(
+                capturedAt = metadata.capturedAt ?: photo.capturedAt,
+                camera = metadata.camera ?: photo.camera,
+                lens = metadata.lens ?: photo.lens,
+                width = metadata.width ?: photo.width,
+                height = metadata.height ?: photo.height,
+                city = place?.city ?: photo.city,
+                region = place?.region ?: photo.region,
+                country = place?.country ?: photo.country,
+                latitude = metadata.latitude ?: photo.latitude,
+                longitude = metadata.longitude ?: photo.longitude,
+                durationMs = metadata.durationMs ?: photo.durationMs,
+            )
+        }.getOrDefault(photo)
+    }
+
     private fun scanOrThrow(
         context: Context,
         treeUri: Uri,
+        withMetadata: Boolean,
     ): ScanResult {
         val resolver: ContentResolver = context.contentResolver
         val rootId = DocumentsContract.getTreeDocumentId(treeUri)
@@ -129,8 +162,12 @@ object SafPhotoScanner {
                         treeUri,
                         documentId,
                     )
-                    val metadata = SafMetadataReader.read(context, documentUri, mime)
-                    val place = if (metadata.latitude != null && metadata.longitude != null) {
+                    val metadata = if (withMetadata) {
+                        SafMetadataReader.read(context, documentUri, mime)
+                    } else {
+                        SafMetadataReader.Metadata()
+                    }
+                    val place = if (withMetadata && metadata.latitude != null && metadata.longitude != null) {
                         PlaceCatalog.nearest(context, metadata.latitude, metadata.longitude)
                     } else {
                         null
