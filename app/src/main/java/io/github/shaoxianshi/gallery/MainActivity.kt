@@ -348,23 +348,48 @@ fun GalleryApp() {
     }
 
     val notificationPermissionLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.RequestPermission(),
+        contract = ActivityResultContracts.RequestMultiplePermissions(),
     ) {
         pendingNotificationScan = false
         startScanInternal()
     }
 
     val startScan: () -> Unit = {
-        val needsPermission = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
-            ContextCompat.checkSelfPermission(
+        val permissions = mutableListOf<String>()
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            if (ContextCompat.checkSelfPermission(
+                    context,
+                    Manifest.permission.POST_NOTIFICATIONS,
+                ) != PackageManager.PERMISSION_GRANTED
+            ) {
+                permissions += Manifest.permission.POST_NOTIFICATIONS
+            }
+            if (ContextCompat.checkSelfPermission(
+                    context,
+                    Manifest.permission.READ_MEDIA_IMAGES,
+                ) != PackageManager.PERMISSION_GRANTED
+            ) {
+                permissions += Manifest.permission.READ_MEDIA_IMAGES
+            }
+            if (ContextCompat.checkSelfPermission(
+                    context,
+                    Manifest.permission.READ_MEDIA_VIDEO,
+                ) != PackageManager.PERMISSION_GRANTED
+            ) {
+                permissions += Manifest.permission.READ_MEDIA_VIDEO
+            }
+        } else if (ContextCompat.checkSelfPermission(
                 context,
-                Manifest.permission.POST_NOTIFICATIONS,
+                Manifest.permission.READ_EXTERNAL_STORAGE,
             ) != PackageManager.PERMISSION_GRANTED
-        if (needsPermission) {
-            pendingNotificationScan = true
-            notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
-        } else {
+        ) {
+            permissions += Manifest.permission.READ_EXTERNAL_STORAGE
+        }
+        if (permissions.isEmpty()) {
             startScanInternal()
+        } else {
+            pendingNotificationScan = true
+            notificationPermissionLauncher.launch(permissions.toTypedArray())
         }
     }
 

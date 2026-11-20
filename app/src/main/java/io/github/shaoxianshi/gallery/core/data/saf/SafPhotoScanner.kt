@@ -1,10 +1,15 @@
 package io.github.shaoxianshi.gallery.core.data.saf
 
+import android.Manifest
 import android.content.ContentResolver
 import android.content.Context
+import android.content.pm.PackageManager
 import android.net.Uri
+import android.os.Build
 import android.provider.DocumentsContract
 import android.provider.DocumentsContract.Document
+import android.provider.MediaStore
+import androidx.core.content.ContextCompat
 import io.github.shaoxianshi.gallery.core.collation.PinyinKey
 import io.github.shaoxianshi.gallery.core.data.places.PlaceCatalog
 import java.time.Instant
@@ -83,6 +88,10 @@ object SafPhotoScanner {
         treeUri: Uri,
         withMetadata: Boolean = true,
     ): ScanResult {
+        if (!withMetadata) {
+            scanMediaStore(context, treeUri)?.let { return it }
+            android.util.Log.d("Gallery", "media store fast path unavailable; fallback SAF")
+        }
         return try {
             scanOrThrow(context, treeUri, withMetadata)
         } catch (error: Exception) {
@@ -91,6 +100,122 @@ object SafPhotoScanner {
                 folderCount = 0,
                 error = error.message ?: error::class.java.simpleName,
             )
+        }
+    }
+
+    /**
+     * 快速路径：库在 primary 存储、且已授予媒体读取权限时，直接查 MediaStore。
+     *
+     * 10,000 个文件用 SAF 逐行走 cursor 要一分多钟；MediaStore 是系统索引，通常几秒。
+     * 拿不到权限、不是 primary、或查询为空时返回 null，调用方退回 SAF。
+     */
+    private fun scanMediaStore(context: Context, treeUri: Uri): ScanResult? {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return null
+        if (!hasMediaReadPermission(context)) return null
+        return runCatching {
+            val treeId = DocumentsContract.getTreeDocumentId(treeUri)
+            val separator = treeId.indexOf(':')
+            if (separator <= 0) return null
+            if (treeId.substring(0, separator) != "primary") return null
+            val rootPath = treeId.substring(separator + 1).trim('/')
+            val prefix = if (rootPath.isEmpty()) "" else "$rootPath/"
+            val collection = MediaStore.Files.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
+            val projection = mutableListOf(
+                MediaStore.Files.FileColumns.DISPLAY_NAME,
+                MediaStore.Files.FileColumns.MIME_TYPE,
+                MediaStore.Files.FileColumns.SIZE,
+                MediaStore.Files.FileColumns.DATE_MODIFIED,
+                MediaStore.Files.FileColumns.RELATIVE_PATH,
+            ).apply {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                    add(MediaStore.Files.FileColumns.IS_TRASHED)
+                }
+            }.toTypedArray()
+            val selection = if (prefix.isEmpty()) {
+                null
+            } else {
+                "${MediaStore.Files.FileColumns.RELATIVE_PATH} LIKE ?"
+            }
+            val selectionArgs = if (prefix.isEmpty()) null else arrayOf("$prefix%")
+            val photos = mutableListOf<ScannedPhoto>()
+            context.contentResolver.query(
+                collection,
+                projection,
+                selection,
+                selectionArgs,
+                null,
+            )?.use { cursor ->
+                val nameIndex = cursor.getColumnIndexOrThrow(
+                    MediaStore.Files.FileColumns.DISPLAY_NAME,
+                )
+                val mimeIndex = cursor.getColumnIndexOrThrow(
+                    MediaStore.Files.FileColumns.MIME_TYPE,
+                )
+                val sizeIndex = cursor.getColumnIndexOrThrow(
+                    MediaStore.Files.FileColumns.SIZE,
+                )
+                val modifiedIndex = cursor.getColumnIndexOrThrow(
+                    MediaStore.Files.FileColumns.DATE_MODIFIED,
+                )
+                val relativeIndex = cursor.getColumnIndexOrThrow(
+                    MediaStore.Files.FileColumns.RELATIVE_PATH,
+                )
+                val trashedIndex = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                    cursor.getColumnIndexOrThrow(MediaStore.Files.FileColumns.IS_TRASHED)
+                } else {
+                    -1
+                }
+                while (cursor.moveToNext()) {
+                    if (trashedIndex >= 0 && cursor.getInt(trashedIndex) != 0) continue
+                    val name = cursor.getString(nameIndex) ?: continue
+                    val mime = cursor.getString(mimeIndex) ?: ""
+                    val size = cursor.getLong(sizeIndex)
+                    if (!isMedia(name, mime)) continue
+                    val relative = cursor.getString(relativeIndex) ?: ""
+                    val relFolder = relative.removePrefix(prefix).removeSuffix("/")
+                    val relPath = if (relFolder.isEmpty()) name else "$relFolder/$name"
+                    val documentId = "primary:$relative$name"
+                    photos += ScannedPhoto(
+                        uri = DocumentsContract.buildDocumentUriUsingTree(treeUri, documentId),
+                        name = name,
+                        relPath = relPath,
+                        folder = relFolder,
+                        mimeType = mime,
+                        size = size,
+                        lastModified = cursor.getLong(modifiedIndex) * 1000L,
+                        namePinyin = PinyinKey.of(name),
+                    )
+                }
+            }
+            if (photos.isEmpty()) {
+                android.util.Log.d("Gallery", "media store fast path: 0 rows")
+                null
+            } else {
+                android.util.Log.d("Gallery", "media store fast path: ${photos.size} rows")
+                photos.sortBy { it.namePinyin ?: PinyinKey.of(it.name) }
+                ScanResult(
+                    photos = photos,
+                    folderCount = photos.map { it.folder }
+                        .filter { it.isNotBlank() }
+                        .distinct()
+                        .size,
+                )
+            }
+        }.getOrNull()
+    }
+
+    private fun hasMediaReadPermission(context: Context): Boolean {
+        val permissions = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            arrayOf(
+                Manifest.permission.READ_MEDIA_IMAGES,
+                Manifest.permission.READ_MEDIA_VIDEO,
+            )
+        } else {
+            arrayOf(Manifest.permission.READ_EXTERNAL_STORAGE)
+        }
+        return permissions.all {
+            ContextCompat.checkSelfPermission(context, it) ==
+                PackageManager.PERMISSION_GRANTED
         }
     }
 
