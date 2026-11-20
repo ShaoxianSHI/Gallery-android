@@ -43,4 +43,52 @@
     <string name="viewer_close">Close</string>
     <string name="viewer_share">Share</string>
     <string name="viewer_counter">%1$d / %2$d</string>
+    <string name="date_filter">Date: %1$s</string>
+
+    <string name="settings_title">Settings</string>
+    <string name="settings_close">Close</string>
+    <string name="settings_library">Current library</string>
+    <string name="settings_no_library">No library selected</string>
+    <string name="settings_change">Pick another</string>
+    <string name="settings_clear">Clear</string>
+    <string name="settings_rescan">Rescan</string>
+    <string name="settings_nav">Bottom navigation</string>
+    <string name="settings_nav_hint">Photos must stay; the others can be hidden.</string>
+    <string name="settings_columns">Grid columns: %1$d</string>
+    <string name="settings_viewer">Viewer buttons</string>
+    <string name="settings_share">Share</string>
+    <string name="settings_edit">Edit</string>
+    <string name="settings_delete">Delete</string>
+    <string name="settings_about">About</string>
+    <string name="settings_about_text">Gallery Android 0.1.0. Local-first and read-only-first; photos stay in your folder.</string>
+
+    <string name="search_title">Search</string>
+    <string name="search_hint">File name, or #camera Canon</string>
+    <string name="search_syntax_hint">Supports: #name, #folder, #format, #size &gt;10MB, #date 2026-11</string>
+    <string name="search_start">Type a keyword to search</string>
+    <string name="search_results">Found %1$d items</string>
+
+    <string name="calendar_title">Calendar</string>
+    <string name="calendar_month">%1$d / %2$d</string>
+    <string name="calendar_today">Today</string>
+    <string name="viewer_edit">Edit</string>
+    <string name="viewer_delete">Delete</string>
+    <string name="cancel">Cancel</string>
+    <string name="delete_confirm_title">Delete this item?</string>
+    <string name="delete_confirm_text">This permanently deletes it from the current folder and cannot be undone. Synced folders will propagate the change on the next OneSync run.</string>
+    <string name="delete_confirm_action">Delete</string>
+    <string name="delete_failed">Failed to delete %1$s</string>
+    <string name="edit_unavailable">No photo editor found</string>
+    <string name="selected_count">%1$d selected</string>
+    <string name="selection_share">Share</string>
+    <string name="selection_delete">Delete</string>
+    <string name="selection_cancel">Cancel</string>
+    <string name="delete_many_confirm_text">This permanently deletes %1$d items from the current folder and cannot be undone.</string>
+    <string name="delete_some_failed">Deleted %1$d, failed to delete %2$d</string>
+    <string name="sort_name">Name</string>
+    <string name="sort_date">Date</string>
+    <string name="sort_size">Size</string>
+    <string name="viewer_play">Slideshow</string>
+    <string name="viewer_pause">Pause slideshow</string>
+    <string name="viewer_info">%1$s · %2$s</string>
 </resources>

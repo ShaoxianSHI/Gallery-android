@@ -1,7 +1,9 @@
 package io.github.shaoxianshi.gallery.core.data.settings
 
 import android.content.Context
+import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import kotlinx.coroutines.flow.first
@@ -11,11 +13,15 @@ private val Context.galleryDataStore by preferencesDataStore(name = "gallery")
 /**
  * 应用级设置。**设备本地，不进 `.gallery/`**。
  *
- * 现在只存上次打开的库；导航配置、语言、删除偏好以后也放这里。
  * 与桌面端的 app-level / library-level 拆分保持一致。
  */
 object AppSettings {
     private val LIBRARY_URI = stringPreferencesKey("library_uri")
+    private val NAV_TABS = stringPreferencesKey("nav_tabs")
+    private val GRID_COLUMNS = intPreferencesKey("grid_columns")
+    private val VIEWER_SHARE = booleanPreferencesKey("viewer_share")
+    private val VIEWER_EDIT = booleanPreferencesKey("viewer_edit")
+    private val VIEWER_DELETE = booleanPreferencesKey("viewer_delete")
 
     suspend fun loadLibraryUri(context: Context): String {
         return context.galleryDataStore.data.first()[LIBRARY_URI].orEmpty()
@@ -28,6 +34,32 @@ object AppSettings {
             } else {
                 prefs[LIBRARY_URI] = value
             }
+        }
+    }
+
+    suspend fun loadNavigation(context: Context): NavigationConfig {
+        val prefs = context.galleryDataStore.data.first()
+        val tabs = prefs[NAV_TABS]
+            ?.split(',')
+            ?.filter { it.isNotBlank() }
+            ?: NavigationConfig.DEFAULT_TABS
+        return NavigationConfig(
+            tabs = tabs,
+            gridColumns = prefs[GRID_COLUMNS] ?: 3,
+            viewerShare = prefs[VIEWER_SHARE] ?: true,
+            viewerEdit = prefs[VIEWER_EDIT] ?: true,
+            viewerDelete = prefs[VIEWER_DELETE] ?: true,
+        ).normalized()
+    }
+
+    suspend fun saveNavigation(context: Context, config: NavigationConfig) {
+        val normalized = config.normalized()
+        context.galleryDataStore.edit { prefs ->
+            prefs[NAV_TABS] = normalized.tabs.joinToString(",")
+            prefs[GRID_COLUMNS] = normalized.gridColumns
+            prefs[VIEWER_SHARE] = normalized.viewerShare
+            prefs[VIEWER_EDIT] = normalized.viewerEdit
+            prefs[VIEWER_DELETE] = normalized.viewerDelete
         }
     }
 }

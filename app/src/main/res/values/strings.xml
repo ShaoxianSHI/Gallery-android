@@ -43,4 +43,52 @@
     <string name="viewer_close">关闭</string>
     <string name="viewer_share">分享</string>
     <string name="viewer_counter">%1$d / %2$d</string>
+    <string name="date_filter">日期：%1$s</string>
+
+    <string name="settings_title">设置</string>
+    <string name="settings_close">关闭</string>
+    <string name="settings_library">当前库</string>
+    <string name="settings_no_library">还没有选择库</string>
+    <string name="settings_change">重新选择</string>
+    <string name="settings_clear">清除</string>
+    <string name="settings_rescan">重新扫描</string>
+    <string name="settings_nav">底部导航</string>
+    <string name="settings_nav_hint">照片必须保留；其余可以关掉。</string>
+    <string name="settings_columns">网格列数：%1$d</string>
+    <string name="settings_viewer">大图按钮</string>
+    <string name="settings_share">分享</string>
+    <string name="settings_edit">编辑</string>
+    <string name="settings_delete">删除</string>
+    <string name="settings_about">关于</string>
+    <string name="settings_about_text">Gallery Android 0.1.0。本地优先、只读优先；照片不离开你的文件夹。</string>
+
+    <string name="search_title">搜索</string>
+    <string name="search_hint">文件名，或 #相机 Canon</string>
+    <string name="search_syntax_hint">支持：#名称、#文件夹、#格式、#大小 &gt;10MB、#时间 2026-11</string>
+    <string name="search_start">输入关键词开始搜索</string>
+    <string name="search_results">找到 %1$d 张</string>
+
+    <string name="calendar_title">日历</string>
+    <string name="calendar_month">%1$d 年 %2$d 月</string>
+    <string name="calendar_today">今天</string>
+    <string name="viewer_edit">编辑</string>
+    <string name="viewer_delete">删除</string>
+    <string name="cancel">取消</string>
+    <string name="delete_confirm_title">删除这个项目？</string>
+    <string name="delete_confirm_text">会从当前文件夹永久删除，无法撤销。同步文件夹会在下一次 OneSync 后同步到云端。</string>
+    <string name="delete_confirm_action">删除</string>
+    <string name="delete_failed">未能删除 %1$s</string>
+    <string name="edit_unavailable">没有找到可用的照片编辑器</string>
+    <string name="selected_count">已选 %1$d 个</string>
+    <string name="selection_share">分享</string>
+    <string name="selection_delete">删除</string>
+    <string name="selection_cancel">取消</string>
+    <string name="delete_many_confirm_text">会从当前文件夹永久删除 %1$d 个项目，无法撤销。</string>
+    <string name="delete_some_failed">已删除 %1$d 个，%2$d 个未能删除</string>
+    <string name="sort_name">按名称</string>
+    <string name="sort_date">按日期</string>
+    <string name="sort_size">按大小</string>
+    <string name="viewer_play">放映</string>
+    <string name="viewer_pause">暂停放映</string>
+    <string name="viewer_info">%1$s · %2$s</string>
 </resources>

@@ -40,12 +40,14 @@ sdkmanager --list
 ### 本机现状
 
 - JDK 21：`~/tools/jdk21/Contents/Home`
+- Android Studio：`/Applications/Android Studio.app`（2026.2.2.9，自带 JBR 25）
 - SDK：`~/Library/Android/sdk`
+- Emulator + `system-images;android-37.0;google_apis;arm64-v8a`
 - 已在 `~/.gradle/gradle.properties` 写入：
   ```properties
   org.gradle.java.home=/Users/shishaoxian/tools/jdk21/Contents/Home
   ```
-- Gradle 9.9.2、AGP 9.5.1、Kotlin 2.2.10。
+- Gradle 9.9.2、AGP 9.5.1、Kotlin 2.4.21。
 - `./gradlew assembleDebug` 已成功产出 APK。
 
 ---

@@ -5,6 +5,9 @@ import android.content.Context
 import android.net.Uri
 import android.provider.DocumentsContract
 import android.provider.DocumentsContract.Document
+import java.time.Instant
+import java.time.LocalDate
+import java.time.ZoneId
 
 /** 扫描结果里的一张照片或视频。只读；不包含缩略图。 */
 data class ScannedPhoto(
@@ -16,6 +19,16 @@ data class ScannedPhoto(
     val size: Long,
     val lastModified: Long,
 )
+
+/** 手机端暂时用文件修改时间当日期；读完 EXIF 后改成拍摄时间。 */
+fun ScannedPhoto.localDate(): LocalDate {
+    return Instant.ofEpochMilli(lastModified)
+        .atZone(ZoneId.systemDefault())
+        .toLocalDate()
+}
+
+val ScannedPhoto.isVideo: Boolean
+    get() = mimeType.startsWith("video/")
 
 data class ScanResult(
     val photos: List<ScannedPhoto>,
