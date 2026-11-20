@@ -3,6 +3,7 @@ package io.github.shaoxianshi.gallery.ui.screens
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -10,6 +11,7 @@ import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.itemsIndexed
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
@@ -31,14 +33,17 @@ import io.github.shaoxianshi.gallery.ui.components.PhotoTile
 @Composable
 fun SearchScreen(
     photos: List<ScannedPhoto>,
+    levelPhotos: List<ScannedPhoto>,
     imageLoader: ImageLoader,
     gridColumns: Int,
     onOpenPhoto: (List<ScannedPhoto>, Int) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     var query by rememberSaveable { mutableStateOf("") }
-    val results = remember(photos, query) {
-        if (query.isBlank()) emptyList() else photos.filter(PhotoSearch.matcher(query))
+    var libraryScope by rememberSaveable { mutableStateOf(true) }
+    val source = if (libraryScope) photos else levelPhotos
+    val results = remember(source, query) {
+        if (query.isBlank()) emptyList() else source.filter(PhotoSearch.matcher(query))
     }
 
     LazyVerticalGrid(
@@ -68,6 +73,18 @@ fun SearchScreen(
                     text = stringResource(R.string.search_syntax_hint),
                     style = MaterialTheme.typography.bodySmall,
                 )
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FilterChip(
+                        selected = libraryScope,
+                        onClick = { libraryScope = true },
+                        label = { Text(stringResource(R.string.search_scope_library)) },
+                    )
+                    FilterChip(
+                        selected = !libraryScope,
+                        onClick = { libraryScope = false },
+                        label = { Text(stringResource(R.string.search_scope_level)) },
+                    )
+                }
                 Text(
                     text = if (query.isBlank()) {
                         stringResource(R.string.search_start)

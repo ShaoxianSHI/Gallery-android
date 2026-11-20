@@ -70,6 +70,8 @@
     <string name="search_syntax_hint">Supports: #name, #folder, #format, #size &gt;10MB, #date 2026-11</string>
     <string name="search_start">Type a keyword to search</string>
     <string name="search_results">Found %1$d items</string>
+    <string name="search_scope_library">Library</string>
+    <string name="search_scope_level">Current level</string>
 
     <string name="calendar_title">Calendar</string>
     <string name="calendar_month">%1$d / %2$d</string>
@@ -101,6 +103,7 @@
     <string name="sort_size">Size</string>
     <string name="sort_camera">Camera</string>
     <string name="sort_lens">Lens</string>
+    <string name="sort_format">Format</string>
     <string name="photos_title">Photos</string>
     <string name="photos_subtitle">%1$d photos · %2$d folders</string>
     <string name="diagnostics">Diagnostics</string>
@@ -109,6 +112,7 @@
     <string name="group_folder">By folder</string>
     <string name="group_camera">By camera</string>
     <string name="group_lens">By lens</string>
+    <string name="group_format">By format</string>
     <string name="date_header">%3$s, %2$d/%1$d</string>
     <string name="viewer_play">Slideshow</string>
     <string name="viewer_pause">Pause slideshow</string>

@@ -173,6 +173,7 @@ private enum class PhotoSort(@param:StringRes val label: Int) {
     Size(R.string.sort_size),
     Camera(R.string.sort_camera),
     Lens(R.string.sort_lens),
+    Format(R.string.sort_format),
 }
 
 private enum class GroupMode(@param:StringRes val label: Int) {
@@ -181,6 +182,7 @@ private enum class GroupMode(@param:StringRes val label: Int) {
     Folder(R.string.group_folder),
     Camera(R.string.group_camera),
     Lens(R.string.group_lens),
+    Format(R.string.group_format),
 }
 
 private data class DeleteRequest(
@@ -321,6 +323,7 @@ fun GalleryApp() {
                 "size" -> 2
                 "camera" -> 3
                 "lens" -> 4
+                "format" -> 5
                 else -> sortIndex
             }
         }
@@ -331,6 +334,7 @@ fun GalleryApp() {
                 "folder" -> 2
                 "camera" -> 3
                 "lens" -> 4
+                "format" -> 5
                 else -> groupIndex
             }
         }
@@ -350,6 +354,7 @@ fun GalleryApp() {
                         PhotoSort.Size -> "size"
                         PhotoSort.Camera -> "camera"
                         PhotoSort.Lens -> "lens"
+                        PhotoSort.Format -> "format"
                     },
                     groupFacet = when (GroupMode.entries[groupIndex]) {
                         GroupMode.None -> ""
@@ -357,6 +362,7 @@ fun GalleryApp() {
                         GroupMode.Folder -> "folder"
                         GroupMode.Camera -> "camera"
                         GroupMode.Lens -> "lens"
+                        GroupMode.Format -> "format"
                     },
                 )
             }
@@ -603,6 +609,10 @@ fun GalleryApp() {
 
             NavigationConfig.SEARCH -> SearchScreen(
                 photos = photos,
+                levelPhotos = photos.filter { photo ->
+                    (folderFilter == null || photo.folder == folderFilter) &&
+                        (dateFilter == null || photo.localDate() == dateFilter)
+                },
                 imageLoader = imageLoader,
                 gridColumns = navConfig.gridColumns,
                 onOpenPhoto = { list, index ->
@@ -794,6 +804,9 @@ private fun PhotosScreen(
             PhotoSort.Size -> filtered.sortedByDescending { it.size }
             PhotoSort.Camera -> filtered.sortedBy { it.camera.orEmpty().lowercase() }
             PhotoSort.Lens -> filtered.sortedBy { it.lens.orEmpty().lowercase() }
+            PhotoSort.Format -> filtered.sortedBy {
+                it.name.substringAfterLast('.', "").lowercase()
+            }
         }
     }
     val selectedPhotos = remember(visiblePhotos, selected) {
@@ -819,6 +832,11 @@ private fun PhotosScreen(
 
             GroupMode.Lens -> visiblePhotos
                 .groupBy { it.lens?.takeIf { l -> l.isNotBlank() } ?: "未知镜头" }
+                .toList()
+                .sortedBy { it.first }
+
+            GroupMode.Format -> visiblePhotos
+                .groupBy { it.name.substringAfterLast('.', "").uppercase() }
                 .toList()
                 .sortedBy { it.first }
 
