@@ -18,6 +18,8 @@ object SafMetadataReader {
         val lens: String? = null,
         val width: Int? = null,
         val height: Int? = null,
+        val latitude: Double? = null,
+        val longitude: Double? = null,
     )
 
     private val DATE_FORMAT = SimpleDateFormat("yyyy:MM:dd HH:mm:ss", Locale.US).apply {
@@ -40,6 +42,7 @@ object SafMetadataReader {
                     exif.getAttributeInt(ExifInterface.TAG_IMAGE_LENGTH, 0),
                     exif.getAttributeInt(ExifInterface.TAG_PIXEL_Y_DIMENSION, 0),
                 )
+                val latLong = exif.latLong
                 Metadata(
                     capturedAt = captured,
                     camera = exif.getAttribute(ExifInterface.TAG_MODEL)
@@ -51,6 +54,8 @@ object SafMetadataReader {
                         ?.takeIf { it.isNotEmpty() },
                     width = width,
                     height = height,
+                    latitude = latLong?.getOrNull(0),
+                    longitude = latLong?.getOrNull(1),
                 )
             } ?: Metadata()
         }.getOrDefault(Metadata())

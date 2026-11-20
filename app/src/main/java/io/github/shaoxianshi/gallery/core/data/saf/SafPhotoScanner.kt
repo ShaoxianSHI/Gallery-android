@@ -5,6 +5,7 @@ import android.content.Context
 import android.net.Uri
 import android.provider.DocumentsContract
 import android.provider.DocumentsContract.Document
+import io.github.shaoxianshi.gallery.core.data.places.PlaceCatalog
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
@@ -23,6 +24,11 @@ data class ScannedPhoto(
     val lens: String? = null,
     val width: Int? = null,
     val height: Int? = null,
+    val city: String? = null,
+    val region: String? = null,
+    val country: String? = null,
+    val latitude: Double? = null,
+    val longitude: Double? = null,
 )
 
 /** 有 EXIF 拍摄时间就用它；没有就退回文件修改时间。 */
@@ -123,6 +129,11 @@ object SafPhotoScanner {
                         documentId,
                     )
                     val metadata = SafMetadataReader.read(context, documentUri, mime)
+                    val place = if (metadata.latitude != null && metadata.longitude != null) {
+                        PlaceCatalog.nearest(context, metadata.latitude, metadata.longitude)
+                    } else {
+                        null
+                    }
                     photos += ScannedPhoto(
                         uri = documentUri,
                         name = name,
@@ -136,6 +147,11 @@ object SafPhotoScanner {
                         lens = metadata.lens,
                         width = metadata.width,
                         height = metadata.height,
+                        city = place?.city,
+                        region = place?.region,
+                        country = place?.country,
+                        latitude = metadata.latitude,
+                        longitude = metadata.longitude,
                     )
                 }
             }

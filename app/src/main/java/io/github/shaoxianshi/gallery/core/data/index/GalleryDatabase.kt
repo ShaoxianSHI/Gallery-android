@@ -12,6 +12,8 @@ import androidx.room.Query
 import androidx.room.Room
 import androidx.room.RoomDatabase
 import androidx.room.Transaction
+import androidx.room.migration.Migration
+import androidx.sqlite.db.SupportSQLiteDatabase
 import android.content.Context
 import io.github.shaoxianshi.gallery.core.data.saf.ScannedPhoto
 
@@ -33,6 +35,11 @@ data class PhotoEntity(
     val lens: String? = null,
     val width: Int? = null,
     val height: Int? = null,
+    val city: String? = null,
+    val region: String? = null,
+    val country: String? = null,
+    val latitude: Double? = null,
+    val longitude: Double? = null,
 )
 
 fun PhotoEntity.toScannedPhoto(): ScannedPhoto {
@@ -49,6 +56,11 @@ fun PhotoEntity.toScannedPhoto(): ScannedPhoto {
         lens = lens,
         width = width,
         height = height,
+        city = city,
+        region = region,
+        country = country,
+        latitude = latitude,
+        longitude = longitude,
     )
 }
 
@@ -66,6 +78,11 @@ fun ScannedPhoto.toEntity(): PhotoEntity {
         lens = lens,
         width = width,
         height = height,
+        city = city,
+        region = region,
+        country = country,
+        latitude = latitude,
+        longitude = longitude,
     )
 }
 
@@ -98,7 +115,17 @@ abstract class PhotoDao {
     }
 }
 
-@Database(entities = [PhotoEntity::class], version = 1, exportSchema = false)
+private val MIGRATION_1_2 = object : Migration(1, 2) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("ALTER TABLE photos ADD COLUMN city TEXT")
+        db.execSQL("ALTER TABLE photos ADD COLUMN region TEXT")
+        db.execSQL("ALTER TABLE photos ADD COLUMN country TEXT")
+        db.execSQL("ALTER TABLE photos ADD COLUMN latitude REAL")
+        db.execSQL("ALTER TABLE photos ADD COLUMN longitude REAL")
+    }
+}
+
+@Database(entities = [PhotoEntity::class], version = 2, exportSchema = false)
 abstract class GalleryDatabase : RoomDatabase() {
     abstract fun photoDao(): PhotoDao
 
@@ -112,7 +139,7 @@ abstract class GalleryDatabase : RoomDatabase() {
                     context.applicationContext,
                     GalleryDatabase::class.java,
                     "gallery.db",
-                ).build().also { instance = it }
+                ).addMigrations(MIGRATION_1_2).build().also { instance = it }
             }
         }
     }

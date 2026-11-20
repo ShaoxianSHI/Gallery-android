@@ -174,6 +174,7 @@ private enum class PhotoSort(@param:StringRes val label: Int) {
     Camera(R.string.sort_camera),
     Lens(R.string.sort_lens),
     Format(R.string.sort_format),
+    Place(R.string.sort_place),
 }
 
 private enum class GroupMode(@param:StringRes val label: Int) {
@@ -183,6 +184,7 @@ private enum class GroupMode(@param:StringRes val label: Int) {
     Camera(R.string.group_camera),
     Lens(R.string.group_lens),
     Format(R.string.group_format),
+    Place(R.string.group_place),
 }
 
 private data class DeleteRequest(
@@ -324,6 +326,7 @@ fun GalleryApp() {
                 "camera" -> 3
                 "lens" -> 4
                 "format" -> 5
+                "place" -> 6
                 else -> sortIndex
             }
         }
@@ -335,6 +338,7 @@ fun GalleryApp() {
                 "camera" -> 3
                 "lens" -> 4
                 "format" -> 5
+                "place" -> 6
                 else -> groupIndex
             }
         }
@@ -355,6 +359,7 @@ fun GalleryApp() {
                         PhotoSort.Camera -> "camera"
                         PhotoSort.Lens -> "lens"
                         PhotoSort.Format -> "format"
+                        PhotoSort.Place -> "place"
                     },
                     groupFacet = when (GroupMode.entries[groupIndex]) {
                         GroupMode.None -> ""
@@ -363,6 +368,7 @@ fun GalleryApp() {
                         GroupMode.Camera -> "camera"
                         GroupMode.Lens -> "lens"
                         GroupMode.Format -> "format"
+                        GroupMode.Place -> "place"
                     },
                 )
             }
@@ -807,6 +813,7 @@ private fun PhotosScreen(
             PhotoSort.Format -> filtered.sortedBy {
                 it.name.substringAfterLast('.', "").lowercase()
             }
+            PhotoSort.Place -> filtered.sortedBy { it.city.orEmpty().lowercase() }
         }
     }
     val selectedPhotos = remember(visiblePhotos, selected) {
@@ -837,6 +844,11 @@ private fun PhotosScreen(
 
             GroupMode.Format -> visiblePhotos
                 .groupBy { it.name.substringAfterLast('.', "").uppercase() }
+                .toList()
+                .sortedBy { it.first }
+
+            GroupMode.Place -> visiblePhotos
+                .groupBy { it.city?.takeIf { c -> c.isNotBlank() } ?: "未知地点" }
                 .toList()
                 .sortedBy { it.first }
 
@@ -1464,6 +1476,7 @@ private fun PhotoViewer(
             val gear = listOfNotNull(
                 current.camera?.takeIf { it.isNotBlank() },
                 current.lens?.takeIf { it.isNotBlank() },
+                current.city?.takeIf { it.isNotBlank() },
             ).joinToString(" · ")
             if (gear.isNotEmpty()) {
                 Text(

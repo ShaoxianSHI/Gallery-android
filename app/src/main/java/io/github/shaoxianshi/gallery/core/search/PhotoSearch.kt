@@ -64,6 +64,11 @@ object PhotoSearch {
                 photo.lens?.contains(value, ignoreCase = true) == true
             }
 
+            "地点", "城市", "place", "city" -> { photo ->
+                listOfNotNull(photo.city, photo.region, photo.country)
+                    .any { it.contains(value, ignoreCase = true) }
+            }
+
             "大小", "size" -> sizeCondition(value)
 
             "时间", "日期", "date" -> dateCondition(value)
