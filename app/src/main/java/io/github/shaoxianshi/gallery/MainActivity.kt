@@ -156,10 +156,17 @@ private enum class PhotoSort(@param:StringRes val label: Int) {
     Size(R.string.sort_size),
 }
 
+private enum class GroupMode(@param:StringRes val label: Int) {
+    None(R.string.group_none),
+    Date(R.string.group_date),
+    Folder(R.string.group_folder),
+}
+
 @Composable
 fun GalleryApp() {
     var selectedKey by rememberSaveable { mutableStateOf(NavigationConfig.PHOTOS) }
     var sortIndex by rememberSaveable { mutableIntStateOf(0) }
+    var groupIndex by rememberSaveable { mutableIntStateOf(0) }
     var libraryUri by remember { mutableStateOf("") }
     var navConfig by remember { mutableStateOf(NavigationConfig()) }
     var showSettings by remember { mutableStateOf(false) }
@@ -341,6 +348,10 @@ fun GalleryApp() {
                 onCycleSort = {
                     sortIndex = (sortIndex + 1) % PhotoSort.entries.size
                 },
+                groupMode = GroupMode.entries[groupIndex],
+                onCycleGroup = {
+                    groupIndex = (groupIndex + 1) % GroupMode.entries.size
+                },
                 gridColumns = navConfig.gridColumns,
                 scanning = scanning,
                 scanError = scanError,
@@ -499,6 +510,8 @@ private fun PhotosScreen(
     dateFilter: LocalDate?,
     sortMode: PhotoSort,
     onCycleSort: () -> Unit,
+    groupMode: GroupMode,
+    onCycleGroup: () -> Unit,
     gridColumns: Int,
     scanning: Boolean,
     scanError: String?,
@@ -529,6 +542,21 @@ private fun PhotosScreen(
     val selectedPhotos = remember(visiblePhotos, selected) {
         visiblePhotos.filter { it.relPath in selected }
     }
+    val groups = remember(visiblePhotos, groupMode) {
+        when (groupMode) {
+            GroupMode.Date -> visiblePhotos
+                .groupBy { it.localDate().toString() }
+                .toList()
+                .sortedByDescending { it.first }
+
+            GroupMode.Folder -> visiblePhotos
+                .groupBy { it.folder }
+                .toList()
+                .sortedBy { it.first }
+
+            GroupMode.None -> emptyList()
+        }
+    }
     LazyVerticalGrid(
         columns = GridCells.Fixed(gridColumns),
         modifier = modifier.fillMaxSize(),
@@ -550,6 +578,9 @@ private fun PhotosScreen(
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         TextButton(onClick = onCycleSort) {
                             Text(stringResource(sortMode.label))
+                        }
+                        TextButton(onClick = onCycleGroup) {
+                            Text(stringResource(groupMode.label))
                         }
                         IconButton(onClick = onSettings) {
                             Icon(
@@ -717,30 +748,75 @@ private fun PhotosScreen(
             }
         }
 
-        itemsIndexed(visiblePhotos, key = { _, photo -> photo.uri.toString() }) { index, photo ->
-            PhotoTile(
-                photo = photo,
-                imageLoader = imageLoader,
-                selected = photo.relPath in selected,
-                onClick = {
-                    if (selected.isEmpty()) {
-                        onOpenPhoto(visiblePhotos, index)
-                    } else {
+        if (groupMode == GroupMode.None) {
+            itemsIndexed(visiblePhotos, key = { _, photo -> photo.uri.toString() }) { index, photo ->
+                PhotoTile(
+                    photo = photo,
+                    imageLoader = imageLoader,
+                    selected = photo.relPath in selected,
+                    onClick = {
+                        if (selected.isEmpty()) {
+                            onOpenPhoto(visiblePhotos, index)
+                        } else {
+                            selected = if (photo.relPath in selected) {
+                                selected - photo.relPath
+                            } else {
+                                selected + photo.relPath
+                            }
+                        }
+                    },
+                    onLongClick = {
                         selected = if (photo.relPath in selected) {
                             selected - photo.relPath
                         } else {
                             selected + photo.relPath
                         }
-                    }
-                },
-                onLongClick = {
-                    selected = if (photo.relPath in selected) {
-                        selected - photo.relPath
-                    } else {
-                        selected + photo.relPath
-                    }
-                },
-            )
+                    },
+                )
+            }
+        } else {
+            groups.forEach { (title, items) ->
+                item(
+                    span = { GridItemSpan(maxLineSpan) },
+                    key = "header-$title",
+                ) {
+                    Text(
+                        text = when {
+                            groupMode == GroupMode.Folder && title.isBlank() ->
+                                stringResource(R.string.folders_root)
+
+                            else -> title
+                        },
+                        style = MaterialTheme.typography.titleSmall,
+                        modifier = Modifier.padding(top = 8.dp, bottom = 2.dp),
+                    )
+                }
+                itemsIndexed(items, key = { _, photo -> photo.uri.toString() }) { index, photo ->
+                    PhotoTile(
+                        photo = photo,
+                        imageLoader = imageLoader,
+                        selected = photo.relPath in selected,
+                        onClick = {
+                            if (selected.isEmpty()) {
+                                onOpenPhoto(items, index)
+                            } else {
+                                selected = if (photo.relPath in selected) {
+                                    selected - photo.relPath
+                                } else {
+                                    selected + photo.relPath
+                                }
+                            }
+                        },
+                        onLongClick = {
+                            selected = if (photo.relPath in selected) {
+                                selected - photo.relPath
+                            } else {
+                                selected + photo.relPath
+                            }
+                        },
+                    )
+                }
+            }
         }
     }
 

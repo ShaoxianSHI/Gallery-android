@@ -88,6 +88,9 @@
     <string name="sort_name">Name</string>
     <string name="sort_date">Date</string>
     <string name="sort_size">Size</string>
+    <string name="group_none">No grouping</string>
+    <string name="group_date">By date</string>
+    <string name="group_folder">By folder</string>
     <string name="viewer_play">Slideshow</string>
     <string name="viewer_pause">Pause slideshow</string>
     <string name="viewer_info">%1$s · %2$s</string>
