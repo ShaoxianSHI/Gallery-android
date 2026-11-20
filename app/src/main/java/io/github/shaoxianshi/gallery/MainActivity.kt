@@ -133,6 +133,7 @@ import io.github.shaoxianshi.gallery.core.data.saf.TrashService
 import io.github.shaoxianshi.gallery.core.data.saf.displayTime
 import io.github.shaoxianshi.gallery.core.data.saf.isVideo
 import io.github.shaoxianshi.gallery.core.data.saf.localDate
+import io.github.shaoxianshi.gallery.core.collation.PinyinKey
 import io.github.shaoxianshi.gallery.core.data.index.GalleryDatabase
 import io.github.shaoxianshi.gallery.core.data.index.toEntity
 import io.github.shaoxianshi.gallery.core.data.index.toScannedPhoto
@@ -293,6 +294,7 @@ fun GalleryApp() {
         if (libraryUri.isNotBlank() && !scanning) {
             scope.launch {
                 ScanService.start(context)
+                android.util.Log.d("Gallery", "scan start: $libraryUri")
                 try {
                     scanning = true
                     scanError = null
@@ -894,7 +896,9 @@ private fun PhotosScreen(
                 (dateFilter == null || photo.localDate() == dateFilter)
         }
         when (sortMode) {
-            PhotoSort.Name -> filtered.sortedBy { it.name.lowercase() }
+            PhotoSort.Name -> filtered.sortedWith(
+                compareBy { it.namePinyin ?: PinyinKey.of(it.name) },
+            )
             PhotoSort.Date -> filtered.sortedByDescending { it.displayTime }
             PhotoSort.Size -> filtered.sortedByDescending { it.size }
             PhotoSort.Camera -> filtered.sortedBy { it.camera.orEmpty().lowercase() }

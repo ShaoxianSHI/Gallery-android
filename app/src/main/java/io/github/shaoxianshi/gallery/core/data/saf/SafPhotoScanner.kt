@@ -5,6 +5,7 @@ import android.content.Context
 import android.net.Uri
 import android.provider.DocumentsContract
 import android.provider.DocumentsContract.Document
+import io.github.shaoxianshi.gallery.core.collation.PinyinKey
 import io.github.shaoxianshi.gallery.core.data.places.PlaceCatalog
 import java.time.Instant
 import java.time.LocalDate
@@ -30,6 +31,7 @@ data class ScannedPhoto(
     val latitude: Double? = null,
     val longitude: Double? = null,
     val durationMs: Long? = null,
+    val namePinyin: String? = null,
 )
 
 /** 有 EXIF 拍摄时间就用它；没有就退回文件修改时间。 */
@@ -191,6 +193,7 @@ object SafPhotoScanner {
                         latitude = metadata.latitude,
                         longitude = metadata.longitude,
                         durationMs = metadata.durationMs,
+                        namePinyin = PinyinKey.of(name),
                     )
                 }
             }

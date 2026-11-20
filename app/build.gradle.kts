@@ -80,6 +80,7 @@ dependencies {
     ksp(libs.androidx.room.compiler)
     implementation(libs.androidx.exifinterface)
     implementation(libs.subsampling.scale.image.view)
+    implementation(libs.tinypinyin)
 
     implementation(platform(libs.androidx.compose.bom))
     implementation(libs.androidx.ui)
@@ -91,6 +92,8 @@ dependencies {
     implementation(libs.coil.compose)
     implementation(libs.coil.video)
     compileOnly(libs.checker.qual)
+
+    testImplementation(libs.junit)
 
     debugImplementation(libs.androidx.ui.tooling)
 }

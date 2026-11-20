@@ -56,15 +56,26 @@ object SafMobileConfig {
             val resolver = context.contentResolver
             val rootId = DocumentsContract.getTreeDocumentId(treeUri)
             val gallery = findChild(resolver, treeUri, rootId, ".gallery", directory = true)
-                ?: return false
+                ?: run {
+                    android.util.Log.w("Gallery", "config-mobile: .gallery not found")
+                    return false
+                }
             val fileName = "config-mobile.toml"
             val existing = findChild(resolver, treeUri, gallery, fileName, directory = false)
+            val created = existing == null
             val fileId = existing ?: DocumentsContract.createDocument(
                 resolver,
                 DocumentsContract.buildDocumentUriUsingTree(treeUri, gallery),
-                "text/plain",
+                "application/octet-stream",
                 fileName,
-            )?.let { DocumentsContract.getDocumentId(it) } ?: return false
+            )?.let { DocumentsContract.getDocumentId(it) } ?: run {
+                android.util.Log.w("Gallery", "config-mobile: createDocument returned null")
+                return false
+            }
+            android.util.Log.d(
+                "Gallery",
+                "config-mobile: existing=$existing created=$created id=$fileId",
+            )
             val fileUri = DocumentsContract.buildDocumentUriUsingTree(treeUri, fileId)
             resolver.openOutputStream(fileUri, "w")?.bufferedWriter(Charsets.UTF_8)?.use {
                 it.write(
