@@ -27,11 +27,13 @@ import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -40,11 +42,15 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
+import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.grid.itemsIndexed
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -866,17 +872,44 @@ private fun PhotosScreen(
             GroupMode.None -> emptyList()
         }
     }
-    PullToRefreshBox(
-        isRefreshing = scanning,
-        onRefresh = onScan,
-        modifier = modifier.fillMaxSize(),
-    ) {
-        LazyVerticalGrid(
-            columns = GridCells.Fixed(gridColumns),
+    val gridState = rememberLazyGridState()
+    val scrubberLabels = remember(visiblePhotos, groupMode, groups) {
+        val labels = mutableListOf<Pair<Int, Int>?>()
+        labels += null
+        if (groupMode == GroupMode.None) {
+            visiblePhotos.forEach {
+                val date = it.localDate()
+                labels += date.year to date.monthValue
+            }
+        } else {
+            groups.forEach { (title, items) ->
+                labels += if (groupMode == GroupMode.Date) {
+                    val date = LocalDate.parse(title)
+                    date.year to date.monthValue
+                } else {
+                    null
+                }
+                items.forEach {
+                    val date = it.localDate()
+                    labels += date.year to date.monthValue
+                }
+            }
+        }
+        labels
+    }
+    Box(modifier = modifier.fillMaxSize()) {
+        PullToRefreshBox(
+            isRefreshing = scanning,
+            onRefresh = onScan,
             modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(12.dp),
-            horizontalArrangement = Arrangement.spacedBy(4.dp),
-            verticalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            LazyVerticalGrid(
+                columns = GridCells.Fixed(gridColumns),
+                state = gridState,
+                modifier = Modifier.fillMaxSize(),
+                contentPadding = PaddingValues(12.dp),
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
         ) {
         item(span = { GridItemSpan(maxLineSpan) }) {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -1182,9 +1215,99 @@ private fun PhotosScreen(
                 }
             }
         }
+            }
+        }
+        if (visiblePhotos.isNotEmpty()) {
+            FastScroller(
+                labels = scrubberLabels,
+                state = gridState,
+                modifier = Modifier
+                    .align(Alignment.CenterEnd)
+                    .fillMaxHeight()
+                    .width(96.dp),
+            )
+        }
     }
 }
 
+@Composable
+private fun FastScroller(
+    labels: List<Pair<Int, Int>?>,
+    state: LazyGridState,
+    modifier: Modifier = Modifier,
+) {
+    val scope = rememberCoroutineScope()
+    var dragging by remember { mutableStateOf(false) }
+    var bubble by remember { mutableStateOf<Pair<Int, Int>?>(null) }
+    BoxWithConstraints(modifier = modifier) {
+        val heightPx = constraints.maxHeight.toFloat().coerceAtLeast(1f)
+
+        fun handle(y: Float) {
+            if (labels.size <= 1) return
+            val fraction = (y / heightPx).coerceIn(0f, 1f)
+            val target = (fraction * labels.lastIndex)
+                .roundToInt()
+                .coerceIn(0, labels.lastIndex)
+            val found = labels.drop(target).firstOrNull { it != null }
+                ?: labels.take(target + 1).lastOrNull { it != null }
+            bubble = found
+            scope.launch { state.scrollToItem(target) }
+        }
+
+        val progress = if (labels.size <= 1) {
+            0f
+        } else {
+            state.firstVisibleItemIndex.toFloat() / labels.lastIndex
+        }
+        val thumbY = maxHeight * progress.coerceIn(0f, 1f)
+        Box(
+            modifier = Modifier
+                .align(Alignment.CenterEnd)
+                .width(6.dp)
+                .height(40.dp)
+                .offset(y = thumbY - 20.dp)
+                .clip(RoundedCornerShape(3.dp))
+                .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.7f)),
+        )
+        val shown = bubble
+        if (dragging && shown != null) {
+            Card(
+                modifier = Modifier
+                    .align(Alignment.CenterEnd)
+                    .offset(y = thumbY - 60.dp)
+                    .padding(end = 14.dp),
+            ) {
+                Text(
+                    text = stringResource(
+                        R.string.scrubber_month,
+                        shown.first,
+                        shown.second,
+                    ),
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                    style = MaterialTheme.typography.labelMedium,
+                    maxLines = 1,
+                    softWrap = false,
+                )
+            }
+        }
+        Box(
+            modifier = Modifier
+                .align(Alignment.CenterEnd)
+                .fillMaxHeight()
+                .width(28.dp)
+                .pointerInput(labels.size) {
+                    detectVerticalDragGestures(
+                        onDragStart = { offset ->
+                            dragging = true
+                            handle(offset.y)
+                        },
+                        onDragEnd = { dragging = false },
+                        onDragCancel = { dragging = false },
+                        onVerticalDrag = { change, _ -> handle(change.position.y) },
+                    )
+                },
+        )
+    }
 }
 
 @Composable
