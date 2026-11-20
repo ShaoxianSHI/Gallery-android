@@ -252,6 +252,12 @@ fun GalleryApp() {
         startScan()
     }
 
+    LaunchedEffect(libraryUri, probe?.ok) {
+        if (libraryUri.isNotBlank() && probe?.ok == true && photos.isEmpty() && !scanning) {
+            startScan()
+        }
+    }
+
     val deletePhoto: (ScannedPhoto) -> Unit = { photo ->
         scope.launch {
             val deleted = withContext(Dispatchers.IO) {
@@ -528,6 +534,7 @@ private fun PhotosScreen(
 ) {
     var selected by remember { mutableStateOf<Set<String>>(emptySet()) }
     var confirmBatchDelete by remember { mutableStateOf(false) }
+    var showDiagnostics by remember { mutableStateOf(false) }
     val visiblePhotos = remember(photos, folderFilter, dateFilter, sortMode) {
         val filtered = photos.filter { photo ->
             (folderFilter == null || photo.folder == folderFilter) &&
@@ -572,7 +579,7 @@ private fun PhotosScreen(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Text(
-                        text = stringResource(R.string.probe_title),
+                        text = probe?.displayName ?: stringResource(R.string.photos_title),
                         style = MaterialTheme.typography.headlineSmall,
                     )
                     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -591,7 +598,11 @@ private fun PhotosScreen(
                     }
                 }
                 Text(
-                    text = stringResource(R.string.probe_intro),
+                    text = if (libraryUri.isBlank()) {
+                        stringResource(R.string.probe_intro)
+                    } else {
+                        stringResource(R.string.photos_subtitle, photos.size, folderCount)
+                    },
                     style = MaterialTheme.typography.bodyMedium,
                 )
 
@@ -631,34 +642,39 @@ private fun PhotosScreen(
                         Text(stringResource(R.string.probe_pick))
                     }
                 } else {
-                    Card(modifier = Modifier.fillMaxWidth()) {
-                        Column(
-                            modifier = Modifier.padding(16.dp),
-                            verticalArrangement = Arrangement.spacedBy(8.dp),
-                        ) {
-                            Text(
-                                text = stringResource(R.string.probe_uri),
-                                style = MaterialTheme.typography.labelLarge,
-                            )
-                            Text(
-                                text = libraryUri,
-                                style = MaterialTheme.typography.bodySmall,
-                            )
-                            if (probing) {
-                                Row(
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                ) {
-                                    CircularProgressIndicator(modifier = Modifier.size(18.dp))
-                                    Text(stringResource(R.string.probe_working))
+                    if (showDiagnostics) {
+                        Card(modifier = Modifier.fillMaxWidth()) {
+                            Column(
+                                modifier = Modifier.padding(16.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                Text(
+                                    text = stringResource(R.string.probe_uri),
+                                    style = MaterialTheme.typography.labelLarge,
+                                )
+                                Text(
+                                    text = libraryUri,
+                                    style = MaterialTheme.typography.bodySmall,
+                                )
+                                if (probing) {
+                                    Row(
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                    ) {
+                                        CircularProgressIndicator(modifier = Modifier.size(18.dp))
+                                        Text(stringResource(R.string.probe_working))
+                                    }
                                 }
+                                probe?.let { ProbeResult(it) }
                             }
-                            probe?.let { ProbeResult(it) }
                         }
                     }
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         OutlinedButton(onClick = onPick) {
                             Text(stringResource(R.string.probe_change))
+                        }
+                        TextButton(onClick = { showDiagnostics = !showDiagnostics }) {
+                            Text(stringResource(R.string.diagnostics))
                         }
                         TextButton(onClick = onClear) {
                             Text(stringResource(R.string.probe_clear))
@@ -694,15 +710,6 @@ private fun PhotosScreen(
                                 style = MaterialTheme.typography.bodySmall,
                             )
                         }
-                    } else {
-                        Text(
-                            text = stringResource(
-                                R.string.scan_summary,
-                                photos.size,
-                                folderCount,
-                            ),
-                            style = MaterialTheme.typography.bodyMedium,
-                        )
                     }
                     if (folderFilter != null || dateFilter != null) {
                         Row(

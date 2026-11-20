@@ -35,6 +35,18 @@ Gallery 的 Android 客户端：**照片留在你自己的文件夹里，软件�
 还没有接 Room 持久索引、EXIF/相机字段、分组标题、文件夹封面、config-mobile 写入。
 这些是下一步；当前先做视觉检查。
 
+## 截图
+
+| 照片 | 日历 | 大图 |
+|---|---|---|
+| ![照片](docs/screenshots/photos.png) | ![日历](docs/screenshots/calendar.png) | ![大图](docs/screenshots/viewer.png) |
+
+| 文件夹 | 搜索 | 设置 |
+|---|---|---|
+| ![文件夹](docs/screenshots/folders.png) | ![搜索](docs/screenshots/search.png) | ![设置](docs/screenshots/settings.png) |
+
+> 截图来自 API 37.0 arm64 模拟器，测试库为 `Documents/GalleryTest`。
+
 ## 文档
 
 | 文档 | 内容 |
