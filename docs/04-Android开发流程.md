@@ -8,18 +8,26 @@
 
 ## 1. 需要装什么
 
-### 必装
+### 构建必需
+
+1. **JDK 21**：`~/tools/jdk21/Contents/Home`（本机已装）。
+2. **Android SDK**：
+   - `platforms;android-37.2`
+   - `build-tools;37.0.0`
+   - `platform-tools`（含 `adb`）
+   - `cmdline-tools`（`sdkmanager` / `avdmanager`）
+3. **Gradle**：用仓库里的 `./gradlew`，不需要单独装；当前 wrapper 是 9.9.2。
+
+### 可选（写代码 / 跑模拟器才需要）
 
 1. **Android Studio**（最新稳定版）
-   - 自带 JDK（JBR）、Gradle 插件、模拟器管理。
-2. 在 Android Studio 的 **SDK Manager** 里安装：
-   - Android SDK Platform（当前稳定版，2026 年大概率是 API 36）
-   - Android SDK Build-Tools
-   - Android SDK Platform-Tools（含 `adb`）
-   - Android Emulator
-   - 一个系统镜像（Google APIs，arm64 或 x86_64）
+   - 编辑器、Compose 预览、断点调试、Layout Inspector、模拟器管理界面。
+   - 不参与命令行构建；没有它也能 `./gradlew assembleDebug`。
+2. **Emulator + 系统镜像**
+   - 没有真机时用来运行/截图/测试。
+   - 本机计划用 `emulator` + `system-images;android-37.0;google_apis;arm64-v8a`。
 
-### 可选
+### 可选命令
 
 ```bash
 # 只想要命令行 adb
@@ -31,13 +39,14 @@ sdkmanager --list
 
 ### 本机现状
 
-当前机器只有 Java 11，没有 Gradle / adb / Android SDK：
-`./gradlew` 会自己下载 Gradle，但 **Android Gradle Plugin 需要 JDK 17+**。
-装 Android Studio 后用它的 JDK，或者在 `gradle.properties` 里指定：
-
-```properties
-org.gradle.java.home=/Applications/Android Studio.app/Contents/jbr/Contents/Home
-```
+- JDK 21：`~/tools/jdk21/Contents/Home`
+- SDK：`~/Library/Android/sdk`
+- 已在 `~/.gradle/gradle.properties` 写入：
+  ```properties
+  org.gradle.java.home=/Users/shishaoxian/tools/jdk21/Contents/Home
+  ```
+- Gradle 9.9.2、AGP 9.5.1、Kotlin 2.2.10。
+- `./gradlew assembleDebug` 已成功产出 APK。
 
 ---
 
@@ -80,12 +89,17 @@ Gallery-android/
 ```kotlin
 android {
     namespace = "io.github.shaoxianshi.gallery"
-    compileSdk = 36
+    compileSdk {
+        version = release(37) {
+            minorApiLevel = 2
+        }
+    }
+    buildToolsVersion = "37.0.0"
 
     defaultConfig {
         applicationId = "io.github.shaoxianshi.gallery"
         minSdk = 26
-        targetSdk = 36
+        targetSdk = 37
         versionCode = 1
         versionName = "0.1.0"
     }
@@ -93,6 +107,10 @@ android {
     buildFeatures { compose = true }
 }
 ```
+
+> AGP 9 自带 Kotlin 编译，不再需要 `org.jetbrains.kotlin.android` 插件；
+> Compose 仍需 `org.jetbrains.kotlin.plugin.compose`。`compileSdk` 用
+> `release(37) { minorApiLevel = 2 }` 指定 37.2，因为最新 AndroidX 要求至少 37.1。
 
 | 词 | 含义 |
 |---|---|
@@ -113,7 +131,7 @@ android {
 ### 模拟器
 
 1. Device Manager → Create Virtual Device。
-2. 选 Pixel 9 / API 36。
+2. 选 Pixel 9 / API 37。
 3. 启动后可以把照片拖进模拟器窗口，或者：
 
 ```bash

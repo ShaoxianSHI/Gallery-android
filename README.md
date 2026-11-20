@@ -14,8 +14,16 @@ Gallery 的 Android 客户端：**照片留在你自己的文件夹里，软件�
 
 ## 状态
 
-**设计阶段。** 当前仓库只有文档，还没有可构建的 Android 工程。
-第一版方案见 [docs/00-设计与技术方案.md](docs/00-设计与技术方案.md)。
+**M1 骨架 + M2 SAF 探针已跑通。** 当前仓库有一个可构建、可安装的 Compose 应用：
+
+- 底部 4 个 tab：照片 / 文件夹 / 日历 / 搜索
+- Material 3 主题、深浅色、动态取色
+- `./gradlew assembleDebug` 已产出 APK
+- 照片页可以选一个 SAF 文件夹，只读探测 `.gallery/` 与 `config.toml`，
+  并在界面上显示 `recursive`、`thumbnail_max_edge`、`album_covers`、`movie_site`
+
+已在 API 37.0 arm64 模拟器上验证安装、启动、切 tab、SAF 选库与配置读取。
+还没有接 Room 索引、缩略图、删除与编辑；这些从 M2 继续。
 
 ## 文档
 
@@ -29,18 +37,34 @@ Gallery 的 Android 客户端：**照片留在你自己的文件夹里，软件�
 | [05-设计参考 Aves](docs/05-设计参考-Aves.md) | 可配置导航的参考与取舍 |
 | [ADR](docs/adr/README.md) | 少量关键决策记录 |
 
-## 计划中的技术栈
+## 技术栈
 
 - Kotlin + Jetpack Compose + Material 3
-- SAF（`ACTION_OPEN_DOCUMENT_TREE`）作为库入口
-- Room 本地索引，Coil 缩略图，Media3 视频
-- Hilt、Coroutines/Flow、WorkManager
-- minSdk 26，targetSdk 跟当年的 Android 稳定版走
+- AGP 9.5.1 / Gradle 9.9.2 / Kotlin 2.2.10
+- compileSdk 37.2、targetSdk 37、minSdk 26
+- SAF（`ACTION_OPEN_DOCUMENT_TREE`）作为库入口（M2）
+- Room 本地索引，Coil 缩略图，Media3 视频（M2+）
+- Hilt、Coroutines/Flow、WorkManager（按需接入）
 
 ## 构建
 
-工程骨架尚未生成。等 Android Studio / Android SDK 就绪后，第一步是生成可构建的
-Compose 工程，并把 `./gradlew assembleDebug` 跑通；具体流程见
+需要 JDK 21 与 Android SDK（Platform 37.2、Build-Tools 37.0.0、Platform-Tools）。
+本机 JDK 在 `~/tools/jdk21/Contents/Home`；已经在 `~/.gradle/gradle.properties`
+里设置 `org.gradle.java.home`，所以直接跑即可：
+
+```bash
+./gradlew assembleDebug
+# 产物：app/build/outputs/apk/debug/app-debug.apk
+```
+
+装到真机：
+
+```bash
+adb install -r app/build/outputs/apk/debug/app-debug.apk
+```
+
+Android Studio 不是构建必需；需要写代码/调试时再装。模拟器也不是必需，
+用真机 `adb` 更接近实际。具体流程见
 [docs/04-Android开发流程.md](docs/04-Android开发流程.md)。
 
 ## 与桌面版的关系

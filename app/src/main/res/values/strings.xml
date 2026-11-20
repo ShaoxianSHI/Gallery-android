@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Gallery</string>
+    <string name="tab_photos">照片</string>
+    <string name="tab_folders">文件夹</string>
+    <string name="tab_calendar">日历</string>
+    <string name="tab_search">搜索</string>
+    <string name="tab_settings">设置</string>
+    <string name="placeholder_m1">M1 骨架：这里以后是%1$s页</string>
+
+    <string name="probe_title">库探测</string>
+    <string name="probe_intro">选一个文件夹，检查它是不是 Gallery 库。只读探测，不会改动文件。</string>
+    <string name="probe_pick">选择文件夹</string>
+    <string name="probe_uri">当前文件夹</string>
+    <string name="probe_working">正在读取…</string>
+    <string name="probe_change">重新选择</string>
+    <string name="probe_clear">清除</string>
+    <string name="probe_error">探测失败：%1$s</string>
+    <string name="probe_library_name">库名：%1$s</string>
+    <string name="probe_children">直接子项：%1$d</string>
+    <string name="probe_gallery">.gallery</string>
+    <string name="probe_config">config.toml</string>
+    <string name="probe_config_mobile">config-mobile.toml</string>
+    <string name="probe_found">%1$s：已找到</string>
+    <string name="probe_missing">%1$s：未找到</string>
+    <string name="probe_shared_config">共享配置</string>
+    <string name="probe_key_value">%1$s：%2$s</string>
+    <string name="probe_config_error">config.toml 解析失败：%1$s</string>
+</resources>
