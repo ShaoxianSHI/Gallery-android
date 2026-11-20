@@ -18,14 +18,23 @@ data class ScannedPhoto(
     val mimeType: String,
     val size: Long,
     val lastModified: Long,
+    val capturedAt: Long? = null,
+    val camera: String? = null,
+    val lens: String? = null,
+    val width: Int? = null,
+    val height: Int? = null,
 )
 
-/** 手机端暂时用文件修改时间当日期；读完 EXIF 后改成拍摄时间。 */
+/** 有 EXIF 拍摄时间就用它；没有就退回文件修改时间。 */
 fun ScannedPhoto.localDate(): LocalDate {
-    return Instant.ofEpochMilli(lastModified)
+    return Instant.ofEpochMilli(capturedAt ?: lastModified)
         .atZone(ZoneId.systemDefault())
         .toLocalDate()
 }
+
+/** 排序/展示用的时间戳。 */
+val ScannedPhoto.displayTime: Long
+    get() = capturedAt ?: lastModified
 
 val ScannedPhoto.isVideo: Boolean
     get() = mimeType.startsWith("video/")
@@ -62,7 +71,7 @@ object SafPhotoScanner {
 
     fun scan(context: Context, treeUri: Uri): ScanResult {
         return try {
-            scanOrThrow(context.contentResolver, treeUri)
+            scanOrThrow(context, treeUri)
         } catch (error: Exception) {
             ScanResult(
                 photos = emptyList(),
@@ -73,9 +82,10 @@ object SafPhotoScanner {
     }
 
     private fun scanOrThrow(
-        resolver: ContentResolver,
+        context: Context,
         treeUri: Uri,
     ): ScanResult {
+        val resolver: ContentResolver = context.contentResolver
         val rootId = DocumentsContract.getTreeDocumentId(treeUri)
         val queue = ArrayDeque<Node>()
         queue.add(Node(rootId, ""))
@@ -108,14 +118,24 @@ object SafPhotoScanner {
                     }
                     if (!isMedia(name, mime)) continue
 
+                    val documentUri = DocumentsContract.buildDocumentUriUsingTree(
+                        treeUri,
+                        documentId,
+                    )
+                    val metadata = SafMetadataReader.read(context, documentUri, mime)
                     photos += ScannedPhoto(
-                        uri = DocumentsContract.buildDocumentUriUsingTree(treeUri, documentId),
+                        uri = documentUri,
                         name = name,
                         relPath = relPath,
                         folder = node.relPath,
                         mimeType = mime,
                         size = cursor.getLong(sizeIndex),
                         lastModified = cursor.getLong(modifiedIndex),
+                        capturedAt = metadata.capturedAt,
+                        camera = metadata.camera,
+                        lens = metadata.lens,
+                        width = metadata.width,
+                        height = metadata.height,
                     )
                 }
             }

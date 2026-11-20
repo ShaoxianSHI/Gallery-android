@@ -1,0 +1,62 @@
+package io.github.shaoxianshi.gallery.core.data.saf
+
+import android.content.Context
+import android.net.Uri
+import androidx.exifinterface.media.ExifInterface
+import java.text.SimpleDateFormat
+import java.util.Locale
+
+/**
+ * 只读 EXIF 基础字段。失败就当没有 —— 一张坏图不该让整次扫描失败。
+ *
+ * 目前读：拍摄时间、相机型号、镜头、宽高。写回不在这里（手机端 v1 不写元数据）。
+ */
+object SafMetadataReader {
+    data class Metadata(
+        val capturedAt: Long? = null,
+        val camera: String? = null,
+        val lens: String? = null,
+        val width: Int? = null,
+        val height: Int? = null,
+    )
+
+    private val DATE_FORMAT = SimpleDateFormat("yyyy:MM:dd HH:mm:ss", Locale.US).apply {
+        isLenient = true
+    }
+
+    fun read(context: Context, uri: Uri, mimeType: String): Metadata {
+        if (!mimeType.startsWith("image/")) return Metadata()
+        return runCatching {
+            context.contentResolver.openInputStream(uri)?.use { stream ->
+                val exif = ExifInterface(stream)
+                val captured = (exif.getAttribute(ExifInterface.TAG_DATETIME_ORIGINAL)
+                    ?: exif.getAttribute(ExifInterface.TAG_DATETIME))
+                    ?.let { raw -> runCatching { DATE_FORMAT.parse(raw)?.time }.getOrNull() }
+                val width = firstPositive(
+                    exif.getAttributeInt(ExifInterface.TAG_IMAGE_WIDTH, 0),
+                    exif.getAttributeInt(ExifInterface.TAG_PIXEL_X_DIMENSION, 0),
+                )
+                val height = firstPositive(
+                    exif.getAttributeInt(ExifInterface.TAG_IMAGE_LENGTH, 0),
+                    exif.getAttributeInt(ExifInterface.TAG_PIXEL_Y_DIMENSION, 0),
+                )
+                Metadata(
+                    capturedAt = captured,
+                    camera = exif.getAttribute(ExifInterface.TAG_MODEL)
+                        ?.trim()
+                        ?.takeIf { it.isNotEmpty() }
+                        ?: exif.getAttribute(ExifInterface.TAG_MAKE)?.trim()?.takeIf { it.isNotEmpty() },
+                    lens = exif.getAttribute(ExifInterface.TAG_LENS_MODEL)
+                        ?.trim()
+                        ?.takeIf { it.isNotEmpty() },
+                    width = width,
+                    height = height,
+                )
+            } ?: Metadata()
+        }.getOrDefault(Metadata())
+    }
+
+    private fun firstPositive(vararg values: Int): Int? {
+        return values.firstOrNull { it > 0 }
+    }
+}

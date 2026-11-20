@@ -39,6 +39,7 @@ import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.Sort
 import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
@@ -50,6 +51,7 @@ import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Share
+import androidx.compose.material.icons.filled.Sort
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
@@ -104,8 +106,12 @@ import io.github.shaoxianshi.gallery.core.data.saf.LibraryProbe
 import io.github.shaoxianshi.gallery.core.data.saf.SafLibraryProbe
 import io.github.shaoxianshi.gallery.core.data.saf.SafPhotoScanner
 import io.github.shaoxianshi.gallery.core.data.saf.ScannedPhoto
+import io.github.shaoxianshi.gallery.core.data.saf.displayTime
 import io.github.shaoxianshi.gallery.core.data.saf.isVideo
 import io.github.shaoxianshi.gallery.core.data.saf.localDate
+import io.github.shaoxianshi.gallery.core.data.index.GalleryDatabase
+import io.github.shaoxianshi.gallery.core.data.index.toEntity
+import io.github.shaoxianshi.gallery.core.data.index.toScannedPhoto
 import io.github.shaoxianshi.gallery.core.data.settings.AppSettings
 import io.github.shaoxianshi.gallery.core.data.settings.NavigationConfig
 import io.github.shaoxianshi.gallery.ui.components.PhotoTile
@@ -118,6 +124,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.time.LocalDate
+import java.time.format.TextStyle
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -165,8 +172,8 @@ private enum class GroupMode(@param:StringRes val label: Int) {
 @Composable
 fun GalleryApp() {
     var selectedKey by rememberSaveable { mutableStateOf(NavigationConfig.PHOTOS) }
-    var sortIndex by rememberSaveable { mutableIntStateOf(0) }
-    var groupIndex by rememberSaveable { mutableIntStateOf(0) }
+    var sortIndex by rememberSaveable { mutableIntStateOf(1) }
+    var groupIndex by rememberSaveable { mutableIntStateOf(1) }
     var libraryUri by remember { mutableStateOf("") }
     var navConfig by remember { mutableStateOf(NavigationConfig()) }
     var showSettings by remember { mutableStateOf(false) }
@@ -180,10 +187,12 @@ fun GalleryApp() {
     var dateFilter by remember { mutableStateOf<LocalDate?>(null) }
     var viewerPhotos by remember { mutableStateOf<List<ScannedPhoto>>(emptyList()) }
     var viewerIndex by remember { mutableStateOf<Int?>(null) }
+    var lastScanAt by remember { mutableStateOf(0L) }
 
     val context = LocalContext.current
     val resources = LocalResources.current
     val scope = rememberCoroutineScope()
+    val photoDao = remember(context) { GalleryDatabase.get(context).photoDao() }
     val imageLoader = remember(context) {
         ImageLoader.Builder(context)
             .components { add(VideoFrameDecoder.Factory()) }
@@ -195,8 +204,12 @@ fun GalleryApp() {
         if (uri != null) {
             persistPermission(context, uri)
             libraryUri = uri.toString()
+            photos = emptyList()
+            lastScanAt = 0L
             scope.launch {
+                photoDao.clear()
                 AppSettings.saveLibraryUri(context, uri.toString())
+                AppSettings.saveLastScan(context, 0L)
             }
         }
     }
@@ -204,11 +217,15 @@ fun GalleryApp() {
     LaunchedEffect(Unit) {
         libraryUri = AppSettings.loadLibraryUri(context)
         navConfig = AppSettings.loadNavigation(context)
+        lastScanAt = AppSettings.loadLastScan(context)
+        val loaded = withContext(Dispatchers.IO) {
+            photoDao.all().map { it.toScannedPhoto() }
+        }
+        photos = loaded
+        folderCount = loaded.map { it.folder }.filter { it.isNotBlank() }.distinct().size
     }
 
     LaunchedEffect(libraryUri) {
-        photos = emptyList()
-        folderCount = 0
         scanError = null
         folderFilter = null
         dateFilter = null
@@ -236,12 +253,20 @@ fun GalleryApp() {
                 scanning = true
                 scanError = null
                 val result = withContext(Dispatchers.IO) {
-                    SafPhotoScanner.scan(context, Uri.parse(libraryUri))
+                    val scanned = SafPhotoScanner.scan(context, Uri.parse(libraryUri))
+                    if (scanned.ok) {
+                        photoDao.syncAll(scanned.photos.map { it.toEntity() })
+                    }
+                    scanned
                 }
                 photos = result.photos
                 folderCount = result.folderCount
                 scanError = result.error
                 scanning = false
+                if (result.ok) {
+                    lastScanAt = System.currentTimeMillis()
+                    AppSettings.saveLastScan(context, lastScanAt)
+                }
             }
         }
     }
@@ -253,7 +278,8 @@ fun GalleryApp() {
     }
 
     LaunchedEffect(libraryUri, probe?.ok) {
-        if (libraryUri.isNotBlank() && probe?.ok == true && photos.isEmpty() && !scanning) {
+        val stale = System.currentTimeMillis() - lastScanAt > 5 * 60_000L
+        if (libraryUri.isNotBlank() && probe?.ok == true && (photos.isEmpty() || stale) && !scanning) {
             startScan()
         }
     }
@@ -266,6 +292,9 @@ fun GalleryApp() {
                 }.getOrDefault(false)
             }
             if (deleted) {
+                withContext(Dispatchers.IO) {
+                    photoDao.deleteByUris(listOf(photo.uri.toString()))
+                }
                 photos = photos.filterNot { it.relPath == photo.relPath }
                 viewerPhotos = viewerPhotos.filterNot { it.relPath == photo.relPath }
                 viewerIndex = null
@@ -310,6 +339,9 @@ fun GalleryApp() {
                 }
             }
             val paths = succeeded.map { it.relPath }.toSet()
+            withContext(Dispatchers.IO) {
+                photoDao.deleteByUris(succeeded.map { it.uri.toString() })
+            }
             photos = photos.filterNot { it.relPath in paths }
             viewerPhotos = viewerPhotos.filterNot { it.relPath in paths }
             if (succeeded.size < items.size) {
@@ -328,15 +360,23 @@ fun GalleryApp() {
 
     Scaffold(
         bottomBar = {
-            NavigationBar {
-                visibleTabs.forEach { tab ->
-                    val label = stringResource(tab.label)
-                    NavigationBarItem(
-                        selected = selected.key == tab.key,
-                        onClick = { selectedKey = tab.key },
-                        icon = { Icon(tab.icon, contentDescription = label) },
-                        label = { Text(label) },
-                    )
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 24.dp, vertical = 12.dp),
+            ) {
+                NavigationBar(
+                    modifier = Modifier.clip(RoundedCornerShape(28.dp)),
+                ) {
+                    visibleTabs.forEach { tab ->
+                        val label = stringResource(tab.label)
+                        NavigationBarItem(
+                            selected = selected.key == tab.key,
+                            onClick = { selectedKey = tab.key },
+                            icon = { Icon(tab.icon, contentDescription = label) },
+                            label = { Text(label) },
+                        )
+                    }
                 }
             }
         },
@@ -378,7 +418,12 @@ fun GalleryApp() {
                     libraryUri = ""
                     folderFilter = null
                     dateFilter = null
-                    scope.launch { AppSettings.saveLibraryUri(context, "") }
+                    lastScanAt = 0L
+                    scope.launch {
+                        photoDao.clear()
+                        AppSettings.saveLibraryUri(context, "")
+                        AppSettings.saveLastScan(context, 0L)
+                    }
                 },
                 onScan = startScan,
                 modifier = Modifier
@@ -460,7 +505,12 @@ fun GalleryApp() {
                         libraryUri = ""
                         folderFilter = null
                         dateFilter = null
-                        scope.launch { AppSettings.saveLibraryUri(context, "") }
+                        lastScanAt = 0L
+                        scope.launch {
+                            photoDao.clear()
+                            AppSettings.saveLibraryUri(context, "")
+                            AppSettings.saveLastScan(context, 0L)
+                        }
                     },
                     onRescan = {
                         showSettings = false
@@ -543,13 +593,14 @@ private fun PhotosScreen(
         }
         when (sortMode) {
             PhotoSort.Name -> filtered.sortedBy { it.name.lowercase() }
-            PhotoSort.Date -> filtered.sortedByDescending { it.lastModified }
+            PhotoSort.Date -> filtered.sortedByDescending { it.displayTime }
             PhotoSort.Size -> filtered.sortedByDescending { it.size }
         }
     }
     val selectedPhotos = remember(visiblePhotos, selected) {
         visiblePhotos.filter { it.relPath in selected }
     }
+    val locale = LocalLocale.current.platformLocale
     val groups = remember(visiblePhotos, groupMode) {
         when (groupMode) {
             GroupMode.Date -> visiblePhotos
@@ -568,44 +619,64 @@ private fun PhotosScreen(
     LazyVerticalGrid(
         columns = GridCells.Fixed(gridColumns),
         modifier = modifier.fillMaxSize(),
-        contentPadding = PaddingValues(20.dp),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
+        contentPadding = PaddingValues(12.dp),
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
         item(span = { GridItemSpan(maxLineSpan) }) {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Row(
+                Card(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically,
+                    shape = RoundedCornerShape(20.dp),
                 ) {
-                    Text(
-                        text = probe?.displayName ?: stringResource(R.string.photos_title),
-                        style = MaterialTheme.typography.headlineSmall,
-                    )
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        TextButton(onClick = onCycleSort) {
-                            Text(stringResource(sortMode.label))
-                        }
-                        TextButton(onClick = onCycleGroup) {
-                            Text(stringResource(groupMode.label))
-                        }
-                        IconButton(onClick = onSettings) {
-                            Icon(
-                                imageVector = Icons.Default.Settings,
-                                contentDescription = stringResource(R.string.tab_settings),
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 12.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column {
+                            Text(
+                                text = probe?.displayName
+                                    ?: stringResource(R.string.photos_title),
+                                style = MaterialTheme.typography.titleLarge,
                             )
+                            Text(
+                                text = if (libraryUri.isBlank()) {
+                                    stringResource(R.string.probe_intro)
+                                } else {
+                                    stringResource(
+                                        R.string.photos_subtitle,
+                                        photos.size,
+                                        folderCount,
+                                    )
+                                },
+                                style = MaterialTheme.typography.bodySmall,
+                            )
+                        }
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            IconButton(onClick = onCycleSort) {
+                                Icon(
+                                    imageVector = Icons.AutoMirrored.Filled.Sort,
+                                    contentDescription = stringResource(sortMode.label),
+                                )
+                            }
+                            IconButton(onClick = onCycleGroup) {
+                                Icon(
+                                    imageVector = Icons.Default.Folder,
+                                    contentDescription = stringResource(groupMode.label),
+                                )
+                            }
+                            IconButton(onClick = onSettings) {
+                                Icon(
+                                    imageVector = Icons.Default.Settings,
+                                    contentDescription = stringResource(R.string.tab_settings),
+                                )
+                            }
                         }
                     }
                 }
-                Text(
-                    text = if (libraryUri.isBlank()) {
-                        stringResource(R.string.probe_intro)
-                    } else {
-                        stringResource(R.string.photos_subtitle, photos.size, folderCount)
-                    },
-                    style = MaterialTheme.typography.bodyMedium,
-                )
 
                 if (selected.isNotEmpty()) {
                     Card(modifier = Modifier.fillMaxWidth()) {
@@ -790,13 +861,27 @@ private fun PhotosScreen(
                 ) {
                     Text(
                         text = when {
+                            groupMode == GroupMode.Date -> {
+                                val day = LocalDate.parse(title)
+                                stringResource(
+                                    R.string.date_header,
+                                    day.monthValue,
+                                    day.dayOfMonth,
+                                    day.dayOfWeek.getDisplayName(TextStyle.SHORT, locale),
+                                )
+                            }
+
                             groupMode == GroupMode.Folder && title.isBlank() ->
                                 stringResource(R.string.folders_root)
 
                             else -> title
                         },
-                        style = MaterialTheme.typography.titleSmall,
-                        modifier = Modifier.padding(top = 8.dp, bottom = 2.dp),
+                        style = if (groupMode == GroupMode.Date) {
+                            MaterialTheme.typography.titleLarge
+                        } else {
+                            MaterialTheme.typography.titleSmall
+                        },
+                        modifier = Modifier.padding(top = 12.dp, bottom = 4.dp),
                     )
                 }
                 itemsIndexed(items, key = { _, photo -> photo.uri.toString() }) { index, photo ->
@@ -1156,7 +1241,7 @@ private fun PhotoViewer(
             Text(
                 text = stringResource(
                     R.string.viewer_info,
-                    java.time.Instant.ofEpochMilli(current.lastModified)
+                    java.time.Instant.ofEpochMilli(current.displayTime)
                         .atZone(java.time.ZoneId.systemDefault())
                         .toLocalDate()
                         .toString(),
@@ -1172,6 +1257,21 @@ private fun PhotoViewer(
                     .navigationBarsPadding()
                     .padding(bottom = 2.dp),
             )
+            val gear = listOfNotNull(
+                current.camera?.takeIf { it.isNotBlank() },
+                current.lens?.takeIf { it.isNotBlank() },
+            ).joinToString(" · ")
+            if (gear.isNotEmpty()) {
+                Text(
+                    text = gear,
+                    color = Color.White.copy(alpha = 0.7f),
+                    style = MaterialTheme.typography.labelSmall,
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .navigationBarsPadding()
+                        .padding(bottom = 16.dp),
+                )
+            }
         }
 
         if (confirmDelete) {

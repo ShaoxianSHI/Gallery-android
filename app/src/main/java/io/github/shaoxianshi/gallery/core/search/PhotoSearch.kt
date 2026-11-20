@@ -56,6 +56,14 @@ object PhotoSearch {
                 )
             }
 
+            "相机", "camera" -> { photo ->
+                photo.camera?.contains(value, ignoreCase = true) == true
+            }
+
+            "镜头", "lens" -> { photo ->
+                photo.lens?.contains(value, ignoreCase = true) == true
+            }
+
             "大小", "size" -> sizeCondition(value)
 
             "时间", "日期", "date" -> dateCondition(value)

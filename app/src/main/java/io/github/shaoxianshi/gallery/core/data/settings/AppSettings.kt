@@ -4,6 +4,7 @@ import android.content.Context
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.intPreferencesKey
+import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import kotlinx.coroutines.flow.first
@@ -22,6 +23,7 @@ object AppSettings {
     private val VIEWER_SHARE = booleanPreferencesKey("viewer_share")
     private val VIEWER_EDIT = booleanPreferencesKey("viewer_edit")
     private val VIEWER_DELETE = booleanPreferencesKey("viewer_delete")
+    private val LAST_SCAN = longPreferencesKey("last_scan_at")
 
     suspend fun loadLibraryUri(context: Context): String {
         return context.galleryDataStore.data.first()[LIBRARY_URI].orEmpty()
@@ -61,5 +63,13 @@ object AppSettings {
             prefs[VIEWER_EDIT] = normalized.viewerEdit
             prefs[VIEWER_DELETE] = normalized.viewerDelete
         }
+    }
+
+    suspend fun loadLastScan(context: Context): Long {
+        return context.galleryDataStore.data.first()[LAST_SCAN] ?: 0L
+    }
+
+    suspend fun saveLastScan(context: Context, value: Long) {
+        context.galleryDataStore.edit { prefs -> prefs[LAST_SCAN] = value }
     }
 }
