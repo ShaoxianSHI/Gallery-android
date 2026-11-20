@@ -1,8 +1,13 @@
 package io.github.shaoxianshi.gallery
 
+import android.Manifest
+import android.app.Activity
 import android.content.Context
 import android.content.Intent
+import android.content.IntentSender
+import android.content.pm.PackageManager
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
 import android.provider.DocumentsContract
 import android.widget.Toast
@@ -11,7 +16,9 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.activity.result.IntentSenderRequest
 import androidx.annotation.StringRes
+import androidx.core.content.ContextCompat
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -108,6 +115,7 @@ import io.github.shaoxianshi.gallery.core.data.saf.SafPhotoScanner
 import io.github.shaoxianshi.gallery.core.data.saf.ScannedPhoto
 import io.github.shaoxianshi.gallery.core.data.saf.SafJournal
 import io.github.shaoxianshi.gallery.core.data.saf.SafMobileConfig
+import io.github.shaoxianshi.gallery.core.data.saf.TrashService
 import io.github.shaoxianshi.gallery.core.data.saf.displayTime
 import io.github.shaoxianshi.gallery.core.data.saf.isVideo
 import io.github.shaoxianshi.gallery.core.data.saf.localDate
@@ -175,6 +183,11 @@ private enum class GroupMode(@param:StringRes val label: Int) {
     Lens(R.string.group_lens),
 }
 
+private data class DeleteRequest(
+    val photos: List<ScannedPhoto>,
+    val trashIntent: IntentSender?,
+)
+
 @Composable
 fun GalleryApp() {
     var selectedKey by rememberSaveable { mutableStateOf(NavigationConfig.PHOTOS) }
@@ -193,6 +206,9 @@ fun GalleryApp() {
     var dateFilter by remember { mutableStateOf<LocalDate?>(null) }
     var viewerPhotos by remember { mutableStateOf<List<ScannedPhoto>>(emptyList()) }
     var viewerIndex by remember { mutableStateOf<Int?>(null) }
+    var deleteRequest by remember { mutableStateOf<DeleteRequest?>(null) }
+    var pendingTrash by remember { mutableStateOf<List<ScannedPhoto>>(emptyList()) }
+    var pendingPermissionDelete by remember { mutableStateOf<List<ScannedPhoto>>(emptyList()) }
     var lastScanAt by remember { mutableStateOf(0L) }
 
     val context = LocalContext.current
@@ -347,59 +363,46 @@ fun GalleryApp() {
         }
     }
 
-    val deletePhoto: (ScannedPhoto) -> Unit = { photo ->
+    fun prepareDelete(items: List<ScannedPhoto>) {
+        if (items.isEmpty()) return
         scope.launch {
-            val deleted = withContext(Dispatchers.IO) {
-                runCatching {
-                    DocumentsContract.deleteDocument(context.contentResolver, photo.uri)
-                }.getOrDefault(false)
+            val sender = withContext(Dispatchers.IO) {
+                TrashService.prepareTrash(context, items)
             }
-            if (deleted) {
-                withContext(Dispatchers.IO) {
-                    photoDao.deleteByUris(listOf(photo.uri.toString()))
-                    SafJournal.appendDelete(
-                        context,
-                        Uri.parse(libraryUri),
-                        photo.relPath,
-                        photo.size,
-                        "permanent",
-                    )
-                }
-                photos = photos.filterNot { it.relPath == photo.relPath }
-                viewerPhotos = viewerPhotos.filterNot { it.relPath == photo.relPath }
-                viewerIndex = null
-            } else {
-                Toast.makeText(
-                    context,
-                    resources.getString(R.string.delete_failed, photo.name),
-                    Toast.LENGTH_LONG,
-                ).show()
-            }
+            deleteRequest = DeleteRequest(items, sender)
         }
     }
 
-    val editPhoto: (ScannedPhoto) -> Unit = { photo ->
-        val intent = Intent(Intent.ACTION_EDIT).apply {
-            setDataAndType(photo.uri, photo.mimeType.ifBlank { "image/*" })
-            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-            addFlags(Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
+    val mediaPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestMultiplePermissions(),
+    ) {
+        val items = pendingPermissionDelete
+        pendingPermissionDelete = emptyList()
+        prepareDelete(items)
+    }
+
+    fun requestDelete(items: List<ScannedPhoto>) {
+        if (items.isEmpty()) return
+        val permissions = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            arrayOf(
+                Manifest.permission.READ_MEDIA_IMAGES,
+                Manifest.permission.READ_MEDIA_VIDEO,
+            )
+        } else {
+            arrayOf(Manifest.permission.READ_EXTERNAL_STORAGE)
         }
-        try {
-            editLauncher.launch(intent)
-        } catch (error: Exception) {
-            Toast.makeText(
-                context,
-                resources.getString(R.string.edit_unavailable),
-                Toast.LENGTH_LONG,
-            ).show()
+        val granted = permissions.all {
+            ContextCompat.checkSelfPermission(context, it) == PackageManager.PERMISSION_GRANTED
+        }
+        if (granted) {
+            prepareDelete(items)
+        } else {
+            pendingPermissionDelete = items
+            mediaPermissionLauncher.launch(permissions)
         }
     }
 
-    val shareMany: (List<ScannedPhoto>) -> Unit = { items ->
-        sharePhotos(context, items)
-    }
-
-    val deleteMany: (List<ScannedPhoto>) -> Unit = { items ->
+    fun permanentDelete(items: List<ScannedPhoto>) {
         scope.launch {
             val succeeded = withContext(Dispatchers.IO) {
                 items.filter { photo ->
@@ -423,6 +426,7 @@ fun GalleryApp() {
             }
             photos = photos.filterNot { it.relPath in paths }
             viewerPhotos = viewerPhotos.filterNot { it.relPath in paths }
+            if (succeeded.isNotEmpty()) viewerIndex = null
             if (succeeded.size < items.size) {
                 Toast.makeText(
                     context,
@@ -435,6 +439,64 @@ fun GalleryApp() {
                 ).show()
             }
         }
+    }
+
+    fun finishTrash(items: List<ScannedPhoto>) {
+        if (items.isEmpty()) return
+        scope.launch {
+            val paths = items.map { it.relPath }.toSet()
+            withContext(Dispatchers.IO) {
+                photoDao.deleteByUris(items.map { it.uri.toString() })
+                items.forEach { photo ->
+                    SafJournal.appendDelete(
+                        context,
+                        Uri.parse(libraryUri),
+                        photo.relPath,
+                        photo.size,
+                        "system_trash",
+                    )
+                }
+            }
+            photos = photos.filterNot { it.relPath in paths }
+            viewerPhotos = viewerPhotos.filterNot { it.relPath in paths }
+            viewerIndex = null
+        }
+    }
+
+    val trashLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.StartIntentSenderForResult(),
+    ) { result ->
+        val items = pendingTrash
+        pendingTrash = emptyList()
+        if (result.resultCode == Activity.RESULT_OK) {
+            finishTrash(items)
+        } else if (items.isNotEmpty()) {
+            Toast.makeText(
+                context,
+                resources.getString(R.string.delete_trash_cancelled),
+                Toast.LENGTH_SHORT,
+            ).show()
+        }
+    }
+    val editPhoto: (ScannedPhoto) -> Unit = { photo ->
+        val intent = Intent(Intent.ACTION_EDIT).apply {
+            setDataAndType(photo.uri, photo.mimeType.ifBlank { "image/*" })
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            addFlags(Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
+        }
+        try {
+            editLauncher.launch(intent)
+        } catch (error: Exception) {
+            Toast.makeText(
+                context,
+                resources.getString(R.string.edit_unavailable),
+                Toast.LENGTH_LONG,
+            ).show()
+        }
+    }
+
+    val shareMany: (List<ScannedPhoto>) -> Unit = { items ->
+        sharePhotos(context, items)
     }
 
     Scaffold(
@@ -493,7 +555,7 @@ fun GalleryApp() {
                     viewerIndex = index
                 },
                 onShareMany = shareMany,
-                onDeleteMany = deleteMany,
+                onDeleteMany = { items -> requestDelete(items) },
                 onSettings = { showSettings = true },
                 onClear = {
                     libraryUri = ""
@@ -603,6 +665,59 @@ fun GalleryApp() {
         }
     }
 
+    deleteRequest?.let { request ->
+        AlertDialog(
+            onDismissRequest = { deleteRequest = null },
+            title = {
+                Text(
+                    stringResource(
+                        R.string.delete_confirm_title_count,
+                        request.photos.size,
+                    ),
+                )
+            },
+            text = {
+                Text(
+                    if (request.trashIntent != null) {
+                        stringResource(
+                            R.string.delete_confirm_trash_text,
+                            request.photos.size,
+                        )
+                    } else {
+                        stringResource(
+                            R.string.delete_confirm_permanent_text,
+                            request.photos.size,
+                        )
+                    },
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        val items = request.photos
+                        val sender = request.trashIntent
+                        deleteRequest = null
+                        if (sender != null) {
+                            pendingTrash = items
+                            trashLauncher.launch(
+                                IntentSenderRequest.Builder(sender).build(),
+                            )
+                        } else {
+                            permanentDelete(items)
+                        }
+                    },
+                ) {
+                    Text(stringResource(R.string.delete_confirm_action))
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { deleteRequest = null }) {
+                    Text(stringResource(R.string.cancel))
+                }
+            },
+        )
+    }
+
     val openIndex = viewerIndex
     if (openIndex != null && viewerPhotos.isNotEmpty()) {
         PhotoViewer(
@@ -615,7 +730,7 @@ fun GalleryApp() {
             onDismiss = { viewerIndex = null },
             onShare = { photo -> sharePhoto(context, photo) },
             onEdit = editPhoto,
-            onDelete = deletePhoto,
+            onDelete = { photo -> requestDelete(listOf(photo)) },
         )
     }
 }
@@ -667,7 +782,6 @@ private fun PhotosScreen(
     modifier: Modifier = Modifier,
 ) {
     var selected by remember { mutableStateOf<Set<String>>(emptySet()) }
-    var confirmBatchDelete by remember { mutableStateOf(false) }
     var showDiagnostics by remember { mutableStateOf(false) }
     val visiblePhotos = remember(photos, folderFilter, dateFilter, sortMode) {
         val filtered = photos.filter { photo ->
@@ -797,7 +911,12 @@ private fun PhotosScreen(
                                 TextButton(onClick = { onShareMany(selectedPhotos) }) {
                                     Text(stringResource(R.string.selection_share))
                                 }
-                                TextButton(onClick = { confirmBatchDelete = true }) {
+                                TextButton(
+                                    onClick = {
+                                        onDeleteMany(selectedPhotos)
+                                        selected = emptySet()
+                                    },
+                                ) {
                                     Text(stringResource(R.string.selection_delete))
                                 }
                                 TextButton(onClick = { selected = emptySet() }) {
@@ -1011,37 +1130,6 @@ private fun PhotosScreen(
             }
         }
     }
-
-    if (confirmBatchDelete) {
-        AlertDialog(
-            onDismissRequest = { confirmBatchDelete = false },
-            title = { Text(stringResource(R.string.delete_confirm_title)) },
-            text = {
-                Text(
-                    stringResource(
-                        R.string.delete_many_confirm_text,
-                        selectedPhotos.size,
-                    ),
-                )
-            },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        confirmBatchDelete = false
-                        onDeleteMany(selectedPhotos)
-                        selected = emptySet()
-                    },
-                ) {
-                    Text(stringResource(R.string.delete_confirm_action))
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { confirmBatchDelete = false }) {
-                    Text(stringResource(R.string.cancel))
-                }
-            },
-        )
-    }
 }
 
 @Composable
@@ -1218,7 +1306,6 @@ private fun PhotoViewer(
         initialPage = start,
         pageCount = { photos.size },
     )
-    var confirmDelete by remember { mutableStateOf(false) }
     var slideshow by remember { mutableStateOf(false) }
     val current = photos[pagerState.currentPage]
 
@@ -1307,7 +1394,7 @@ private fun PhotoViewer(
                         }
                     }
                     if (showDelete) {
-                        IconButton(onClick = { confirmDelete = true }) {
+                        IconButton(onClick = { onDelete(current) }) {
                             Icon(
                                 imageVector = Icons.Default.Delete,
                                 contentDescription = stringResource(R.string.viewer_delete),
@@ -1371,29 +1458,6 @@ private fun PhotoViewer(
                         .padding(bottom = 16.dp),
                 )
             }
-        }
-
-        if (confirmDelete) {
-            AlertDialog(
-                onDismissRequest = { confirmDelete = false },
-                title = { Text(stringResource(R.string.delete_confirm_title)) },
-                text = { Text(stringResource(R.string.delete_confirm_text)) },
-                confirmButton = {
-                    TextButton(
-                        onClick = {
-                            confirmDelete = false
-                            onDelete(current)
-                        },
-                    ) {
-                        Text(stringResource(R.string.delete_confirm_action))
-                    }
-                },
-                dismissButton = {
-                    TextButton(onClick = { confirmDelete = false }) {
-                        Text(stringResource(R.string.cancel))
-                    }
-                },
-            )
         }
     }
 }

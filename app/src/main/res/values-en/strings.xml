@@ -91,6 +91,10 @@
     <string name="selection_delete">Delete</string>
     <string name="selection_cancel">Cancel</string>
     <string name="delete_many_confirm_text">This permanently deletes %1$d items from the current folder and cannot be undone.</string>
+    <string name="delete_confirm_title_count">Delete %1$d items?</string>
+    <string name="delete_confirm_trash_text">%1$d items will be moved to the system trash and can be restored from the system gallery.</string>
+    <string name="delete_confirm_permanent_text">This permanently deletes %1$d items from the current folder and cannot be undone. Synced folders propagate on the next OneSync run.</string>
+    <string name="delete_trash_cancelled">Delete cancelled</string>
     <string name="delete_some_failed">Deleted %1$d, failed to delete %2$d</string>
     <string name="sort_name">Name</string>
     <string name="sort_date">Date</string>

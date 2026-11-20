@@ -91,6 +91,10 @@
     <string name="selection_delete">删除</string>
     <string name="selection_cancel">取消</string>
     <string name="delete_many_confirm_text">会从当前文件夹永久删除 %1$d 个项目，无法撤销。</string>
+    <string name="delete_confirm_title_count">删除 %1$d 个项目？</string>
+    <string name="delete_confirm_trash_text">将把 %1$d 个项目移到系统回收站，可在系统相册的“回收站”中恢复。</string>
+    <string name="delete_confirm_permanent_text">会从当前文件夹永久删除 %1$d 个项目，无法撤销。同步文件夹会在下一次 OneSync 后同步到云端。</string>
+    <string name="delete_trash_cancelled">已取消删除</string>
     <string name="delete_some_failed">已删除 %1$d 个，%2$d 个未能删除</string>
     <string name="sort_name">按名称</string>
     <string name="sort_date">按日期</string>
