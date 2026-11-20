@@ -389,6 +389,7 @@ fun GalleryApp() {
             NavigationConfig.FOLDERS -> FoldersScreen(
                 photos = photos,
                 imageLoader = imageLoader,
+                albumCovers = probe?.sharedConfig?.albumCovers.orEmpty(),
                 onOpenFolder = { folder ->
                     folderFilter = folder
                     dateFilter = null
@@ -946,6 +947,7 @@ private fun ProbeLine(@StringRes labelRes: Int, found: Boolean) {
 private fun FoldersScreen(
     photos: List<ScannedPhoto>,
     imageLoader: ImageLoader,
+    albumCovers: Map<String, String>,
     onOpenFolder: (String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -978,10 +980,13 @@ private fun FoldersScreen(
             }
         }
         items(folders, key = { it.first }) { (folder, items) ->
+            val cover = albumCovers[folder]
+                ?.let { rel -> photos.firstOrNull { it.relPath == rel } }
+                ?: items.first()
             Card(onClick = { onOpenFolder(folder) }) {
                 Column {
                     AsyncImage(
-                        model = items.first().uri,
+                        model = cover.uri,
                         imageLoader = imageLoader,
                         contentDescription = null,
                         contentScale = ContentScale.Crop,
