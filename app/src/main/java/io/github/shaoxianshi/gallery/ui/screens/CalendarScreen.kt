@@ -10,7 +10,11 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Card
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -35,6 +39,7 @@ import io.github.shaoxianshi.gallery.R
 import io.github.shaoxianshi.gallery.core.data.saf.ScannedPhoto
 import io.github.shaoxianshi.gallery.core.data.saf.localDate
 import java.time.LocalDate
+import java.time.Month
 import java.time.YearMonth
 import java.time.format.TextStyle
 import java.util.Locale
@@ -47,6 +52,7 @@ fun CalendarScreen(
     modifier: Modifier = Modifier,
 ) {
     var monthText by rememberSaveable { mutableStateOf(YearMonth.now().toString()) }
+    var yearMode by rememberSaveable { mutableStateOf(false) }
     val month = remember(monthText) { YearMonth.parse(monthText) }
     val byDate = remember(photos) { photos.groupBy { it.localDate() } }
     val today = LocalDate.now()
@@ -67,56 +73,146 @@ fun CalendarScreen(
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            TextButton(onClick = { monthText = month.minusMonths(1).toString() }) {
+            TextButton(
+                onClick = {
+                    monthText = if (yearMode) {
+                        month.minusYears(1).toString()
+                    } else {
+                        month.minusMonths(1).toString()
+                    }
+                },
+            ) {
                 Text("‹")
             }
             Text(
-                text = stringResource(R.string.calendar_month, month.year, month.monthValue),
+                text = if (yearMode) {
+                    stringResource(R.string.calendar_year, month.year)
+                } else {
+                    stringResource(R.string.calendar_month, month.year, month.monthValue)
+                },
                 style = MaterialTheme.typography.titleMedium,
             )
-            TextButton(onClick = { monthText = month.plusMonths(1).toString() }) {
+            TextButton(
+                onClick = {
+                    monthText = if (yearMode) {
+                        month.plusYears(1).toString()
+                    } else {
+                        month.plusMonths(1).toString()
+                    }
+                },
+            ) {
                 Text("›")
             }
-            TextButton(onClick = { monthText = YearMonth.now().toString() }) {
+            TextButton(
+                onClick = {
+                    monthText = YearMonth.now().toString()
+                    yearMode = false
+                },
+            ) {
                 Text(stringResource(R.string.calendar_today))
             }
-        }
-        Row(modifier = Modifier.fillMaxWidth()) {
-            for (day in 0..6) {
+            TextButton(onClick = { yearMode = !yearMode }) {
                 Text(
-                    text = LocalDate.of(2024, 1, 7 + day)
-                        .dayOfWeek
-                        .getDisplayName(TextStyle.SHORT, locale),
-                    modifier = Modifier.weight(1f),
-                    style = MaterialTheme.typography.labelSmall,
+                    stringResource(
+                        if (yearMode) {
+                            R.string.calendar_month_view
+                        } else {
+                            R.string.calendar_year_view
+                        },
+                    ),
                 )
             }
         }
-        val first = month.atDay(1)
-        val leading = first.dayOfWeek.value % 7
-        val total = leading + month.lengthOfMonth()
-        val rows = (total + 6) / 7
-        for (row in 0 until rows) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(2.dp),
-            ) {
-                for (column in 0..6) {
-                    val dayNumber = row * 7 + column - leading + 1
-                    if (dayNumber in 1..month.lengthOfMonth()) {
-                        val date = month.atDay(dayNumber)
-                        val dayPhotos = byDate[date].orEmpty()
-                        DayCell(
-                            date = date,
-                            isToday = date == today,
-                            photos = dayPhotos,
-                            imageLoader = imageLoader,
-                            onClick = { onOpenDay(date) },
-                            modifier = Modifier.weight(1f),
-                        )
-                    } else {
-                        Box(modifier = Modifier.weight(1f))
+        if (yearMode) {
+            YearGrid(
+                photos = photos,
+                year = month.year,
+                locale = locale,
+                onPick = { pickedMonth ->
+                    monthText = YearMonth.of(month.year, pickedMonth).toString()
+                    yearMode = false
+                },
+                modifier = Modifier.weight(1f),
+            )
+        } else {
+            Row(modifier = Modifier.fillMaxWidth()) {
+                for (day in 0..6) {
+                    Text(
+                        text = LocalDate.of(2024, 1, 7 + day)
+                            .dayOfWeek
+                            .getDisplayName(TextStyle.SHORT, locale),
+                        modifier = Modifier.weight(1f),
+                        style = MaterialTheme.typography.labelSmall,
+                    )
+                }
+            }
+            val first = month.atDay(1)
+            val leading = first.dayOfWeek.value % 7
+            val total = leading + month.lengthOfMonth()
+            val rows = (total + 6) / 7
+            for (row in 0 until rows) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(2.dp),
+                ) {
+                    for (column in 0..6) {
+                        val dayNumber = row * 7 + column - leading + 1
+                        if (dayNumber in 1..month.lengthOfMonth()) {
+                            val date = month.atDay(dayNumber)
+                            val dayPhotos = byDate[date].orEmpty()
+                            DayCell(
+                                date = date,
+                                isToday = date == today,
+                                photos = dayPhotos,
+                                imageLoader = imageLoader,
+                                onClick = { onOpenDay(date) },
+                                modifier = Modifier.weight(1f),
+                            )
+                        } else {
+                            Box(modifier = Modifier.weight(1f))
+                        }
                     }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun YearGrid(
+    photos: List<ScannedPhoto>,
+    year: Int,
+    locale: Locale,
+    onPick: (Int) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    LazyVerticalGrid(
+        columns = GridCells.Fixed(3),
+        modifier = modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        items((1..12).toList()) { m ->
+            val count = photos.count {
+                val date = it.localDate()
+                date.year == year && date.monthValue == m
+            }
+            Card(
+                onClick = { onPick(m) },
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Column(
+                    modifier = Modifier.padding(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    Text(
+                        text = Month.of(m).getDisplayName(TextStyle.SHORT, locale),
+                        style = MaterialTheme.typography.titleMedium,
+                    )
+                    Text(
+                        text = stringResource(R.string.calendar_count, count),
+                        style = MaterialTheme.typography.bodySmall,
+                    )
                 }
             }
         }

@@ -12,6 +12,8 @@ data class NavigationConfig(
     val viewerShare: Boolean = true,
     val viewerEdit: Boolean = true,
     val viewerDelete: Boolean = true,
+    val photoSort: Boolean = true,
+    val photoGroup: Boolean = true,
 ) {
     fun normalized(): NavigationConfig {
         val cleaned = tabs.filter { it in ALL_TABS }.distinct()

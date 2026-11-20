@@ -55,6 +55,9 @@
     <string name="settings_nav">Bottom navigation</string>
     <string name="settings_nav_hint">Photos must stay; the others can be hidden.</string>
     <string name="settings_columns">Grid columns: %1$d</string>
+    <string name="settings_photo_actions">Photos page buttons</string>
+    <string name="settings_sort">Sort</string>
+    <string name="settings_group">Group</string>
     <string name="settings_viewer">Viewer buttons</string>
     <string name="settings_share">Share</string>
     <string name="settings_edit">Edit</string>
@@ -70,6 +73,10 @@
 
     <string name="calendar_title">Calendar</string>
     <string name="calendar_month">%1$d / %2$d</string>
+    <string name="calendar_year">%1$d</string>
+    <string name="calendar_year_view">Year</string>
+    <string name="calendar_month_view">Month</string>
+    <string name="calendar_count">%1$d items</string>
     <string name="calendar_today">Today</string>
     <string name="viewer_edit">Edit</string>
     <string name="viewer_delete">Delete</string>
@@ -88,12 +95,16 @@
     <string name="sort_name">Name</string>
     <string name="sort_date">Date</string>
     <string name="sort_size">Size</string>
+    <string name="sort_camera">Camera</string>
+    <string name="sort_lens">Lens</string>
     <string name="photos_title">Photos</string>
     <string name="photos_subtitle">%1$d photos · %2$d folders</string>
     <string name="diagnostics">Diagnostics</string>
     <string name="group_none">No grouping</string>
     <string name="group_date">By date</string>
     <string name="group_folder">By folder</string>
+    <string name="group_camera">By camera</string>
+    <string name="group_lens">By lens</string>
     <string name="date_header">%3$s, %2$d/%1$d</string>
     <string name="viewer_play">Slideshow</string>
     <string name="viewer_pause">Pause slideshow</string>

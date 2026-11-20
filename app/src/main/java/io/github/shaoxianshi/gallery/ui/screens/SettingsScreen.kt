@@ -140,6 +140,21 @@ fun SettingsScreen(
                     valueRange = 2f..6f,
                     steps = 3,
                 )
+                HorizontalDivider()
+                Text(
+                    text = stringResource(R.string.settings_photo_actions),
+                    style = MaterialTheme.typography.titleSmall,
+                )
+                SettingSwitch(
+                    label = stringResource(R.string.settings_sort),
+                    checked = config.photoSort,
+                    onChange = { onConfigChange(config.copy(photoSort = it)) },
+                )
+                SettingSwitch(
+                    label = stringResource(R.string.settings_group),
+                    checked = config.photoGroup,
+                    onChange = { onConfigChange(config.copy(photoGroup = it)) },
+                )
             }
         }
 

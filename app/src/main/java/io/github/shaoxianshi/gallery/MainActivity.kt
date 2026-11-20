@@ -106,6 +106,8 @@ import io.github.shaoxianshi.gallery.core.data.saf.LibraryProbe
 import io.github.shaoxianshi.gallery.core.data.saf.SafLibraryProbe
 import io.github.shaoxianshi.gallery.core.data.saf.SafPhotoScanner
 import io.github.shaoxianshi.gallery.core.data.saf.ScannedPhoto
+import io.github.shaoxianshi.gallery.core.data.saf.SafJournal
+import io.github.shaoxianshi.gallery.core.data.saf.SafMobileConfig
 import io.github.shaoxianshi.gallery.core.data.saf.displayTime
 import io.github.shaoxianshi.gallery.core.data.saf.isVideo
 import io.github.shaoxianshi.gallery.core.data.saf.localDate
@@ -161,12 +163,16 @@ private enum class PhotoSort(@param:StringRes val label: Int) {
     Name(R.string.sort_name),
     Date(R.string.sort_date),
     Size(R.string.sort_size),
+    Camera(R.string.sort_camera),
+    Lens(R.string.sort_lens),
 }
 
 private enum class GroupMode(@param:StringRes val label: Int) {
     None(R.string.group_none),
     Date(R.string.group_date),
     Folder(R.string.group_folder),
+    Camera(R.string.group_camera),
+    Lens(R.string.group_lens),
 }
 
 @Composable
@@ -284,6 +290,63 @@ fun GalleryApp() {
         }
     }
 
+    LaunchedEffect(libraryUri, probe?.ok) {
+        if (probe?.ok != true) return@LaunchedEffect
+        val mobile = withContext(Dispatchers.IO) {
+            SafMobileConfig.read(context, Uri.parse(libraryUri))
+        } ?: return@LaunchedEffect
+        mobile.columns?.let {
+            navConfig = navConfig.copy(gridColumns = it.coerceIn(2, 6)).normalized()
+        }
+        mobile.sortFacet?.let { facet ->
+            sortIndex = when (facet) {
+                "name" -> 0
+                "captured" -> 1
+                "size" -> 2
+                "camera" -> 3
+                "lens" -> 4
+                else -> sortIndex
+            }
+        }
+        mobile.groupFacet?.let { facet ->
+            groupIndex = when (facet) {
+                "" -> 0
+                "date" -> 1
+                "folder" -> 2
+                "camera" -> 3
+                "lens" -> 4
+                else -> groupIndex
+            }
+        }
+    }
+
+    LaunchedEffect(libraryUri, navConfig.gridColumns, sortIndex, groupIndex, probe?.ok) {
+        if (libraryUri.isNotBlank() && probe?.ok == true) {
+            delay(500)
+            withContext(Dispatchers.IO) {
+                SafMobileConfig.write(
+                    context = context,
+                    treeUri = Uri.parse(libraryUri),
+                    columns = navConfig.gridColumns,
+                    sortFacet = when (PhotoSort.entries[sortIndex]) {
+                        PhotoSort.Name -> "name"
+                        PhotoSort.Date -> "captured"
+                        PhotoSort.Size -> "size"
+                        PhotoSort.Camera -> "camera"
+                        PhotoSort.Lens -> "lens"
+                    },
+                    groupFacet = when (GroupMode.entries[groupIndex]) {
+                        GroupMode.None -> ""
+                        GroupMode.Date -> "date"
+                        GroupMode.Folder -> "folder"
+                        GroupMode.Camera -> "camera"
+                        GroupMode.Lens -> "lens"
+                    },
+                )
+            }
+        }
+    }
+
     val deletePhoto: (ScannedPhoto) -> Unit = { photo ->
         scope.launch {
             val deleted = withContext(Dispatchers.IO) {
@@ -294,6 +357,13 @@ fun GalleryApp() {
             if (deleted) {
                 withContext(Dispatchers.IO) {
                     photoDao.deleteByUris(listOf(photo.uri.toString()))
+                    SafJournal.appendDelete(
+                        context,
+                        Uri.parse(libraryUri),
+                        photo.relPath,
+                        photo.size,
+                        "permanent",
+                    )
                 }
                 photos = photos.filterNot { it.relPath == photo.relPath }
                 viewerPhotos = viewerPhotos.filterNot { it.relPath == photo.relPath }
@@ -341,6 +411,15 @@ fun GalleryApp() {
             val paths = succeeded.map { it.relPath }.toSet()
             withContext(Dispatchers.IO) {
                 photoDao.deleteByUris(succeeded.map { it.uri.toString() })
+                succeeded.forEach { photo ->
+                    SafJournal.appendDelete(
+                        context,
+                        Uri.parse(libraryUri),
+                        photo.relPath,
+                        photo.size,
+                        "permanent",
+                    )
+                }
             }
             photos = photos.filterNot { it.relPath in paths }
             viewerPhotos = viewerPhotos.filterNot { it.relPath in paths }
@@ -398,6 +477,8 @@ fun GalleryApp() {
                 onCycleGroup = {
                     groupIndex = (groupIndex + 1) % GroupMode.entries.size
                 },
+                showSort = navConfig.photoSort,
+                showGroup = navConfig.photoGroup,
                 gridColumns = navConfig.gridColumns,
                 scanning = scanning,
                 scanError = scanError,
@@ -569,6 +650,8 @@ private fun PhotosScreen(
     onCycleSort: () -> Unit,
     groupMode: GroupMode,
     onCycleGroup: () -> Unit,
+    showSort: Boolean,
+    showGroup: Boolean,
     gridColumns: Int,
     scanning: Boolean,
     scanError: String?,
@@ -595,6 +678,8 @@ private fun PhotosScreen(
             PhotoSort.Name -> filtered.sortedBy { it.name.lowercase() }
             PhotoSort.Date -> filtered.sortedByDescending { it.displayTime }
             PhotoSort.Size -> filtered.sortedByDescending { it.size }
+            PhotoSort.Camera -> filtered.sortedBy { it.camera.orEmpty().lowercase() }
+            PhotoSort.Lens -> filtered.sortedBy { it.lens.orEmpty().lowercase() }
         }
     }
     val selectedPhotos = remember(visiblePhotos, selected) {
@@ -610,6 +695,16 @@ private fun PhotosScreen(
 
             GroupMode.Folder -> visiblePhotos
                 .groupBy { it.folder }
+                .toList()
+                .sortedBy { it.first }
+
+            GroupMode.Camera -> visiblePhotos
+                .groupBy { it.camera?.takeIf { c -> c.isNotBlank() } ?: "未知相机" }
+                .toList()
+                .sortedBy { it.first }
+
+            GroupMode.Lens -> visiblePhotos
+                .groupBy { it.lens?.takeIf { l -> l.isNotBlank() } ?: "未知镜头" }
                 .toList()
                 .sortedBy { it.first }
 
@@ -656,17 +751,21 @@ private fun PhotosScreen(
                             )
                         }
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            IconButton(onClick = onCycleSort) {
-                                Icon(
-                                    imageVector = Icons.AutoMirrored.Filled.Sort,
-                                    contentDescription = stringResource(sortMode.label),
-                                )
+                            if (showSort) {
+                                IconButton(onClick = onCycleSort) {
+                                    Icon(
+                                        imageVector = Icons.AutoMirrored.Filled.Sort,
+                                        contentDescription = stringResource(sortMode.label),
+                                    )
+                                }
                             }
-                            IconButton(onClick = onCycleGroup) {
-                                Icon(
-                                    imageVector = Icons.Default.Folder,
-                                    contentDescription = stringResource(groupMode.label),
-                                )
+                            if (showGroup) {
+                                IconButton(onClick = onCycleGroup) {
+                                    Icon(
+                                        imageVector = Icons.Default.Folder,
+                                        contentDescription = stringResource(groupMode.label),
+                                    )
+                                }
                             }
                             IconButton(onClick = onSettings) {
                                 Icon(
