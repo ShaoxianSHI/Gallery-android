@@ -40,6 +40,7 @@ data class PhotoEntity(
     val country: String? = null,
     val latitude: Double? = null,
     val longitude: Double? = null,
+    val durationMs: Long? = null,
 )
 
 fun PhotoEntity.toScannedPhoto(): ScannedPhoto {
@@ -61,6 +62,7 @@ fun PhotoEntity.toScannedPhoto(): ScannedPhoto {
         country = country,
         latitude = latitude,
         longitude = longitude,
+        durationMs = durationMs,
     )
 }
 
@@ -83,6 +85,7 @@ fun ScannedPhoto.toEntity(): PhotoEntity {
         country = country,
         latitude = latitude,
         longitude = longitude,
+        durationMs = durationMs,
     )
 }
 
@@ -125,7 +128,13 @@ private val MIGRATION_1_2 = object : Migration(1, 2) {
     }
 }
 
-@Database(entities = [PhotoEntity::class], version = 2, exportSchema = false)
+private val MIGRATION_2_3 = object : Migration(2, 3) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("ALTER TABLE photos ADD COLUMN durationMs INTEGER")
+    }
+}
+
+@Database(entities = [PhotoEntity::class], version = 3, exportSchema = false)
 abstract class GalleryDatabase : RoomDatabase() {
     abstract fun photoDao(): PhotoDao
 
@@ -139,7 +148,7 @@ abstract class GalleryDatabase : RoomDatabase() {
                     context.applicationContext,
                     GalleryDatabase::class.java,
                     "gallery.db",
-                ).addMigrations(MIGRATION_1_2).build().also { instance = it }
+                ).addMigrations(MIGRATION_1_2, MIGRATION_2_3).build().also { instance = it }
             }
         }
     }

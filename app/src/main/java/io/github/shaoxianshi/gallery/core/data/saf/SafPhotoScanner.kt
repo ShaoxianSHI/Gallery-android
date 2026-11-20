@@ -29,6 +29,7 @@ data class ScannedPhoto(
     val country: String? = null,
     val latitude: Double? = null,
     val longitude: Double? = null,
+    val durationMs: Long? = null,
 )
 
 /** 有 EXIF 拍摄时间就用它；没有就退回文件修改时间。 */
@@ -152,6 +153,7 @@ object SafPhotoScanner {
                         country = place?.country,
                         latitude = metadata.latitude,
                         longitude = metadata.longitude,
+                        durationMs = metadata.durationMs,
                     )
                 }
             }

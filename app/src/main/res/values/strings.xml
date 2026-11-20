@@ -75,6 +75,8 @@
 
     <string name="calendar_title">日历</string>
     <string name="calendar_month">%1$d 年 %2$d 月</string>
+    <string name="calendar_week_range">%1$d/%2$d – %3$d/%4$d</string>
+    <string name="calendar_week_view">周</string>
     <string name="calendar_year">%1$d 年</string>
     <string name="calendar_year_view">年</string>
     <string name="calendar_month_view">月</string>
@@ -90,6 +92,7 @@
     <string name="edit_unavailable">没有找到可用的照片编辑器</string>
     <string name="selected_count">已选 %1$d 个</string>
     <string name="selection_share">分享</string>
+    <string name="selection_all">全选</string>
     <string name="selection_delete">删除</string>
     <string name="selection_cancel">取消</string>
     <string name="delete_many_confirm_text">会从当前文件夹永久删除 %1$d 个项目，无法撤销。</string>

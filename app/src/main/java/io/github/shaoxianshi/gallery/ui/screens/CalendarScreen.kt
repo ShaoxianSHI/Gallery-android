@@ -10,6 +10,8 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
@@ -38,11 +40,15 @@ import coil3.compose.AsyncImage
 import io.github.shaoxianshi.gallery.R
 import io.github.shaoxianshi.gallery.core.data.saf.ScannedPhoto
 import io.github.shaoxianshi.gallery.core.data.saf.localDate
+import java.time.DayOfWeek
 import java.time.LocalDate
 import java.time.Month
 import java.time.YearMonth
 import java.time.format.TextStyle
+import java.time.temporal.TemporalAdjusters
 import java.util.Locale
+
+private enum class CalendarLevel { Week, Month, Year }
 
 @Composable
 fun CalendarScreen(
@@ -52,8 +58,17 @@ fun CalendarScreen(
     modifier: Modifier = Modifier,
 ) {
     var monthText by rememberSaveable { mutableStateOf(YearMonth.now().toString()) }
-    var yearMode by rememberSaveable { mutableStateOf(false) }
+    var weekStartText by rememberSaveable {
+        mutableStateOf(
+            LocalDate.now()
+                .with(TemporalAdjusters.previousOrSame(DayOfWeek.SUNDAY))
+                .toString(),
+        )
+    }
+    var levelName by rememberSaveable { mutableStateOf(CalendarLevel.Month.name) }
+    val level = CalendarLevel.valueOf(levelName)
     val month = remember(monthText) { YearMonth.parse(monthText) }
+    val weekStart = remember(weekStartText) { LocalDate.parse(weekStartText) }
     val byDate = remember(photos) { photos.groupBy { it.localDate() } }
     val today = LocalDate.now()
     val locale = LocalLocale.current.platformLocale
@@ -75,29 +90,43 @@ fun CalendarScreen(
         ) {
             TextButton(
                 onClick = {
-                    monthText = if (yearMode) {
-                        month.minusYears(1).toString()
-                    } else {
-                        month.minusMonths(1).toString()
+                    when (level) {
+                        CalendarLevel.Week ->
+                            weekStartText = weekStart.minusWeeks(1).toString()
+
+                        CalendarLevel.Month ->
+                            monthText = month.minusMonths(1).toString()
+
+                        CalendarLevel.Year ->
+                            monthText = month.minusYears(1).toString()
                     }
                 },
             ) {
                 Text("‹")
             }
             Text(
-                text = if (yearMode) {
-                    stringResource(R.string.calendar_year, month.year)
-                } else {
-                    stringResource(R.string.calendar_month, month.year, month.monthValue)
+                text = when (level) {
+                    CalendarLevel.Week -> stringResource(
+                        R.string.calendar_week_range,
+                        weekStart.monthValue,
+                        weekStart.dayOfMonth,
+                        weekStart.plusDays(6).monthValue,
+                        weekStart.plusDays(6).dayOfMonth,
+                    )
+
+                    CalendarLevel.Month ->
+                        stringResource(R.string.calendar_month, month.year, month.monthValue)
+
+                    CalendarLevel.Year -> stringResource(R.string.calendar_year, month.year)
                 },
                 style = MaterialTheme.typography.titleMedium,
             )
             TextButton(
                 onClick = {
-                    monthText = if (yearMode) {
-                        month.plusYears(1).toString()
-                    } else {
-                        month.plusMonths(1).toString()
+                    when (level) {
+                        CalendarLevel.Week -> weekStartText = weekStart.plusWeeks(1).toString()
+                        CalendarLevel.Month -> monthText = month.plusMonths(1).toString()
+                        CalendarLevel.Year -> monthText = month.plusYears(1).toString()
                     }
                 },
             ) {
@@ -106,73 +135,172 @@ fun CalendarScreen(
             TextButton(
                 onClick = {
                     monthText = YearMonth.now().toString()
-                    yearMode = false
+                    weekStartText = today
+                        .with(TemporalAdjusters.previousOrSame(DayOfWeek.SUNDAY))
+                        .toString()
                 },
             ) {
                 Text(stringResource(R.string.calendar_today))
             }
-            TextButton(onClick = { yearMode = !yearMode }) {
-                Text(
-                    stringResource(
-                        if (yearMode) {
-                            R.string.calendar_month_view
-                        } else {
-                            R.string.calendar_year_view
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            CalendarLevel.entries.forEach { entry ->
+                TextButton(
+                    onClick = { levelName = entry.name },
+                ) {
+                    Text(
+                        text = when (entry) {
+                            CalendarLevel.Week -> stringResource(R.string.calendar_week_view)
+                            CalendarLevel.Month -> stringResource(R.string.calendar_month_view)
+                            CalendarLevel.Year -> stringResource(R.string.calendar_year_view)
                         },
-                    ),
-                )
+                        fontWeight = if (entry == level) FontWeight.Bold else FontWeight.Normal,
+                        color = if (entry == level) {
+                            MaterialTheme.colorScheme.primary
+                        } else {
+                            MaterialTheme.colorScheme.onSurfaceVariant
+                        },
+                    )
+                }
             }
         }
-        if (yearMode) {
-            YearGrid(
+
+        when (level) {
+            CalendarLevel.Week -> WeekView(
+                start = weekStart,
+                byDate = byDate,
+                imageLoader = imageLoader,
+                locale = locale,
+                onOpenDay = onOpenDay,
+                modifier = Modifier.weight(1f),
+            )
+
+            CalendarLevel.Month -> MonthView(
+                month = month,
+                today = today,
+                byDate = byDate,
+                imageLoader = imageLoader,
+                locale = locale,
+                onOpenDay = onOpenDay,
+            )
+
+            CalendarLevel.Year -> YearGrid(
                 photos = photos,
                 year = month.year,
                 locale = locale,
                 onPick = { pickedMonth ->
                     monthText = YearMonth.of(month.year, pickedMonth).toString()
-                    yearMode = false
+                    levelName = CalendarLevel.Month.name
                 },
                 modifier = Modifier.weight(1f),
             )
-        } else {
-            Row(modifier = Modifier.fillMaxWidth()) {
-                for (day in 0..6) {
-                    Text(
-                        text = LocalDate.of(2024, 1, 7 + day)
-                            .dayOfWeek
-                            .getDisplayName(TextStyle.SHORT, locale),
+        }
+    }
+}
+
+@Composable
+private fun MonthView(
+    month: YearMonth,
+    today: LocalDate,
+    byDate: Map<LocalDate, List<ScannedPhoto>>,
+    imageLoader: ImageLoader,
+    locale: Locale,
+    onOpenDay: (LocalDate) -> Unit,
+) {
+    Row(modifier = Modifier.fillMaxWidth()) {
+        for (day in 0..6) {
+            Text(
+                text = LocalDate.of(2024, 1, 7 + day)
+                    .dayOfWeek
+                    .getDisplayName(TextStyle.SHORT, locale),
+                modifier = Modifier.weight(1f),
+                style = MaterialTheme.typography.labelSmall,
+            )
+        }
+    }
+    val first = month.atDay(1)
+    val leading = first.dayOfWeek.value % 7
+    val total = leading + month.lengthOfMonth()
+    val rows = (total + 6) / 7
+    for (row in 0 until rows) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(2.dp),
+        ) {
+            for (column in 0..6) {
+                val dayNumber = row * 7 + column - leading + 1
+                if (dayNumber in 1..month.lengthOfMonth()) {
+                    val date = month.atDay(dayNumber)
+                    DayCell(
+                        date = date,
+                        isToday = date == today,
+                        photos = byDate[date].orEmpty(),
+                        imageLoader = imageLoader,
+                        onClick = { onOpenDay(date) },
                         modifier = Modifier.weight(1f),
-                        style = MaterialTheme.typography.labelSmall,
                     )
+                } else {
+                    Box(modifier = Modifier.weight(1f))
                 }
             }
-            val first = month.atDay(1)
-            val leading = first.dayOfWeek.value % 7
-            val total = leading + month.lengthOfMonth()
-            val rows = (total + 6) / 7
-            for (row in 0 until rows) {
+        }
+    }
+}
+
+@Composable
+private fun WeekView(
+    start: LocalDate,
+    byDate: Map<LocalDate, List<ScannedPhoto>>,
+    imageLoader: ImageLoader,
+    locale: Locale,
+    onOpenDay: (LocalDate) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Column(
+        modifier = modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        for (offset in 0..6) {
+            val date = start.plusDays(offset.toLong())
+            val photos = byDate[date].orEmpty()
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(10.dp))
+                    .clickable(enabled = photos.isNotEmpty()) { onOpenDay(date) }
+                    .padding(vertical = 4.dp, horizontal = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(modifier = Modifier.width(72.dp)) {
+                    Text(
+                        text = date.dayOfWeek.getDisplayName(TextStyle.SHORT, locale),
+                        style = MaterialTheme.typography.labelMedium,
+                    )
+                    Text(
+                        text = "${date.monthValue}/${date.dayOfMonth}",
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                }
                 Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(2.dp),
+                    modifier = Modifier.weight(1f),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
-                    for (column in 0..6) {
-                        val dayNumber = row * 7 + column - leading + 1
-                        if (dayNumber in 1..month.lengthOfMonth()) {
-                            val date = month.atDay(dayNumber)
-                            val dayPhotos = byDate[date].orEmpty()
-                            DayCell(
-                                date = date,
-                                isToday = date == today,
-                                photos = dayPhotos,
-                                imageLoader = imageLoader,
-                                onClick = { onOpenDay(date) },
-                                modifier = Modifier.weight(1f),
-                            )
-                        } else {
-                            Box(modifier = Modifier.weight(1f))
-                        }
+                    photos.take(4).forEach { photo ->
+                        AsyncImage(
+                            model = photo.uri,
+                            imageLoader = imageLoader,
+                            contentDescription = null,
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier
+                                .size(52.dp)
+                                .clip(RoundedCornerShape(6.dp)),
+                        )
                     }
                 }
+                Text(
+                    text = photos.size.toString(),
+                    style = MaterialTheme.typography.labelMedium,
+                )
             }
         }
     }

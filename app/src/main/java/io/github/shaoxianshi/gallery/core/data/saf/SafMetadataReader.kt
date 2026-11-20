@@ -20,6 +20,7 @@ object SafMetadataReader {
         val height: Int? = null,
         val latitude: Double? = null,
         val longitude: Double? = null,
+        val durationMs: Long? = null,
     )
 
     private val DATE_FORMAT = SimpleDateFormat("yyyy:MM:dd HH:mm:ss", Locale.US).apply {
@@ -27,6 +28,9 @@ object SafMetadataReader {
     }
 
     fun read(context: Context, uri: Uri, mimeType: String): Metadata {
+        if (mimeType.startsWith("video/")) {
+            return Metadata(durationMs = readVideoDuration(context, uri))
+        }
         if (!mimeType.startsWith("image/")) return Metadata()
         return runCatching {
             context.contentResolver.openInputStream(uri)?.use { stream ->
@@ -63,5 +67,17 @@ object SafMetadataReader {
 
     private fun firstPositive(vararg values: Int): Int? {
         return values.firstOrNull { it > 0 }
+    }
+
+    private fun readVideoDuration(context: Context, uri: Uri): Long? {
+        val retriever = android.media.MediaMetadataRetriever()
+        return runCatching {
+            retriever.setDataSource(context, uri)
+            retriever.extractMetadata(
+                android.media.MediaMetadataRetriever.METADATA_KEY_DURATION,
+            )?.toLongOrNull()
+        }.getOrNull().also {
+            runCatching { retriever.release() }
+        }
     }
 }

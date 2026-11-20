@@ -12,6 +12,7 @@ import android.os.Bundle
 import android.provider.DocumentsContract
 import android.widget.Toast
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -23,6 +24,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectTransformGestures
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -34,6 +36,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -63,6 +66,7 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -73,6 +77,7 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -99,6 +104,7 @@ import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.tooling.preview.Preview
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.window.Dialog
@@ -135,6 +141,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.time.LocalDate
 import java.time.format.TextStyle
+import kotlin.math.roundToInt
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -768,6 +775,7 @@ private fun persistPermission(context: android.content.Context, uri: Uri) {
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun PhotosScreen(
     libraryUri: String,
@@ -799,6 +807,9 @@ private fun PhotosScreen(
 ) {
     var selected by remember { mutableStateOf<Set<String>>(emptySet()) }
     var showDiagnostics by remember { mutableStateOf(false) }
+    BackHandler(enabled = selected.isNotEmpty()) {
+        selected = emptySet()
+    }
     val visiblePhotos = remember(photos, folderFilter, dateFilter, sortMode) {
         val filtered = photos.filter { photo ->
             (folderFilter == null || photo.folder == folderFilter) &&
@@ -855,13 +866,18 @@ private fun PhotosScreen(
             GroupMode.None -> emptyList()
         }
     }
-    LazyVerticalGrid(
-        columns = GridCells.Fixed(gridColumns),
+    PullToRefreshBox(
+        isRefreshing = scanning,
+        onRefresh = onScan,
         modifier = modifier.fillMaxSize(),
-        contentPadding = PaddingValues(12.dp),
-        horizontalArrangement = Arrangement.spacedBy(4.dp),
-        verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
+        LazyVerticalGrid(
+            columns = GridCells.Fixed(gridColumns),
+            modifier = Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(12.dp),
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
         item(span = { GridItemSpan(maxLineSpan) }) {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Card(
@@ -938,6 +954,13 @@ private fun PhotosScreen(
                                 style = MaterialTheme.typography.titleSmall,
                             )
                             Row {
+                                TextButton(
+                                    onClick = {
+                                        selected = visiblePhotos.map { it.relPath }.toSet()
+                                    },
+                                ) {
+                                    Text(stringResource(R.string.selection_all))
+                                }
                                 TextButton(onClick = { onShareMany(selectedPhotos) }) {
                                     Text(stringResource(R.string.selection_share))
                                 }
@@ -1162,6 +1185,8 @@ private fun PhotosScreen(
     }
 }
 
+}
+
 @Composable
 private fun ProbeResult(probe: LibraryProbe) {
     if (!probe.ok) {
@@ -1371,7 +1396,11 @@ private fun PhotoViewer(
                 if (photo.isVideo) {
                     VideoPlayer(uri = photo.uri)
                 } else {
-                    ZoomableImage(photo = photo, imageLoader = imageLoader)
+                    ZoomableImage(
+                        photo = photo,
+                        imageLoader = imageLoader,
+                        onDismiss = onDismiss,
+                    )
                 }
             }
 
@@ -1497,16 +1526,27 @@ private fun PhotoViewer(
 private fun ZoomableImage(
     photo: ScannedPhoto,
     imageLoader: ImageLoader,
+    onDismiss: (() -> Unit)? = null,
 ) {
     var scale by remember(photo.uri) { mutableFloatStateOf(1f) }
     var offset by remember(photo.uri) { mutableStateOf(Offset.Zero) }
+    var dragY by remember(photo.uri) { mutableFloatStateOf(0f) }
     Box(
         modifier = Modifier
             .fillMaxSize()
             .pointerInput(photo.uri) {
                 detectTransformGestures { _, pan, zoom, _ ->
                     scale = (scale * zoom).coerceIn(1f, 5f)
-                    offset = if (scale > 1f) offset + pan else Offset.Zero
+                    if (scale > 1f) {
+                        offset += pan
+                        dragY = 0f
+                    } else {
+                        dragY = (dragY + pan.y).coerceAtLeast(0f)
+                        if (dragY > 140f) {
+                            dragY = 0f
+                            onDismiss?.invoke()
+                        }
+                    }
                 }
             }
             .pointerInput(photo.uri) {
@@ -1533,7 +1573,7 @@ private fun ZoomableImage(
                     scaleX = scale,
                     scaleY = scale,
                     translationX = offset.x,
-                    translationY = offset.y,
+                    translationY = offset.y + dragY,
                 ),
         )
     }
