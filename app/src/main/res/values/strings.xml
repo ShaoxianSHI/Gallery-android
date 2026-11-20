@@ -26,4 +26,9 @@
     <string name="probe_shared_config">共享配置</string>
     <string name="probe_key_value">%1$s：%2$s</string>
     <string name="probe_config_error">config.toml 解析失败：%1$s</string>
+    <string name="scan_start">扫描照片</string>
+    <string name="scan_working">正在扫描…</string>
+    <string name="scan_summary">找到 %1$d 张照片，%2$d 个文件夹</string>
+    <string name="scan_error">扫描失败：%1$s</string>
+    <string name="scan_empty_hint">扫描只读；缩略图会按需加载。</string>
 </resources>

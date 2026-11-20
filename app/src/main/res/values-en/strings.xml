@@ -26,4 +26,9 @@
     <string name="probe_shared_config">Shared config</string>
     <string name="probe_key_value">%1$s: %2$s</string>
     <string name="probe_config_error">config.toml parse failed: %1$s</string>
+    <string name="scan_start">Scan photos</string>
+    <string name="scan_working">Scanning…</string>
+    <string name="scan_summary">Found %1$d photos, %2$d folders</string>
+    <string name="scan_error">Scan failed: %1$s</string>
+    <string name="scan_empty_hint">Scan is read-only; thumbnails load on demand.</string>
 </resources>

@@ -21,9 +21,11 @@ Gallery 的 Android 客户端：**照片留在你自己的文件夹里，软件�
 - `./gradlew assembleDebug` 已产出 APK
 - 照片页可以选一个 SAF 文件夹，只读探测 `.gallery/` 与 `config.toml`，
   并在界面上显示 `recursive`、`thumbnail_max_edge`、`album_covers`、`movie_site`
+- 可以扫描库里的图片/视频并用 Coil 显示缩略图；上次打开的库保存在 DataStore
 
-已在 API 37.0 arm64 模拟器上验证安装、启动、切 tab、SAF 选库与配置读取。
-还没有接 Room 索引、缩略图、删除与编辑；这些从 M2 继续。
+已在 API 37.0 arm64 模拟器上验证安装、启动、切 tab、SAF 选库、配置读取、
+2 张照片扫描与缩略图、强杀后自动恢复上次的库。
+还没有接 Room 索引、增量扫描、删除与编辑；这些从 M2 继续。
 
 ## 文档
 

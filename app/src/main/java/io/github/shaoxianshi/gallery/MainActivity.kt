@@ -11,15 +11,20 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.Folder
@@ -43,20 +48,30 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
+import coil3.ImageLoader
+import coil3.compose.AsyncImage
+import coil3.video.VideoFrameDecoder
 import io.github.shaoxianshi.gallery.core.data.saf.LibraryProbe
 import io.github.shaoxianshi.gallery.core.data.saf.SafLibraryProbe
+import io.github.shaoxianshi.gallery.core.data.saf.SafPhotoScanner
+import io.github.shaoxianshi.gallery.core.data.saf.ScannedPhoto
+import io.github.shaoxianshi.gallery.core.data.settings.AppSettings
 import io.github.shaoxianshi.gallery.ui.theme.GalleryTheme
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 class MainActivity : ComponentActivity() {
@@ -92,21 +107,41 @@ private val defaultTabs = listOf(
 @Composable
 fun GalleryApp() {
     var selectedIndex by rememberSaveable { mutableIntStateOf(0) }
-    var libraryUri by rememberSaveable { mutableStateOf("") }
+    var libraryUri by remember { mutableStateOf("") }
     var probe by remember { mutableStateOf<LibraryProbe?>(null) }
     var probing by remember { mutableStateOf(false) }
+    var photos by remember { mutableStateOf<List<ScannedPhoto>>(emptyList()) }
+    var folderCount by remember { mutableIntStateOf(0) }
+    var scanning by remember { mutableStateOf(false) }
+    var scanError by remember { mutableStateOf<String?>(null) }
 
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val imageLoader = remember(context) {
+        ImageLoader.Builder(context)
+            .components { add(VideoFrameDecoder.Factory()) }
+            .build()
+    }
     val picker = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocumentTree(),
     ) { uri ->
         if (uri != null) {
             persistPermission(context, uri)
             libraryUri = uri.toString()
+            scope.launch {
+                AppSettings.saveLibraryUri(context, uri.toString())
+            }
         }
     }
 
+    LaunchedEffect(Unit) {
+        libraryUri = AppSettings.loadLibraryUri(context)
+    }
+
     LaunchedEffect(libraryUri) {
+        photos = emptyList()
+        folderCount = 0
+        scanError = null
         if (libraryUri.isBlank()) {
             probe = null
             return@LaunchedEffect
@@ -139,8 +174,31 @@ fun GalleryApp() {
                 libraryUri = libraryUri,
                 probe = probe,
                 probing = probing,
+                photos = photos,
+                folderCount = folderCount,
+                scanning = scanning,
+                scanError = scanError,
+                imageLoader = imageLoader,
                 onPick = { picker.launch(null) },
-                onClear = { libraryUri = "" },
+                onClear = {
+                    libraryUri = ""
+                    scope.launch { AppSettings.saveLibraryUri(context, "") }
+                },
+                onScan = {
+                    if (libraryUri.isNotBlank() && !scanning) {
+                        scope.launch {
+                            scanning = true
+                            scanError = null
+                            val result = withContext(Dispatchers.IO) {
+                                SafPhotoScanner.scan(context, Uri.parse(libraryUri))
+                            }
+                            photos = result.photos
+                            folderCount = result.folderCount
+                            scanError = result.error
+                            scanning = false
+                        }
+                    }
+                },
                 modifier = Modifier
                     .fillMaxSize()
                     .padding(padding),
@@ -178,63 +236,127 @@ private fun PhotosScreen(
     libraryUri: String,
     probe: LibraryProbe?,
     probing: Boolean,
+    photos: List<ScannedPhoto>,
+    folderCount: Int,
+    scanning: Boolean,
+    scanError: String?,
+    imageLoader: ImageLoader,
     onPick: () -> Unit,
     onClear: () -> Unit,
+    onScan: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    Column(
-        modifier = modifier
-            .verticalScroll(rememberScrollState())
-            .padding(20.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
+    LazyVerticalGrid(
+        columns = GridCells.Fixed(3),
+        modifier = modifier.fillMaxSize(),
+        contentPadding = PaddingValues(20.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        Text(
-            text = stringResource(R.string.probe_title),
-            style = MaterialTheme.typography.headlineSmall,
-        )
-        Text(
-            text = stringResource(R.string.probe_intro),
-            style = MaterialTheme.typography.bodyMedium,
-        )
+        item(span = { GridItemSpan(maxLineSpan) }) {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text(
+                    text = stringResource(R.string.probe_title),
+                    style = MaterialTheme.typography.headlineSmall,
+                )
+                Text(
+                    text = stringResource(R.string.probe_intro),
+                    style = MaterialTheme.typography.bodyMedium,
+                )
 
-        if (libraryUri.isBlank()) {
-            Button(onClick = onPick) {
-                Text(stringResource(R.string.probe_pick))
-            }
-        } else {
-            Card(modifier = Modifier.fillMaxWidth()) {
-                Column(
-                    modifier = Modifier.padding(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    Text(
-                        text = stringResource(R.string.probe_uri),
-                        style = MaterialTheme.typography.labelLarge,
-                    )
-                    Text(
-                        text = libraryUri,
-                        style = MaterialTheme.typography.bodySmall,
-                    )
-                    if (probing) {
-                        Row(
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            verticalAlignment = Alignment.CenterVertically,
+                if (libraryUri.isBlank()) {
+                    Button(onClick = onPick) {
+                        Text(stringResource(R.string.probe_pick))
+                    }
+                } else {
+                    Card(modifier = Modifier.fillMaxWidth()) {
+                        Column(
+                            modifier = Modifier.padding(16.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
-                            CircularProgressIndicator(modifier = Modifier.size(18.dp))
-                            Text(stringResource(R.string.probe_working))
+                            Text(
+                                text = stringResource(R.string.probe_uri),
+                                style = MaterialTheme.typography.labelLarge,
+                            )
+                            Text(
+                                text = libraryUri,
+                                style = MaterialTheme.typography.bodySmall,
+                            )
+                            if (probing) {
+                                Row(
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    CircularProgressIndicator(modifier = Modifier.size(18.dp))
+                                    Text(stringResource(R.string.probe_working))
+                                }
+                            }
+                            probe?.let { ProbeResult(it) }
                         }
                     }
-                    probe?.let { ProbeResult(it) }
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedButton(onClick = onPick) {
+                            Text(stringResource(R.string.probe_change))
+                        }
+                        TextButton(onClick = onClear) {
+                            Text(stringResource(R.string.probe_clear))
+                        }
+                    }
+                    if (photos.isEmpty()) {
+                        Button(onClick = onScan, enabled = !scanning) {
+                            Text(
+                                stringResource(
+                                    if (scanning) R.string.scan_working else R.string.scan_start,
+                                ),
+                            )
+                        }
+                        if (scanning) {
+                            Row(
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                CircularProgressIndicator(modifier = Modifier.size(18.dp))
+                                Text(stringResource(R.string.scan_working))
+                            }
+                        }
+                        scanError?.let {
+                            Text(
+                                text = stringResource(R.string.scan_error, it),
+                                color = MaterialTheme.colorScheme.error,
+                                style = MaterialTheme.typography.bodyMedium,
+                            )
+                        }
+                        if (!scanning && scanError == null) {
+                            Text(
+                                text = stringResource(R.string.scan_empty_hint),
+                                style = MaterialTheme.typography.bodySmall,
+                            )
+                        }
+                    } else {
+                        Text(
+                            text = stringResource(
+                                R.string.scan_summary,
+                                photos.size,
+                                folderCount,
+                            ),
+                            style = MaterialTheme.typography.bodyMedium,
+                        )
+                    }
                 }
+                Spacer(Modifier.height(4.dp))
             }
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedButton(onClick = onPick) {
-                    Text(stringResource(R.string.probe_change))
-                }
-                TextButton(onClick = onClear) {
-                    Text(stringResource(R.string.probe_clear))
-                }
-            }
+        }
+
+        items(photos, key = { it.uri.toString() }) { photo ->
+            AsyncImage(
+                model = photo.uri,
+                imageLoader = imageLoader,
+                contentDescription = photo.name,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier
+                    .aspectRatio(1f)
+                    .clip(RoundedCornerShape(8.dp)),
+            )
         }
     }
 }
@@ -277,7 +399,11 @@ private fun ProbeResult(probe: LibraryProbe) {
             style = MaterialTheme.typography.labelLarge,
         )
         Text(
-            text = stringResource(R.string.probe_key_value, "recursive", config.recursive.toString()),
+            text = stringResource(
+                R.string.probe_key_value,
+                "recursive",
+                config.recursive.toString(),
+            ),
             style = MaterialTheme.typography.bodyMedium,
         )
         config.thumbnailMaxEdge?.let {
