@@ -121,6 +121,8 @@ import androidx.media3.ui.PlayerView
 import coil3.ImageLoader
 import coil3.compose.AsyncImage
 import coil3.video.VideoFrameDecoder
+import com.davemorrissey.labs.subscaleview.ImageSource
+import com.davemorrissey.labs.subscaleview.SubsamplingScaleImageView
 import io.github.shaoxianshi.gallery.core.data.saf.LibraryProbe
 import io.github.shaoxianshi.gallery.core.data.saf.SafLibraryProbe
 import io.github.shaoxianshi.gallery.core.data.saf.SafPhotoScanner
@@ -218,6 +220,7 @@ fun GalleryApp() {
     var photos by remember { mutableStateOf<List<ScannedPhoto>>(emptyList()) }
     var folderCount by remember { mutableIntStateOf(0) }
     var scanning by remember { mutableStateOf(false) }
+    var pendingNotificationScan by remember { mutableStateOf(false) }
     var scanError by remember { mutableStateOf<String?>(null) }
     var folderFilter by remember { mutableStateOf<String?>(null) }
     var dateFilter by remember { mutableStateOf<LocalDate?>(null) }
@@ -286,54 +289,80 @@ fun GalleryApp() {
         if (selectedKey != selected.key) selectedKey = selected.key
     }
 
-    val startScan: () -> Unit = {
+    val startScanInternal: () -> Unit = {
         if (libraryUri.isNotBlank() && !scanning) {
             scope.launch {
-                scanning = true
-                scanError = null
-                val structural = withContext(Dispatchers.IO) {
-                    SafPhotoScanner.scan(
-                        context = context,
-                        treeUri = Uri.parse(libraryUri),
-                        withMetadata = false,
-                    )
-                }
-                if (!structural.ok) {
-                    scanError = structural.error
-                    scanning = false
-                    return@launch
-                }
-                photos = structural.photos
-                folderCount = structural.folderCount
-                scanning = false
-                android.util.Log.d(
-                    "Gallery",
-                    "scan structure: ${structural.photos.size} items, ${structural.folderCount} folders",
-                )
-                lastScanAt = System.currentTimeMillis()
-                AppSettings.saveLastScan(context, lastScanAt)
-                withContext(Dispatchers.IO) {
-                    photoDao.syncAll(structural.photos.map { it.toEntity() })
-                }
-
-                // 第二阶段：网格已经可用，再分批补 EXIF / GPS / 视频时长。
-                for (batch in structural.photos.chunked(16)) {
-                    val enriched = withContext(Dispatchers.IO) {
-                        batch.map { SafPhotoScanner.enrich(context, it) }
-                    }
-                    val alive = enriched.associateBy { it.relPath }
-                    photos = photos.map { alive[it.relPath] ?: it }
-                    val currentPaths = photos.mapTo(HashSet()) { it.relPath }
-                    withContext(Dispatchers.IO) {
-                        photoDao.upsertEnriched(
-                            enriched
-                                .filter { it.relPath in currentPaths }
-                                .map { it.toEntity() },
+                ScanService.start(context)
+                try {
+                    scanning = true
+                    scanError = null
+                    val structural = withContext(Dispatchers.IO) {
+                        SafPhotoScanner.scan(
+                            context = context,
+                            treeUri = Uri.parse(libraryUri),
+                            withMetadata = false,
                         )
                     }
-                    android.util.Log.d("Gallery", "enriched ${enriched.size} items")
+                    if (!structural.ok) {
+                        scanError = structural.error
+                        scanning = false
+                        return@launch
+                    }
+                    photos = structural.photos
+                    folderCount = structural.folderCount
+                    scanning = false
+                    android.util.Log.d(
+                        "Gallery",
+                        "scan structure: ${structural.photos.size} items, ${structural.folderCount} folders",
+                    )
+                    lastScanAt = System.currentTimeMillis()
+                    AppSettings.saveLastScan(context, lastScanAt)
+                    withContext(Dispatchers.IO) {
+                        photoDao.syncAll(structural.photos.map { it.toEntity() })
+                    }
+
+                    // 第二阶段：网格已经可用，再分批补 EXIF / GPS / 视频时长。
+                    for (batch in structural.photos.chunked(16)) {
+                        val enriched = withContext(Dispatchers.IO) {
+                            batch.map { SafPhotoScanner.enrich(context, it) }
+                        }
+                        val alive = enriched.associateBy { it.relPath }
+                        photos = photos.map { alive[it.relPath] ?: it }
+                        val currentPaths = photos.mapTo(HashSet()) { it.relPath }
+                        withContext(Dispatchers.IO) {
+                            photoDao.upsertEnriched(
+                                enriched
+                                    .filter { it.relPath in currentPaths }
+                                    .map { it.toEntity() },
+                            )
+                        }
+                        android.util.Log.d("Gallery", "enriched ${enriched.size} items")
+                    }
+                } finally {
+                    ScanService.stop(context)
                 }
             }
+        }
+    }
+
+    val notificationPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission(),
+    ) {
+        pendingNotificationScan = false
+        startScanInternal()
+    }
+
+    val startScan: () -> Unit = {
+        val needsPermission = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            ContextCompat.checkSelfPermission(
+                context,
+                Manifest.permission.POST_NOTIFICATIONS,
+            ) != PackageManager.PERMISSION_GRANTED
+        if (needsPermission) {
+            pendingNotificationScan = true
+            notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+        } else {
+            startScanInternal()
         }
     }
 
@@ -1561,6 +1590,8 @@ private fun PhotoViewer(
                 val photo = photos[page]
                 if (photo.isVideo) {
                     VideoPlayer(uri = photo.uri)
+                } else if (isHuge(photo)) {
+                    SubsamplingImage(photo = photo)
                 } else {
                     ZoomableImage(
                         photo = photo,
@@ -1686,6 +1717,30 @@ private fun PhotoViewer(
             }
         }
     }
+}
+
+@Composable
+private fun SubsamplingImage(photo: ScannedPhoto) {
+    AndroidView(
+        factory = { context ->
+            android.util.Log.d(
+                "Gallery",
+                "subsampling: ${photo.name} (${photo.width}x${photo.height})",
+            )
+            SubsamplingScaleImageView(context).apply {
+                setImage(ImageSource.uri(photo.uri))
+                setMinimumScaleType(SubsamplingScaleImageView.SCALE_TYPE_CENTER_INSIDE)
+                setDoubleTapZoomScale(2f)
+                setPanLimit(SubsamplingScaleImageView.PAN_LIMIT_INSIDE)
+            }
+        },
+        modifier = Modifier.fillMaxSize(),
+    )
+}
+
+private fun isHuge(photo: ScannedPhoto): Boolean {
+    val pixels = (photo.width ?: 0).toLong() * (photo.height ?: 0)
+    return pixels > 20_000_000L || photo.size > 15L * 1024 * 1024
 }
 
 @Composable

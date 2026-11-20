@@ -31,6 +31,9 @@
     <string name="scan_summary">找到 %1$d 张照片，%2$d 个文件夹</string>
     <string name="scan_error">扫描失败：%1$s</string>
     <string name="scan_empty_hint">扫描只读；缩略图会按需加载。</string>
+    <string name="scan_notification_title">正在扫描库</string>
+    <string name="scan_notification_text">读取文件与元数据…</string>
+    <string name="scan_notification_channel">库扫描</string>
     <string name="folders_title">文件夹</string>
     <string name="folders_intro">扁平列表：点一个文件夹只做筛选，不进入下一层。</string>
     <string name="folders_empty">还没有扫描。先在照片页选库并扫描。</string>

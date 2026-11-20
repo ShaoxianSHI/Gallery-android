@@ -23,9 +23,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.dp
 import coil3.ImageLoader
 import coil3.compose.AsyncImage
+import io.github.shaoxianshi.gallery.R
 import io.github.shaoxianshi.gallery.core.data.saf.ScannedPhoto
 import io.github.shaoxianshi.gallery.core.data.saf.isVideo
 
@@ -52,6 +54,8 @@ fun PhotoTile(
             imageLoader = imageLoader,
             contentDescription = photo.name,
             contentScale = ContentScale.Crop,
+            error = painterResource(R.drawable.ic_broken_image),
+            fallback = painterResource(R.drawable.ic_broken_image),
             modifier = Modifier.fillMaxSize(),
         )
         if (photo.isVideo) {

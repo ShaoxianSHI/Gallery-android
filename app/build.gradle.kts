@@ -79,6 +79,7 @@ dependencies {
     implementation(libs.androidx.room.ktx)
     ksp(libs.androidx.room.compiler)
     implementation(libs.androidx.exifinterface)
+    implementation(libs.subsampling.scale.image.view)
 
     implementation(platform(libs.androidx.compose.bom))
     implementation(libs.androidx.ui)
