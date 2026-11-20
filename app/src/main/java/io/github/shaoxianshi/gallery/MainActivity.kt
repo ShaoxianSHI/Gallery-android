@@ -1,5 +1,6 @@
 package io.github.shaoxianshi.gallery
 
+import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
@@ -9,7 +10,10 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.annotation.StringRes
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -24,17 +28,23 @@ import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.grid.itemsIndexed
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CalendarMonth
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.PhotoLibrary
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.Share
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
@@ -54,6 +64,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -61,6 +72,8 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import coil3.ImageLoader
 import coil3.compose.AsyncImage
 import coil3.video.VideoFrameDecoder
@@ -115,6 +128,8 @@ fun GalleryApp() {
     var scanning by remember { mutableStateOf(false) }
     var scanError by remember { mutableStateOf<String?>(null) }
     var folderFilter by remember { mutableStateOf<String?>(null) }
+    var viewerPhotos by remember { mutableStateOf<List<ScannedPhoto>>(emptyList()) }
+    var viewerIndex by remember { mutableStateOf<Int?>(null) }
 
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -184,6 +199,10 @@ fun GalleryApp() {
                 imageLoader = imageLoader,
                 onPick = { picker.launch(null) },
                 onClearFolder = { folderFilter = null },
+                onOpenPhoto = { list, index ->
+                    viewerPhotos = list
+                    viewerIndex = index
+                },
                 onClear = {
                     libraryUri = ""
                     folderFilter = null
@@ -229,6 +248,17 @@ fun GalleryApp() {
             )
         }
     }
+
+    val openIndex = viewerIndex
+    if (openIndex != null && viewerPhotos.isNotEmpty()) {
+        PhotoViewer(
+            photos = viewerPhotos,
+            initialIndex = openIndex,
+            imageLoader = imageLoader,
+            onDismiss = { viewerIndex = null },
+            onShare = { photo -> sharePhoto(context, photo) },
+        )
+    }
 }
 
 private fun persistPermission(context: android.content.Context, uri: Uri) {
@@ -261,6 +291,7 @@ private fun PhotosScreen(
     imageLoader: ImageLoader,
     onPick: () -> Unit,
     onClearFolder: () -> Unit,
+    onOpenPhoto: (List<ScannedPhoto>, Int) -> Unit,
     onClear: () -> Unit,
     onScan: () -> Unit,
     modifier: Modifier = Modifier,
@@ -400,7 +431,7 @@ private fun PhotosScreen(
             }
         }
 
-        items(visiblePhotos, key = { it.uri.toString() }) { photo ->
+        itemsIndexed(visiblePhotos, key = { _, photo -> photo.uri.toString() }) { index, photo ->
             AsyncImage(
                 model = photo.uri,
                 imageLoader = imageLoader,
@@ -408,7 +439,8 @@ private fun PhotosScreen(
                 contentScale = ContentScale.Crop,
                 modifier = Modifier
                     .aspectRatio(1f)
-                    .clip(RoundedCornerShape(8.dp)),
+                    .clip(RoundedCornerShape(8.dp))
+                    .clickable { onOpenPhoto(visiblePhotos, index) },
             )
         }
     }
@@ -564,6 +596,100 @@ private fun FoldersScreen(
             }
         }
     }
+}
+
+@Composable
+private fun PhotoViewer(
+    photos: List<ScannedPhoto>,
+    initialIndex: Int,
+    imageLoader: ImageLoader,
+    onDismiss: () -> Unit,
+    onShare: (ScannedPhoto) -> Unit,
+) {
+    val start = initialIndex.coerceIn(0, photos.lastIndex)
+    val pagerState = rememberPagerState(
+        initialPage = start,
+        pageCount = { photos.size },
+    )
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(
+            usePlatformDefaultWidth = false,
+            decorFitsSystemWindows = false,
+        ),
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(Color.Black),
+        ) {
+            HorizontalPager(
+                state = pagerState,
+                modifier = Modifier.fillMaxSize(),
+            ) { page ->
+                AsyncImage(
+                    model = photos[page].uri,
+                    imageLoader = imageLoader,
+                    contentDescription = photos[page].name,
+                    contentScale = ContentScale.Fit,
+                    modifier = Modifier.fillMaxSize(),
+                )
+            }
+
+            val current = photos[pagerState.currentPage]
+            Row(
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .fillMaxWidth()
+                    .padding(12.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                IconButton(onClick = onDismiss) {
+                    Icon(
+                        imageVector = Icons.Default.Close,
+                        contentDescription = stringResource(R.string.viewer_close),
+                        tint = Color.White,
+                    )
+                }
+                Text(
+                    text = stringResource(
+                        R.string.viewer_counter,
+                        pagerState.currentPage + 1,
+                        photos.size,
+                    ),
+                    color = Color.White,
+                    style = MaterialTheme.typography.bodyMedium,
+                )
+                IconButton(onClick = { onShare(current) }) {
+                    Icon(
+                        imageVector = Icons.Default.Share,
+                        contentDescription = stringResource(R.string.viewer_share),
+                        tint = Color.White,
+                    )
+                }
+            }
+
+            Text(
+                text = current.name,
+                color = Color.White,
+                style = MaterialTheme.typography.bodySmall,
+                maxLines = 2,
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .padding(24.dp),
+            )
+        }
+    }
+}
+
+private fun sharePhoto(context: Context, photo: ScannedPhoto) {
+    val intent = Intent(Intent.ACTION_SEND).apply {
+        type = photo.mimeType.ifBlank { "image/*" }
+        putExtra(Intent.EXTRA_STREAM, photo.uri)
+        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+    }
+    context.startActivity(Intent.createChooser(intent, null))
 }
 
 @Composable
