@@ -114,6 +114,7 @@ fun GalleryApp() {
     var folderCount by remember { mutableIntStateOf(0) }
     var scanning by remember { mutableStateOf(false) }
     var scanError by remember { mutableStateOf<String?>(null) }
+    var folderFilter by remember { mutableStateOf<String?>(null) }
 
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -142,6 +143,7 @@ fun GalleryApp() {
         photos = emptyList()
         folderCount = 0
         scanError = null
+        folderFilter = null
         if (libraryUri.isBlank()) {
             probe = null
             return@LaunchedEffect
@@ -176,12 +178,15 @@ fun GalleryApp() {
                 probing = probing,
                 photos = photos,
                 folderCount = folderCount,
+                folderFilter = folderFilter,
                 scanning = scanning,
                 scanError = scanError,
                 imageLoader = imageLoader,
                 onPick = { picker.launch(null) },
+                onClearFolder = { folderFilter = null },
                 onClear = {
                     libraryUri = ""
+                    folderFilter = null
                     scope.launch { AppSettings.saveLibraryUri(context, "") }
                 },
                 onScan = {
@@ -198,6 +203,18 @@ fun GalleryApp() {
                             scanning = false
                         }
                     }
+                },
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(padding),
+            )
+
+            GalleryTab.Folders -> FoldersScreen(
+                photos = photos,
+                imageLoader = imageLoader,
+                onOpenFolder = { folder ->
+                    folderFilter = folder
+                    selectedIndex = defaultTabs.indexOf(GalleryTab.Photos)
                 },
                 modifier = Modifier
                     .fillMaxSize()
@@ -238,14 +255,19 @@ private fun PhotosScreen(
     probing: Boolean,
     photos: List<ScannedPhoto>,
     folderCount: Int,
+    folderFilter: String?,
     scanning: Boolean,
     scanError: String?,
     imageLoader: ImageLoader,
     onPick: () -> Unit,
+    onClearFolder: () -> Unit,
     onClear: () -> Unit,
     onScan: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val visiblePhotos = remember(photos, folderFilter) {
+        if (folderFilter == null) photos else photos.filter { it.folder == folderFilter }
+    }
     LazyVerticalGrid(
         columns = GridCells.Fixed(3),
         modifier = modifier.fillMaxSize(),
@@ -342,12 +364,43 @@ private fun PhotosScreen(
                             style = MaterialTheme.typography.bodyMedium,
                         )
                     }
+                    folderFilter?.let { folder ->
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                text = stringResource(
+                                    R.string.folder_filter,
+                                    folder.ifBlank { stringResource(R.string.folders_root) },
+                                ),
+                                style = MaterialTheme.typography.bodyMedium,
+                            )
+                            TextButton(onClick = onClearFolder) {
+                                Text(stringResource(R.string.folder_clear))
+                            }
+                        }
+                        if (visiblePhotos.isEmpty()) {
+                            Text(
+                                text = stringResource(R.string.folder_filter_empty),
+                                style = MaterialTheme.typography.bodySmall,
+                            )
+                        } else {
+                            Text(
+                                text = stringResource(
+                                    R.string.folder_filter_count,
+                                    visiblePhotos.size,
+                                ),
+                                style = MaterialTheme.typography.bodySmall,
+                            )
+                        }
+                    }
                 }
                 Spacer(Modifier.height(4.dp))
             }
         }
 
-        items(photos, key = { it.uri.toString() }) { photo ->
+        items(visiblePhotos, key = { it.uri.toString() }) { photo ->
             AsyncImage(
                 model = photo.uri,
                 imageLoader = imageLoader,
@@ -442,6 +495,75 @@ private fun ProbeLine(@StringRes labelRes: Int, found: Boolean) {
         ),
         style = MaterialTheme.typography.bodyMedium,
     )
+}
+
+@Composable
+private fun FoldersScreen(
+    photos: List<ScannedPhoto>,
+    imageLoader: ImageLoader,
+    onOpenFolder: (String) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val folders = remember(photos) {
+        photos.groupBy { it.folder }.toList().sortedBy { it.first }
+    }
+    LazyVerticalGrid(
+        columns = GridCells.Fixed(2),
+        modifier = modifier.fillMaxSize(),
+        contentPadding = PaddingValues(20.dp),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        item(span = { GridItemSpan(maxLineSpan) }) {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(
+                    text = stringResource(R.string.folders_title),
+                    style = MaterialTheme.typography.headlineSmall,
+                )
+                Text(
+                    text = stringResource(R.string.folders_intro),
+                    style = MaterialTheme.typography.bodyMedium,
+                )
+                if (folders.isEmpty()) {
+                    Text(
+                        text = stringResource(R.string.folders_empty),
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                }
+            }
+        }
+        items(folders, key = { it.first }) { (folder, items) ->
+            Card(onClick = { onOpenFolder(folder) }) {
+                Column {
+                    AsyncImage(
+                        model = items.first().uri,
+                        imageLoader = imageLoader,
+                        contentDescription = null,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .aspectRatio(1.4f),
+                    )
+                    Column(
+                        modifier = Modifier.padding(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        Text(
+                            text = folder.ifBlank {
+                                stringResource(R.string.folders_root)
+                            },
+                            style = MaterialTheme.typography.titleSmall,
+                            maxLines = 2,
+                        )
+                        Text(
+                            text = stringResource(R.string.folders_count, items.size),
+                            style = MaterialTheme.typography.bodySmall,
+                        )
+                    }
+                }
+            }
+        }
+    }
 }
 
 @Composable

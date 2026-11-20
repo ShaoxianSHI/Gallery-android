@@ -31,4 +31,13 @@
     <string name="scan_summary">Found %1$d photos, %2$d folders</string>
     <string name="scan_error">Scan failed: %1$s</string>
     <string name="scan_empty_hint">Scan is read-only; thumbnails load on demand.</string>
+    <string name="folders_title">Folders</string>
+    <string name="folders_intro">Flat list: tapping a folder only filters; it does not open a nested level.</string>
+    <string name="folders_empty">Nothing scanned yet. Pick a library and scan from the Photos tab.</string>
+    <string name="folders_count">%1$d items</string>
+    <string name="folders_root">Library root</string>
+    <string name="folder_filter">Folder: %1$s</string>
+    <string name="folder_clear">Clear filter</string>
+    <string name="folder_filter_count">%1$d items in this folder</string>
+    <string name="folder_filter_empty">No photos in this folder.</string>
 </resources>
