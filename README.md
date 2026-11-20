@@ -65,6 +65,7 @@ Gallery 的 Android 客户端：**照片留在你自己的文件夹里，软件�
 | [03-开发路线图](docs/03-开发路线图.md) | 阶段、任务、验收标准、风险验证 |
 | [04-Android 开发流程](docs/04-Android开发流程.md) | 环境、构建、调试、签名、GitHub Release |
 | [05-设计参考 Aves](docs/05-设计参考-Aves.md) | 可配置导航的参考与取舍 |
+| [07-发布与签名](docs/07-发布与签名.md) | keystore、签名、GitHub Actions、Release APK |
 | [ADR](docs/adr/README.md) | 少量关键决策记录 |
 
 ## 技术栈
@@ -86,6 +87,16 @@ Gallery 的 Android 客户端：**照片留在你自己的文件夹里，软件�
 ./gradlew assembleDebug
 # 产物：app/build/outputs/apk/debug/app-debug.apk
 ```
+
+Release 签名包：
+
+```bash
+./gradlew assembleRelease
+# 产物：app/build/outputs/apk/release/app-release.apk
+```
+
+签名材料与 GitHub Actions 的配置见
+[docs/07-发布与签名.md](docs/07-发布与签名.md)。
 
 装到真机：
 
