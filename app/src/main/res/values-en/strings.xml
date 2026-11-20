@@ -70,6 +70,9 @@
     <string name="search_syntax_hint">Supports: #name, #folder, #format, #camera, #lens, #place, #size &gt;10MB, #date 2026-11</string>
     <string name="search_start">Type a keyword to search</string>
     <string name="search_results">Found %1$d items</string>
+    <string name="search_searching">Searching…</string>
+    <string name="search_history">Recent searches</string>
+    <string name="search_clear_history">Clear</string>
     <string name="search_scope_library">Library</string>
     <string name="search_scope_level">Current level</string>
 

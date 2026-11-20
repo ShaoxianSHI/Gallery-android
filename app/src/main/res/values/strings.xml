@@ -70,6 +70,9 @@
     <string name="search_syntax_hint">支持：#名称、#文件夹、#格式、#相机、#镜头、#地点、#大小 &gt;10MB、#时间 2026-11</string>
     <string name="search_start">输入关键词开始搜索</string>
     <string name="search_results">找到 %1$d 张</string>
+    <string name="search_searching">搜索中…</string>
+    <string name="search_history">最近搜索</string>
+    <string name="search_clear_history">清除</string>
     <string name="search_scope_library">全库</string>
     <string name="search_scope_level">当前层</string>
 

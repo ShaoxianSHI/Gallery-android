@@ -25,6 +25,7 @@ object AppSettings {
     private val VIEWER_DELETE = booleanPreferencesKey("viewer_delete")
     private val PHOTO_SORT = booleanPreferencesKey("photo_sort")
     private val PHOTO_GROUP = booleanPreferencesKey("photo_group")
+    private val SEARCH_HISTORY = stringPreferencesKey("search_history")
     private val LAST_SCAN = longPreferencesKey("last_scan_at")
 
     suspend fun loadLibraryUri(context: Context): String {
@@ -77,5 +78,30 @@ object AppSettings {
 
     suspend fun saveLastScan(context: Context, value: Long) {
         context.galleryDataStore.edit { prefs -> prefs[LAST_SCAN] = value }
+    }
+
+    suspend fun loadSearchHistory(context: Context): List<String> {
+        return context.galleryDataStore.data.first()[SEARCH_HISTORY]
+            ?.split('\u001f')
+            ?.filter { it.isNotBlank() }
+            .orEmpty()
+    }
+
+    suspend fun addSearchHistory(context: Context, query: String) {
+        val text = query.trim()
+        if (text.isBlank()) return
+        context.galleryDataStore.edit { prefs ->
+            val current = prefs[SEARCH_HISTORY]
+                ?.split('\u001f')
+                ?.filter { it.isNotBlank() }
+                .orEmpty()
+            prefs[SEARCH_HISTORY] = (listOf(text) + current.filterNot { it == text })
+                .take(10)
+                .joinToString("\u001f")
+        }
+    }
+
+    suspend fun clearSearchHistory(context: Context) {
+        context.galleryDataStore.edit { prefs -> prefs.remove(SEARCH_HISTORY) }
     }
 }

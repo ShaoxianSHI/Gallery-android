@@ -325,7 +325,7 @@ fun GalleryApp() {
                     photos = photos.map { alive[it.relPath] ?: it }
                     val currentPaths = photos.mapTo(HashSet()) { it.relPath }
                     withContext(Dispatchers.IO) {
-                        photoDao.upsertAll(
+                        photoDao.upsertEnriched(
                             enriched
                                 .filter { it.relPath in currentPaths }
                                 .map { it.toEntity() },
@@ -333,6 +333,21 @@ fun GalleryApp() {
                     }
                     android.util.Log.d("Gallery", "enriched ${enriched.size} items")
                 }
+            }
+        }
+    }
+
+    val ftsSearch: suspend (String) -> List<ScannedPhoto> = { raw ->
+        withContext(Dispatchers.IO) {
+            val terms = raw.trim().split(Regex("\\s+"))
+                .filter { it.isNotBlank() && !it.startsWith("#") }
+            val query = terms.joinToString(" ") { term ->
+                term.replace(Regex("[^\\p{L}\\p{N}]+"), "").ifBlank { "" } + "*"
+            }.trim()
+            if (query.isBlank()) {
+                emptyList()
+            } else {
+                photoDao.searchFts(query).map { it.toScannedPhoto() }
             }
         }
     }
@@ -465,7 +480,7 @@ fun GalleryApp() {
             }
             val paths = succeeded.map { it.relPath }.toSet()
             withContext(Dispatchers.IO) {
-                photoDao.deleteByUris(succeeded.map { it.uri.toString() })
+                photoDao.deleteWithFts(succeeded.map { it.uri.toString() })
                 succeeded.forEach { photo ->
                     SafJournal.appendDelete(
                         context,
@@ -498,7 +513,7 @@ fun GalleryApp() {
         scope.launch {
             val paths = items.map { it.relPath }.toSet()
             withContext(Dispatchers.IO) {
-                photoDao.deleteByUris(items.map { it.uri.toString() })
+                photoDao.deleteWithFts(items.map { it.uri.toString() })
                 items.forEach { photo ->
                     SafJournal.appendDelete(
                         context,
@@ -659,6 +674,7 @@ fun GalleryApp() {
                     (folderFilter == null || photo.folder == folderFilter) &&
                         (dateFilter == null || photo.localDate() == dateFilter)
                 },
+                ftsSearch = ftsSearch,
                 imageLoader = imageLoader,
                 gridColumns = navConfig.gridColumns,
                 onOpenPhoto = { list, index ->
