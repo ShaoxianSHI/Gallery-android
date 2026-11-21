@@ -18,6 +18,8 @@
     <string name="folder_clear">清除筛选</string>
     <string name="folder_filter_empty">这个文件夹里没有照片。</string>
     <string name="viewer_share">分享</string>
+    <string name="viewer_play">播放</string>
+    <string name="viewer_pause">暂停</string>
     <string name="video_playback_failed">这个视频无法在当前设备播放（编码或帧率不受支持）。</string>
     <string name="video_open_external">用其他应用打开</string>
     <string name="video_open_failed">没有可用的视频应用</string>

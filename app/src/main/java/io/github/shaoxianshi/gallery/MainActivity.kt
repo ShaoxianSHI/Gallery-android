@@ -44,6 +44,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
@@ -121,6 +122,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.rememberDrawerState
 import androidx.compose.material3.Text
@@ -132,6 +134,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -2327,52 +2330,62 @@ private fun PhotoViewer(
                 .fillMaxSize()
                 .background(Color.Black),
         ) {
-            HorizontalPager(
-                state = pagerState,
-                beyondViewportPageCount = 0,
-                modifier = Modifier.fillMaxSize(),
-            ) { page ->
-                val photo = photos[page]
-                if (photo.isVideo) {
-                    VideoPlayer(uri = photo.uri, mimeType = photo.mimeType)
-                } else if (isHuge(photo)) {
-                    SubsamplingImage(photo = photo)
-                } else {
-                    ZoomableImage(
-                        photo = photo,
-                        imageLoader = imageLoader,
-                        onDismiss = onDismiss,
-                        onInfo = { showInfo = true },
+            Column(modifier = Modifier.fillMaxSize()) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(Color.Black)
+                        .statusBarsPadding()
+                        .padding(horizontal = 16.dp, vertical = 10.dp),
+                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                ) {
+                    Text(
+                        text = "${pagerState.currentPage + 1}/${photos.size}  ${current.name}",
+                        color = Color.White,
+                        style = MaterialTheme.typography.titleMedium,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Text(
+                        text = "$whenText  ·  $sizeText",
+                        color = Color.White.copy(alpha = 0.75f),
+                        style = MaterialTheme.typography.bodySmall,
+                        maxLines = 1,
                     )
                 }
-            }
 
-            Column(
-                modifier = Modifier
-                    .align(Alignment.TopCenter)
-                    .fillMaxWidth()
-                    .background(Color.Black.copy(alpha = 0.45f))
-                    .statusBarsPadding()
-                    .padding(horizontal = 16.dp, vertical = 10.dp),
-                verticalArrangement = Arrangement.spacedBy(2.dp),
-            ) {
-                Text(
-                    text = "${pagerState.currentPage + 1}/${photos.size}  ${current.name}",
-                    color = Color.White,
-                    style = MaterialTheme.typography.titleMedium,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                Text(
-                    text = "$whenText  ·  $sizeText",
-                    color = Color.White.copy(alpha = 0.75f),
-                    style = MaterialTheme.typography.bodySmall,
-                    maxLines = 1,
-                )
+                HorizontalPager(
+                    state = pagerState,
+                    beyondViewportPageCount = 0,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .weight(1f),
+                ) { page ->
+                    val photo = photos[page]
+                    if (photo.isVideo) {
+                        VideoPage(
+                            photo = photo,
+                            onInfo = { showInfo = true },
+                            onDismiss = onDismiss,
+                        )
+                    } else if (isHuge(photo)) {
+                        SubsamplingImage(photo = photo)
+                    } else {
+                        ZoomableImage(
+                            photo = photo,
+                            imageLoader = imageLoader,
+                            onDismiss = onDismiss,
+                            onInfo = { showInfo = true },
+                        )
+                    }
+                }
+
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(top = 4.dp),
+                        .background(Color.Black)
+                        .navigationBarsPadding()
+                        .padding(horizontal = 8.dp, vertical = 4.dp),
                     horizontalArrangement = Arrangement.SpaceEvenly,
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
@@ -2467,6 +2480,7 @@ private fun PhotoViewer(
                     value = input,
                     onValueChange = { input = it },
                     singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
                     label = { Text(stringResource(R.string.rename_hint)) },
                 )
             },
@@ -2548,7 +2562,7 @@ private fun ViewerAction(
         modifier = modifier
             .clip(RoundedCornerShape(12.dp))
             .clickable(onClick = onClick)
-            .padding(vertical = 6.dp),
+            .padding(vertical = 8.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(2.dp),
     ) {
@@ -2564,6 +2578,227 @@ private fun ViewerAction(
             style = MaterialTheme.typography.labelSmall,
             maxLines = 1,
         )
+    }
+}
+
+@Composable
+private fun VideoPage(
+    photo: ScannedPhoto,
+    onInfo: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val context = LocalContext.current
+    val openFailed = stringResource(R.string.video_open_failed)
+    var errorMessage by remember(photo.uri) { mutableStateOf<String?>(null) }
+    var positionMs by remember(photo.uri) { mutableLongStateOf(0L) }
+    var durationMs by remember(photo.uri) { mutableLongStateOf(photo.durationMs ?: 0L) }
+    var playing by remember(photo.uri) { mutableStateOf(true) }
+    var dragging by remember(photo.uri) { mutableStateOf(false) }
+    var dragValue by remember(photo.uri) { mutableFloatStateOf(0f) }
+    var swipeY by remember(photo.uri) { mutableFloatStateOf(0f) }
+    val player = remember(photo.uri) {
+        ExoPlayer.Builder(context).build().apply {
+            addListener(
+                object : Player.Listener {
+                    override fun onPlayerError(error: PlaybackException) {
+                        errorMessage = error.cause?.message ?: error.message
+                    }
+
+                    override fun onIsPlayingChanged(isPlaying: Boolean) {
+                        playing = isPlaying
+                    }
+                },
+            )
+            setMediaItem(MediaItem.fromUri(photo.uri))
+            prepare()
+            playWhenReady = true
+        }
+    }
+    DisposableEffect(player) {
+        onDispose { player.release() }
+    }
+    LaunchedEffect(player) {
+        while (true) {
+            val duration = player.duration
+            if (duration > 0) durationMs = duration
+            if (!dragging) {
+                positionMs = player.currentPosition.coerceAtLeast(0L)
+            }
+            delay(400)
+        }
+    }
+
+    Column(modifier = Modifier.fillMaxSize()) {
+        BoxWithConstraints(
+            modifier = Modifier
+                .fillMaxWidth()
+                .weight(1f)
+                .pointerInput(photo.uri) {
+                    detectVerticalDragGestures(
+                        onDragEnd = {
+                            if (swipeY < -160f) {
+                                onInfo()
+                            } else if (swipeY > 160f) {
+                                onDismiss()
+                            }
+                            swipeY = 0f
+                        },
+                        onVerticalDrag = { _, delta ->
+                            swipeY += delta
+                        },
+                    )
+                },
+            contentAlignment = Alignment.BottomCenter,
+        ) {
+            val videoWidth = photo.width ?: 0
+            val videoHeight = photo.height ?: 0
+            val aspect = if (videoWidth > 0 && videoHeight > 0) {
+                videoWidth.toFloat() / videoHeight
+            } else {
+                16f / 9f
+            }
+            val fittedWidth = if (maxWidth / aspect <= maxHeight) {
+                maxWidth
+            } else {
+                maxHeight * aspect
+            }
+            val fittedHeight = fittedWidth / aspect
+            if (errorMessage == null) {
+                AndroidView(
+                    factory = { viewContext ->
+                        PlayerView(viewContext).apply {
+                            this.player = player
+                            useController = false
+                        }
+                    },
+                    modifier = Modifier
+                        .width(fittedWidth)
+                        .height(fittedHeight),
+                )
+            } else {
+                Column(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(32.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.Center,
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.ErrorOutline,
+                        contentDescription = null,
+                        tint = Color.White.copy(alpha = 0.7f),
+                        modifier = Modifier.size(48.dp),
+                    )
+                    Spacer(Modifier.height(16.dp))
+                    Text(
+                        text = stringResource(R.string.video_playback_failed),
+                        color = Color.White,
+                        textAlign = TextAlign.Center,
+                        style = MaterialTheme.typography.bodyLarge,
+                    )
+                    errorMessage?.let { detail ->
+                        Spacer(Modifier.height(8.dp))
+                        Text(
+                            text = detail,
+                            color = Color.White.copy(alpha = 0.5f),
+                            textAlign = TextAlign.Center,
+                            style = MaterialTheme.typography.labelSmall,
+                            maxLines = 2,
+                        )
+                    }
+                    Spacer(Modifier.height(20.dp))
+                    Button(
+                        onClick = {
+                            val intent = Intent(Intent.ACTION_VIEW).apply {
+                                setDataAndType(photo.uri, photo.mimeType.ifBlank { "video/*" })
+                                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                            }
+                            try {
+                                context.startActivity(intent)
+                            } catch (error: ActivityNotFoundException) {
+                                Toast.makeText(context, openFailed, Toast.LENGTH_SHORT).show()
+                            }
+                        },
+                    ) {
+                        Text(stringResource(R.string.video_open_external))
+                    }
+                }
+            }
+        }
+        if (errorMessage == null) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 12.dp, vertical = 2.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Text(
+                    text = formatPlayerTime(positionMs),
+                    color = Color.White,
+                    style = MaterialTheme.typography.labelSmall,
+                )
+                Slider(
+                    value = if (dragging) dragValue else positionMs.toFloat(),
+                    onValueChange = {
+                        dragging = true
+                        dragValue = it
+                    },
+                    onValueChangeFinished = {
+                        player.seekTo(dragValue.toLong())
+                        positionMs = dragValue.toLong()
+                        dragging = false
+                    },
+                    valueRange = 0f..durationMs.coerceAtLeast(1L).toFloat(),
+                    colors = SliderDefaults.colors(
+                        thumbColor = Color.White,
+                        activeTrackColor = Color.White,
+                        inactiveTrackColor = Color.White.copy(alpha = 0.3f),
+                    ),
+                    modifier = Modifier.weight(1f),
+                )
+                Text(
+                    text = formatPlayerTime(durationMs),
+                    color = Color.White,
+                    style = MaterialTheme.typography.labelSmall,
+                )
+                IconButton(
+                    onClick = {
+                        if (player.isPlaying) {
+                            player.pause()
+                            playing = false
+                        } else {
+                            player.play()
+                            playing = true
+                        }
+                    },
+                ) {
+                    Icon(
+                        imageVector = if (playing) {
+                            Icons.Default.Pause
+                        } else {
+                            Icons.Default.PlayArrow
+                        },
+                        contentDescription = stringResource(
+                            if (playing) R.string.viewer_pause else R.string.viewer_play,
+                        ),
+                        tint = Color.White,
+                    )
+                }
+            }
+        }
+    }
+}
+
+private fun formatPlayerTime(milliseconds: Long): String {
+    val totalSeconds = (milliseconds / 1000).coerceAtLeast(0)
+    val hours = totalSeconds / 3600
+    val minutes = (totalSeconds % 3600) / 60
+    val seconds = totalSeconds % 60
+    return if (hours > 0) {
+        String.format(Locale.US, "%d:%02d:%02d", hours, minutes, seconds)
+    } else {
+        String.format(Locale.US, "%d:%02d", minutes, seconds)
     }
 }
 

@@ -29,7 +29,7 @@ object SafMetadataReader {
 
     fun read(context: Context, uri: Uri, mimeType: String): Metadata {
         if (mimeType.startsWith("video/")) {
-            return Metadata(durationMs = readVideoDuration(context, uri))
+            return readVideoMetadata(context, uri)
         }
         if (!mimeType.startsWith("image/")) return Metadata()
         return runCatching {
@@ -83,14 +83,22 @@ object SafMetadataReader {
         return values.firstOrNull { it > 0 }
     }
 
-    private fun readVideoDuration(context: Context, uri: Uri): Long? {
+    private fun readVideoMetadata(context: Context, uri: Uri): Metadata {
         val retriever = android.media.MediaMetadataRetriever()
         return runCatching {
             retriever.setDataSource(context, uri)
-            retriever.extractMetadata(
-                android.media.MediaMetadataRetriever.METADATA_KEY_DURATION,
-            )?.toLongOrNull()
-        }.getOrNull().also {
+            fun key(name: Int): String? {
+                return retriever.extractMetadata(name)
+            }
+            Metadata(
+                durationMs = key(android.media.MediaMetadataRetriever.METADATA_KEY_DURATION)
+                    ?.toLongOrNull(),
+                width = key(android.media.MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH)
+                    ?.toIntOrNull(),
+                height = key(android.media.MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT)
+                    ?.toIntOrNull(),
+            )
+        }.getOrDefault(Metadata()).also {
             runCatching { retriever.release() }
         }
     }
