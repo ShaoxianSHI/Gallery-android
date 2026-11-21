@@ -1666,6 +1666,7 @@ fun GalleryApp() {
     }
 
     fun openGroup(mode: GroupMode, key: String) {
+        if (selectedGroupModeName == mode.name && selectedGroupKey == key) return
         pushLevel()
         selectedGroupModeName = mode.name
         selectedGroupKey = key
@@ -2935,7 +2936,15 @@ private fun PhotosScreen(
         manager.setPrimaryClip(ClipData.newPlainText("Gallery", text))
         Toast.makeText(context, copiedLabel, Toast.LENGTH_SHORT).show()
     }
-    val showGroupCards = groupLayout == GroupLayout.Groups && groupMode != GroupMode.None
+    val insideFilteredLevel = folderFilter != null ||
+        dateFilter != null ||
+        eventFilterName != null ||
+        (facetFilterMode != null && facetFilterKey != null) ||
+        selectedGroupKey != null
+    // 进入某个组/文件夹后，这一层已经是照片列表；再画组卡片会变成“组里只有一个组”。
+    val showGroupCards = groupLayout == GroupLayout.Groups &&
+        groupMode != GroupMode.None &&
+        !insideFilteredLevel
 
     Column(modifier = modifier.fillMaxSize()) {
         Card(
