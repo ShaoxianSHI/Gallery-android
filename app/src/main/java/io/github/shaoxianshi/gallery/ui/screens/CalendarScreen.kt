@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -40,6 +41,7 @@ import androidx.compose.ui.platform.LocalLocale
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import coil3.ImageLoader
 import coil3.compose.AsyncImage
 import io.github.shaoxianshi.gallery.R
@@ -47,13 +49,12 @@ import io.github.shaoxianshi.gallery.core.data.saf.ScannedPhoto
 import io.github.shaoxianshi.gallery.core.data.saf.localDate
 import java.time.DayOfWeek
 import java.time.LocalDate
-import java.time.Month
 import java.time.YearMonth
 import java.time.format.TextStyle
 import java.time.temporal.TemporalAdjusters
 import java.util.Locale
 
-enum class CalendarLevel { Week, Month, Year }
+enum class CalendarLevel { Week, Month }
 
 @Composable
 fun CalendarScreen(
@@ -79,15 +80,7 @@ fun CalendarScreen(
     val today = LocalDate.now()
     val locale = LocalLocale.current.platformLocale
 
-    fun stepUp() {
-        when (level) {
-            CalendarLevel.Week -> levelName = CalendarLevel.Month.name
-            CalendarLevel.Month -> levelName = CalendarLevel.Year.name
-            CalendarLevel.Year -> onExit()
-        }
-    }
-
-    BackHandler { stepUp() }
+    BackHandler { onExit() }
 
     Column(
         modifier = modifier
@@ -99,7 +92,7 @@ fun CalendarScreen(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            IconButton(onClick = { stepUp() }) {
+            IconButton(onClick = onExit) {
                 Icon(
                     imageVector = Icons.AutoMirrored.Filled.ArrowBack,
                     contentDescription = stringResource(R.string.calendar_back),
@@ -115,7 +108,7 @@ fun CalendarScreen(
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            TextButton(
+            IconButton(
                 onClick = {
                     when (level) {
                         CalendarLevel.Week ->
@@ -123,13 +116,10 @@ fun CalendarScreen(
 
                         CalendarLevel.Month ->
                             monthText = month.minusMonths(1).toString()
-
-                        CalendarLevel.Year ->
-                            monthText = month.minusYears(1).toString()
                     }
                 },
             ) {
-                Text("‹")
+                Text("◀", fontSize = 26.sp)
             }
             Text(
                 text = when (level) {
@@ -143,21 +133,18 @@ fun CalendarScreen(
 
                     CalendarLevel.Month ->
                         stringResource(R.string.calendar_month, month.year, month.monthValue)
-
-                    CalendarLevel.Year -> stringResource(R.string.calendar_year, month.year)
                 },
                 style = MaterialTheme.typography.titleMedium,
             )
-            TextButton(
+            IconButton(
                 onClick = {
                     when (level) {
                         CalendarLevel.Week -> weekStartText = weekStart.plusWeeks(1).toString()
                         CalendarLevel.Month -> monthText = month.plusMonths(1).toString()
-                        CalendarLevel.Year -> monthText = month.plusYears(1).toString()
                     }
                 },
             ) {
-                Text("›")
+                Text("▶", fontSize = 26.sp)
             }
             TextButton(
                 onClick = {
@@ -172,14 +159,11 @@ fun CalendarScreen(
         }
         Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
             CalendarLevel.entries.forEach { entry ->
-                TextButton(
-                    onClick = { levelName = entry.name },
-                ) {
+                TextButton(onClick = { levelName = entry.name }) {
                     Text(
                         text = when (entry) {
                             CalendarLevel.Week -> stringResource(R.string.calendar_week_view)
                             CalendarLevel.Month -> stringResource(R.string.calendar_month_view)
-                            CalendarLevel.Year -> stringResource(R.string.calendar_year_view)
                         },
                         fontWeight = if (entry == level) FontWeight.Bold else FontWeight.Normal,
                         color = if (entry == level) {
@@ -209,17 +193,6 @@ fun CalendarScreen(
                 imageLoader = imageLoader,
                 locale = locale,
                 onOpenDay = onOpenDay,
-            )
-
-            CalendarLevel.Year -> YearGrid(
-                photos = photos,
-                year = month.year,
-                locale = locale,
-                onPick = { pickedMonth ->
-                    monthText = YearMonth.of(month.year, pickedMonth).toString()
-                    levelName = CalendarLevel.Month.name
-                },
-                modifier = Modifier.weight(1f),
             )
         }
     }
@@ -283,92 +256,58 @@ private fun WeekView(
     onOpenDay: (LocalDate) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    Column(
+    Row(
         modifier = modifier.fillMaxWidth(),
-        verticalArrangement = Arrangement.spacedBy(6.dp),
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
     ) {
         for (offset in 0..6) {
             val date = start.plusDays(offset.toLong())
             val photos = byDate[date].orEmpty()
-            Row(
+            Column(
                 modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(10.dp))
+                    .weight(1f)
+                    .fillMaxHeight()
+                    .clip(RoundedCornerShape(8.dp))
                     .clickable(enabled = photos.isNotEmpty()) { onOpenDay(date) }
-                    .padding(vertical = 4.dp, horizontal = 4.dp),
-                verticalAlignment = Alignment.CenterVertically,
+                    .padding(horizontal = 2.dp, vertical = 4.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(3.dp),
             ) {
-                Column(modifier = Modifier.width(72.dp)) {
-                    Text(
-                        text = date.dayOfWeek.getDisplayName(TextStyle.SHORT, locale),
-                        style = MaterialTheme.typography.labelMedium,
-                    )
-                    Text(
-                        text = "${date.monthValue}/${date.dayOfMonth}",
-                        style = MaterialTheme.typography.bodySmall,
+                Text(
+                    text = date.dayOfWeek.getDisplayName(TextStyle.SHORT, locale),
+                    style = MaterialTheme.typography.labelMedium,
+                )
+                Text(
+                    text = "${date.monthValue}/${date.dayOfMonth}",
+                    style = MaterialTheme.typography.bodySmall,
+                )
+                photos.take(3).forEach { photo ->
+                    AsyncImage(
+                        model = photo.uri,
+                        imageLoader = imageLoader,
+                        contentDescription = null,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .aspectRatio(1f)
+                            .clip(RoundedCornerShape(5.dp)),
                     )
                 }
-                Row(
-                    modifier = Modifier.weight(1f),
-                    horizontalArrangement = Arrangement.spacedBy(4.dp),
-                ) {
-                    photos.take(4).forEach { photo ->
-                        AsyncImage(
-                            model = photo.uri,
-                            imageLoader = imageLoader,
-                            contentDescription = null,
-                            contentScale = ContentScale.Crop,
-                            modifier = Modifier
-                                .size(52.dp)
-                                .clip(RoundedCornerShape(6.dp)),
-                        )
-                    }
+                if (photos.isEmpty()) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .aspectRatio(1f)
+                            .background(
+                                MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f),
+                                RoundedCornerShape(5.dp),
+                            ),
+                    )
                 }
                 Text(
                     text = photos.size.toString(),
-                    style = MaterialTheme.typography.labelMedium,
+                    style = MaterialTheme.typography.labelSmall,
                 )
-            }
-        }
-    }
-}
-
-@Composable
-private fun YearGrid(
-    photos: List<ScannedPhoto>,
-    year: Int,
-    locale: Locale,
-    onPick: (Int) -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    LazyVerticalGrid(
-        columns = GridCells.Fixed(3),
-        modifier = modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        items((1..12).toList()) { m ->
-            val count = photos.count {
-                val date = it.localDate()
-                date.year == year && date.monthValue == m
-            }
-            Card(
-                onClick = { onPick(m) },
-                modifier = Modifier.fillMaxWidth(),
-            ) {
-                Column(
-                    modifier = Modifier.padding(12.dp),
-                    verticalArrangement = Arrangement.spacedBy(4.dp),
-                ) {
-                    Text(
-                        text = Month.of(m).getDisplayName(TextStyle.SHORT, locale),
-                        style = MaterialTheme.typography.titleMedium,
-                    )
-                    Text(
-                        text = stringResource(R.string.calendar_count, count),
-                        style = MaterialTheme.typography.bodySmall,
-                    )
-                }
             }
         }
     }

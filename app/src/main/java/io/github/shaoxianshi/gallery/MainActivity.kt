@@ -74,6 +74,7 @@ import androidx.compose.material.icons.filled.Category
 import androidx.compose.material.icons.filled.Celebration
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.CheckCircleOutline
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Delete
@@ -1339,14 +1340,6 @@ fun GalleryApp() {
         setEventCover(event, cover.uri.toString())
     }
 
-    fun setCoverForGroups(mode: GroupMode, keys: Set<String>) {
-        if (keys.size != 1) {
-            toast(R.string.event_select_one_group)
-            return
-        }
-        setCoverForGroup(mode, keys.first())
-    }
-
     val pageStateHolder = rememberSaveableStateHolder()
 
     ModalNavigationDrawer(
@@ -1539,7 +1532,7 @@ fun GalleryApp() {
                 onEditEventGroup = { mode, key -> editEventForGroup(mode, key) },
                 onSetEventCoverGroup = { mode, key -> setCoverForGroup(mode, key) },
                 onEditEventGroups = { mode, keys -> editEventForGroups(mode, keys) },
-                onSetEventCoverGroups = { mode, keys -> setCoverForGroups(mode, keys) },
+                onSetEventCover = { event, uri -> setEventCover(event, uri) },
                 onBackToGroups = {
                     clearGroupFilter()
                     groupLayoutName = GroupLayout.Groups.name
@@ -2086,7 +2079,7 @@ private fun PhotosScreen(
     onEditEventGroup: (GroupMode, String) -> Unit,
     onSetEventCoverGroup: (GroupMode, String) -> Unit,
     onEditEventGroups: (GroupMode, Set<String>) -> Unit,
-    onSetEventCoverGroups: (GroupMode, Set<String>) -> Unit,
+    onSetEventCover: (EventEntity, String) -> Unit,
     onBackToGroups: () -> Unit,
     onOpenPhoto: (List<ScannedPhoto>, Int) -> Unit,
     onShowInfo: (ScannedPhoto) -> Unit,
@@ -2106,6 +2099,7 @@ private fun PhotosScreen(
     var gridDialogOpen by remember { mutableStateOf(false) }
     var sortDialogOpen by remember { mutableStateOf(false) }
     var moveDialogOpen by remember { mutableStateOf(false) }
+    var coverTarget by remember { mutableStateOf<ScannedPhoto?>(null) }
     val visiblePhotos = remember(
         photos,
         folderFilter,
@@ -2341,16 +2335,6 @@ private fun PhotosScreen(
                                 contentDescription = stringResource(R.string.event_edit_title),
                             )
                         }
-                        IconButton(
-                            onClick = {
-                                onSetEventCoverGroups(groupMode, selectedGroups)
-                            },
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.Wallpaper,
-                                contentDescription = stringResource(R.string.event_set_cover),
-                            )
-                        }
                     }
 
                     selected.isNotEmpty() -> {
@@ -2411,7 +2395,7 @@ private fun PhotosScreen(
                             },
                         ) {
                             Icon(
-                                imageVector = Icons.Default.CheckCircle,
+                                imageVector = Icons.Default.CheckCircleOutline,
                                 contentDescription = stringResource(R.string.selection_all),
                             )
                         }
@@ -2497,14 +2481,15 @@ private fun PhotosScreen(
                             DropdownMenuItem(
                                 text = { Text(stringResource(R.string.selection_all)) },
                                 leadingIcon = {
-                                    Icon(Icons.Default.CheckCircle, contentDescription = null)
+                                    Icon(Icons.Default.CheckCircleOutline, contentDescription = null)
                                 },
                                 onClick = {
                                     overflowOpen = false
                                     onSelectedChange(visiblePhotos.map { it.relPath }.toSet())
                                 },
                             )
-                            if (openedGroup == null && selectedPhotos.size == 1) {
+                            if (selectedPhotos.size == 1) {
+                                val photo = selectedPhotos.first()
                                 DropdownMenuItem(
                                     text = { Text(stringResource(R.string.action_show_info)) },
                                     leadingIcon = {
@@ -2512,9 +2497,26 @@ private fun PhotosScreen(
                                     },
                                     onClick = {
                                         overflowOpen = false
-                                        onShowInfo(selectedPhotos.first())
+                                        onShowInfo(photo)
                                     },
                                 )
+                                if (photo.eventId != null) {
+                                    DropdownMenuItem(
+                                        text = {
+                                            Text(stringResource(R.string.event_set_cover))
+                                        },
+                                        leadingIcon = {
+                                            Icon(
+                                                Icons.Default.Wallpaper,
+                                                contentDescription = null,
+                                            )
+                                        },
+                                        onClick = {
+                                            overflowOpen = false
+                                            coverTarget = photo
+                                        },
+                                    )
+                                }
                             }
                             DropdownMenuItem(
                                 text = { Text(stringResource(R.string.event_assign)) },
@@ -2931,6 +2933,35 @@ private fun PhotosScreen(
                 }
             }
         }
+    }
+
+    coverTarget?.let { target ->
+        val candidates = events.filter { it.id == target.eventId }
+        AlertDialog(
+            onDismissRequest = { coverTarget = null },
+            title = { Text(stringResource(R.string.event_set_cover)) },
+            text = {
+                Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
+                    candidates.forEach { event ->
+                        TextButton(
+                            onClick = {
+                                coverTarget = null
+                                onSetEventCover(event, target.uri.toString())
+                            },
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Text(event.name)
+                        }
+                    }
+                }
+            },
+            confirmButton = {},
+            dismissButton = {
+                TextButton(onClick = { coverTarget = null }) {
+                    Text(stringResource(R.string.cancel))
+                }
+            },
+        )
     }
 
     if (sortDialogOpen) {

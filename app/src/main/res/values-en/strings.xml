@@ -55,10 +55,7 @@
     <string name="calendar_month">%1$d / %2$d</string>
     <string name="calendar_week_range">%1$d/%2$d – %3$d/%4$d</string>
     <string name="calendar_week_view">Week</string>
-    <string name="calendar_year">%1$d</string>
-    <string name="calendar_year_view">Year</string>
     <string name="calendar_month_view">Month</string>
-    <string name="calendar_count">%1$d items</string>
     <string name="calendar_today">Today</string>
     <string name="viewer_edit">Edit</string>
     <string name="viewer_delete">Delete</string>
@@ -169,7 +166,6 @@
     <string name="event_set_cover">Set event cover</string>
     <string name="event_cover_done">Event cover set</string>
     <string name="event_cover_need_event">Create an event for this group first</string>
-    <string name="event_select_one_group">Select one group</string>
     <string name="groups_selected">%1$d groups</string>
     <string name="event_none">No events yet</string>
     <string name="event_choose">Choose event</string>
