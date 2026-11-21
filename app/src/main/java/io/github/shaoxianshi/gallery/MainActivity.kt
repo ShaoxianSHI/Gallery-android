@@ -73,6 +73,7 @@ import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Description
 import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.ErrorOutline
 import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.FolderOpen
 import androidx.compose.material.icons.filled.Image
@@ -159,6 +160,8 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.media3.common.MediaItem
+import androidx.media3.common.PlaybackException
+import androidx.media3.common.Player
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.ui.PlayerView
 import coil3.ImageLoader
@@ -2137,7 +2140,7 @@ private fun PhotoViewer(
             ) { page ->
                 val photo = photos[page]
                 if (photo.isVideo) {
-                    VideoPlayer(uri = photo.uri)
+                    VideoPlayer(uri = photo.uri, mimeType = photo.mimeType)
                 } else if (isHuge(photo)) {
                     SubsamplingImage(photo = photo)
                 } else {
@@ -2659,26 +2662,88 @@ private fun ZoomableImage(
 }
 
 @Composable
-private fun VideoPlayer(uri: Uri) {
+private fun VideoPlayer(uri: Uri, mimeType: String) {
     val context = LocalContext.current
+    val openFailed = stringResource(R.string.video_open_failed)
+    var errorMessage by remember(uri) { mutableStateOf<String?>(null) }
     val player = remember(uri) {
         ExoPlayer.Builder(context).build().apply {
+            addListener(
+                object : Player.Listener {
+                    override fun onPlayerError(error: PlaybackException) {
+                        errorMessage = error.cause?.message ?: error.message
+                    }
+                },
+            )
             setMediaItem(MediaItem.fromUri(uri))
             prepare()
+            playWhenReady = true
         }
     }
     DisposableEffect(player) {
         onDispose { player.release() }
     }
-    AndroidView(
-        factory = { viewContext ->
-            PlayerView(viewContext).apply {
-                this.player = player
-                useController = true
+    Box(modifier = Modifier.fillMaxSize()) {
+        if (errorMessage == null) {
+            AndroidView(
+                factory = { viewContext ->
+                    PlayerView(viewContext).apply {
+                        this.player = player
+                        useController = true
+                    }
+                },
+                modifier = Modifier.fillMaxSize(),
+            )
+        } else {
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(32.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.Center,
+            ) {
+                Icon(
+                    imageVector = Icons.Default.ErrorOutline,
+                    contentDescription = null,
+                    tint = Color.White.copy(alpha = 0.7f),
+                    modifier = Modifier.size(48.dp),
+                )
+                Spacer(Modifier.height(16.dp))
+                Text(
+                    text = stringResource(R.string.video_playback_failed),
+                    color = Color.White,
+                    textAlign = TextAlign.Center,
+                    style = MaterialTheme.typography.bodyLarge,
+                )
+                errorMessage?.let { detail ->
+                    Spacer(Modifier.height(8.dp))
+                    Text(
+                        text = detail,
+                        color = Color.White.copy(alpha = 0.5f),
+                        textAlign = TextAlign.Center,
+                        style = MaterialTheme.typography.labelSmall,
+                        maxLines = 2,
+                    )
+                }
+                Spacer(Modifier.height(20.dp))
+                Button(
+                    onClick = {
+                        val intent = Intent(Intent.ACTION_VIEW).apply {
+                            setDataAndType(uri, mimeType.ifBlank { "video/*" })
+                            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                        }
+                        try {
+                            context.startActivity(intent)
+                        } catch (error: ActivityNotFoundException) {
+                            Toast.makeText(context, openFailed, Toast.LENGTH_SHORT).show()
+                        }
+                    },
+                ) {
+                    Text(stringResource(R.string.video_open_external))
+                }
             }
-        },
-        modifier = Modifier.fillMaxSize(),
-    )
+        }
+    }
 }
 
 private fun sharePhoto(context: Context, photo: ScannedPhoto) {
