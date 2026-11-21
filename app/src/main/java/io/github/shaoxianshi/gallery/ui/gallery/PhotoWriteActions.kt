@@ -1,0 +1,229 @@
+package io.github.shaoxianshi.gallery.ui.gallery
+
+import android.content.Context
+import android.net.Uri
+import android.provider.DocumentsContract
+import io.github.shaoxianshi.gallery.R
+import io.github.shaoxianshi.gallery.core.collation.PinyinKey
+import io.github.shaoxianshi.gallery.core.data.index.PhotoDao
+import io.github.shaoxianshi.gallery.core.data.index.toEntity
+import io.github.shaoxianshi.gallery.core.data.saf.ScannedPhoto
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+/** 单张/批量文件的写操作：收藏、重命名、复制/移动到相册。 */
+internal class PhotoWriteActions(
+    private val context: Context,
+    private val scope: CoroutineScope,
+    private val photoDao: PhotoDao,
+    private val libraryUri: () -> String,
+    private val photos: () -> List<ScannedPhoto>,
+    private val viewerPhotos: () -> List<ScannedPhoto>,
+    private val onPhotos: (List<ScannedPhoto>) -> Unit,
+    private val onViewerPhotos: (List<ScannedPhoto>) -> Unit,
+    private val onViewerClosed: () -> Unit,
+    private val onScan: () -> Unit,
+    private val onToast: (Int) -> Unit,
+) {
+    fun toggleFavorite(photo: ScannedPhoto) {
+        val next = !photo.favorite
+        onPhotos(
+            photos().map { if (it.relPath == photo.relPath) it.copy(favorite = next) else it },
+        )
+        onViewerPhotos(
+            viewerPhotos().map {
+                if (it.relPath == photo.relPath) it.copy(favorite = next) else it
+            },
+        )
+        scope.launch {
+            withContext(Dispatchers.IO) {
+                photoDao.setFavorite(photo.uri.toString(), next)
+            }
+        }
+    }
+
+    fun rename(photo: ScannedPhoto, raw: String) {
+        val trimmed = raw.trim()
+        val extension = photo.name.substringAfterLast('.', "")
+        val newName = when {
+            trimmed.isBlank() || '/' in trimmed || '\\' in trimmed -> null
+            '.' in trimmed -> trimmed
+            extension.isNotBlank() -> "$trimmed.$extension"
+            else -> trimmed
+        }
+        when {
+            newName == null -> onToast(R.string.rename_failed)
+            newName == photo.name -> Unit
+            else -> scope.launch {
+                val renamed = withContext(Dispatchers.IO) {
+                    runCatching {
+                        DocumentsContract.renameDocument(
+                            context.contentResolver,
+                            photo.uri,
+                            newName,
+                        )
+                    }.onFailure {
+                        android.util.Log.w("Gallery", "rename failed: $newName", it)
+                    }.getOrNull()
+                }
+                if (renamed == null) {
+                    onToast(R.string.rename_failed)
+                    return@launch
+                }
+                val folder = photo.relPath.substringBeforeLast('/', "")
+                val newRelPath = if (folder.isEmpty()) newName else "$folder/$newName"
+                val updated = photo.copy(
+                    uri = renamed,
+                    name = newName,
+                    relPath = newRelPath,
+                    namePinyin = PinyinKey.of(newName),
+                )
+                withContext(Dispatchers.IO) {
+                    photoDao.deleteWithFts(listOf(photo.uri.toString()))
+                    photoDao.upsertEnriched(listOf(updated.toEntity()))
+                }
+                onPhotos(photos().map { if (it.relPath == photo.relPath) updated else it })
+                onViewerPhotos(
+                    viewerPhotos().map { if (it.relPath == photo.relPath) updated else it },
+                )
+                onToast(R.string.rename_done)
+            }
+        }
+    }
+
+    fun copyToAlbum(photo: ScannedPhoto, folder: String) {
+        val parent = albumParent(folder)
+        if (parent == null) {
+            onToast(R.string.copy_failed)
+            return
+        }
+        scope.launch {
+            val copied = withContext(Dispatchers.IO) {
+                runCatching {
+                    val resolver = context.contentResolver
+                    val created = DocumentsContract.createDocument(
+                        resolver,
+                        parent,
+                        photo.mimeType.ifBlank { "application/octet-stream" },
+                        photo.name,
+                    ) ?: return@runCatching false
+                    resolver.openInputStream(photo.uri)?.use { input ->
+                        resolver.openOutputStream(created)?.use { output ->
+                            input.copyTo(output)
+                        }
+                    } ?: return@runCatching false
+                    true
+                }.onFailure {
+                    android.util.Log.w("Gallery", "copy failed", it)
+                }.getOrDefault(false)
+            }
+            if (copied) {
+                onToast(R.string.copy_done)
+                onScan()
+            } else {
+                onToast(R.string.copy_failed)
+            }
+        }
+    }
+
+    fun moveToAlbum(photo: ScannedPhoto, folder: String) {
+        val parent = albumParent(folder)
+        val tree = Uri.parse(libraryUri())
+        val sourceParent = runCatching {
+            val sourceId = DocumentsContract.getDocumentId(photo.uri)
+            val sourceParentId = sourceId.substringBeforeLast('/', "")
+            if (sourceParentId.isBlank()) {
+                null
+            } else {
+                DocumentsContract.buildDocumentUriUsingTree(tree, sourceParentId)
+            }
+        }.getOrNull()
+        if (parent == null || sourceParent == null) {
+            onToast(R.string.move_failed)
+            return
+        }
+        scope.launch {
+            val moved = withContext(Dispatchers.IO) {
+                runCatching {
+                    DocumentsContract.moveDocument(
+                        context.contentResolver,
+                        photo.uri,
+                        sourceParent,
+                        parent,
+                    )
+                }.getOrNull()
+            }
+            if (moved == null) {
+                onToast(R.string.move_failed)
+                return@launch
+            }
+            val newRelPath = if (folder.isBlank()) photo.name else "$folder/${photo.name}"
+            val updated = photo.copy(uri = moved, folder = folder, relPath = newRelPath)
+            withContext(Dispatchers.IO) {
+                photoDao.deleteWithFts(listOf(photo.uri.toString()))
+                photoDao.upsertEnriched(listOf(updated.toEntity()))
+            }
+            onToast(R.string.move_done)
+            onViewerClosed()
+            onScan()
+        }
+    }
+
+    fun moveMany(items: List<ScannedPhoto>, folder: String) {
+        val parent = albumParent(folder)
+        if (parent == null) {
+            onToast(R.string.move_failed)
+            return
+        }
+        val tree = Uri.parse(libraryUri())
+        scope.launch {
+            val moved = withContext(Dispatchers.IO) {
+                items.mapNotNull { photo ->
+                    runCatching {
+                        val sourceId = DocumentsContract.getDocumentId(photo.uri)
+                        val sourceParentId = sourceId.substringBeforeLast('/', "")
+                        if (sourceParentId.isBlank()) return@runCatching null
+                        val sourceParent = DocumentsContract.buildDocumentUriUsingTree(
+                            tree,
+                            sourceParentId,
+                        )
+                        val newUri = DocumentsContract.moveDocument(
+                            context.contentResolver,
+                            photo.uri,
+                            sourceParent,
+                            parent,
+                        )
+                        if (newUri != null) photo to newUri else null
+                    }.onFailure {
+                        android.util.Log.w("Gallery", "batch move failed", it)
+                    }.getOrNull()
+                }
+            }
+            moved.forEach { (photo, uri) ->
+                val newRelPath = if (folder.isBlank()) photo.name else "$folder/${photo.name}"
+                val updated = photo.copy(uri = uri, folder = folder, relPath = newRelPath)
+                withContext(Dispatchers.IO) {
+                    photoDao.deleteWithFts(listOf(photo.uri.toString()))
+                    photoDao.upsertEnriched(listOf(updated.toEntity()))
+                }
+            }
+            if (moved.isNotEmpty()) {
+                onToast(R.string.move_done)
+                onScan()
+            } else {
+                onToast(R.string.move_failed)
+            }
+        }
+    }
+
+    private fun albumParent(folder: String): Uri? {
+        return runCatching {
+            val tree = Uri.parse(libraryUri())
+            val rootId = DocumentsContract.getTreeDocumentId(tree)
+            val targetId = if (folder.isBlank()) rootId else "$rootId/$folder"
+            DocumentsContract.buildDocumentUriUsingTree(tree, targetId)
+        }.getOrNull()
+    }
+}

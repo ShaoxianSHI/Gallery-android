@@ -2,6 +2,7 @@ package io.github.shaoxianshi.gallery.ui.screens
 
 import io.github.shaoxianshi.gallery.R
 import io.github.shaoxianshi.gallery.ui.components.GroupCard
+import io.github.shaoxianshi.gallery.ui.components.PhotosTopBar
 import io.github.shaoxianshi.gallery.ui.dialogs.GridColumnsDialog
 import io.github.shaoxianshi.gallery.ui.dialogs.SortDialog
 import io.github.shaoxianshi.gallery.ui.gallery.*
@@ -395,367 +396,38 @@ internal fun PhotosScreen(
         !insideFilteredLevel
 
     Column(modifier = modifier.fillMaxSize()) {
-        Card(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 12.dp, vertical = 8.dp),
-            shape = RoundedCornerShape(20.dp),
-        ) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 4.dp, vertical = 4.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                IconButton(
-                    onClick = {
-                        when {
-                            selectedGroups.isNotEmpty() -> onSelectedGroupsChange(emptySet())
-                            openedGroup != null -> onBackToGroups()
-                            else -> onOpenDrawer()
-                        }
-                    },
-                ) {
-                    Icon(
-                        imageVector = if (selectedGroups.isNotEmpty() || openedGroup != null) {
-                            Icons.AutoMirrored.Filled.ArrowBack
-                        } else {
-                            Icons.Default.Menu
-                        },
-                        contentDescription = when {
-                            selectedGroups.isNotEmpty() ->
-                                stringResource(R.string.selection_cancel)
-
-                            openedGroup != null -> stringResource(R.string.menu_back_groups)
-                            else -> stringResource(R.string.drawer_open)
-                        },
-                    )
-                }
-                Text(
-                    text = title,
-                    style = MaterialTheme.typography.titleLarge,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier
-                        .weight(1f)
-                        .padding(horizontal = 4.dp),
-                )
-                when {
-                    selectedGroups.isNotEmpty() -> {
-                        IconButton(
-                            onClick = {
-                                onEditEventGroups(groupMode, selectedGroups)
-                            },
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.Edit,
-                                contentDescription = stringResource(R.string.event_edit_title),
-                            )
-                        }
-                    }
-
-                    selected.isNotEmpty() -> {
-                        IconButton(onClick = { onShareMany(selectedPhotos) }) {
-                            Icon(
-                                imageVector = Icons.Default.Share,
-                                contentDescription = stringResource(R.string.selection_share),
-                            )
-                        }
-                        IconButton(onClick = { moveDialogOpen = true }) {
-                            Icon(
-                                imageVector = Icons.Default.DriveFileMove,
-                                contentDescription = stringResource(R.string.viewer_move_to_album),
-                            )
-                        }
-                        IconButton(
-                            onClick = {
-                                onDeleteMany(selectedPhotos)
-                                onSelectedChange(emptySet())
-                            },
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.Delete,
-                                contentDescription = stringResource(R.string.selection_delete),
-                            )
-                        }
-                    }
-
-                    openedGroup != null -> {
-                        IconButton(onClick = { onEditEventGroup(openedGroup.first, openedGroup.second) }) {
-                            Icon(
-                                imageVector = Icons.Default.Edit,
-                                contentDescription = stringResource(R.string.event_edit_title),
-                            )
-                        }
-                        IconButton(
-                            onClick = {
-                                onSetEventCoverGroup(openedGroup.first, openedGroup.second)
-                            },
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.Wallpaper,
-                                contentDescription = stringResource(R.string.event_set_cover),
-                            )
-                        }
-                    }
-
-                    else -> {
-                        IconButton(onClick = onOpenSearch) {
-                            Icon(
-                                imageVector = Icons.Default.Search,
-                                contentDescription = stringResource(R.string.tab_search),
-                            )
-                        }
-                        IconButton(
-                            onClick = {
-                                onSelectedChange(visiblePhotos.map { it.relPath }.toSet())
-                            },
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.CheckCircleOutline,
-                                contentDescription = stringResource(R.string.selection_all),
-                            )
-                        }
-                        IconButton(enabled = false, onClick = {}) {
-                            Icon(
-                                imageVector = Icons.Default.OpenInNew,
-                                contentDescription = stringResource(R.string.topbar_open_external),
-                            )
-                        }
-                    }
-                }
-                Box {
-                    IconButton(onClick = { overflowOpen = true }) {
-                        Icon(
-                            imageVector = Icons.Default.MoreVert,
-                            contentDescription = stringResource(R.string.action_more),
-                        )
-                    }
-                    DropdownMenu(
-                        expanded = overflowOpen,
-                        onDismissRequest = { overflowOpen = false },
-                    ) {
-                        DropdownMenuItem(
-                            text = {
-                                Text(
-                                    stringResource(
-                                        if (groupLayout == GroupLayout.Groups) {
-                                            R.string.menu_show_sections
-                                        } else {
-                                            R.string.menu_show_groups
-                                        },
-                                    ),
-                                )
-                            },
-                            leadingIcon = {
-                                Icon(
-                                    imageVector = if (groupLayout == GroupLayout.Groups) {
-                                        Icons.Default.ViewAgenda
-                                    } else {
-                                        Icons.Default.GridView
-                                    },
-                                    contentDescription = null,
-                                )
-                            },
-                            onClick = {
-                                overflowOpen = false
-                                onToggleGroupLayout()
-                            },
-                        )
-                        HorizontalDivider()
-                        if (selectedGroups.isNotEmpty()) {
-                            DropdownMenuItem(
-                                text = { Text(stringResource(R.string.menu_share_group)) },
-                                leadingIcon = {
-                                    Icon(Icons.Default.Share, contentDescription = null)
-                                },
-                                onClick = {
-                                    overflowOpen = false
-                                    onShareMany(selectedGroupPhotos)
-                                },
-                            )
-                            DropdownMenuItem(
-                                text = { Text(stringResource(R.string.selection_cancel)) },
-                                leadingIcon = {
-                                    Icon(Icons.Default.Close, contentDescription = null)
-                                },
-                                onClick = {
-                                    overflowOpen = false
-                                    onSelectedGroupsChange(emptySet())
-                                },
-                            )
-                            DropdownMenuItem(
-                                text = { Text(stringResource(R.string.settings_rescan)) },
-                                leadingIcon = {
-                                    Icon(Icons.Default.Refresh, contentDescription = null)
-                                },
-                                onClick = {
-                                    overflowOpen = false
-                                    onScan()
-                                },
-                            )
-                        } else if (selected.isNotEmpty()) {
-                            DropdownMenuItem(
-                                text = { Text(stringResource(R.string.selection_all)) },
-                                leadingIcon = {
-                                    Icon(Icons.Default.CheckCircleOutline, contentDescription = null)
-                                },
-                                onClick = {
-                                    overflowOpen = false
-                                    onSelectedChange(visiblePhotos.map { it.relPath }.toSet())
-                                },
-                            )
-                            if (selectedPhotos.size == 1) {
-                                val photo = selectedPhotos.first()
-                                DropdownMenuItem(
-                                    text = { Text(stringResource(R.string.action_show_info)) },
-                                    leadingIcon = {
-                                        Icon(Icons.Default.Info, contentDescription = null)
-                                    },
-                                    onClick = {
-                                        overflowOpen = false
-                                        onShowInfo(photo)
-                                    },
-                                )
-                                if (photo.eventId != null) {
-                                    DropdownMenuItem(
-                                        text = {
-                                            Text(stringResource(R.string.event_set_cover))
-                                        },
-                                        leadingIcon = {
-                                            Icon(
-                                                Icons.Default.Wallpaper,
-                                                contentDescription = null,
-                                            )
-                                        },
-                                        onClick = {
-                                            overflowOpen = false
-                                            coverTarget = photo
-                                        },
-                                    )
-                                }
-                            }
-                            DropdownMenuItem(
-                                text = { Text(stringResource(R.string.event_assign)) },
-                                leadingIcon = {
-                                    Icon(Icons.Default.Celebration, contentDescription = null)
-                                },
-                                onClick = {
-                                    overflowOpen = false
-                                    onAssignEvent(selectedPhotos)
-                                },
-                            )
-                            DropdownMenuItem(
-                                text = { Text(stringResource(R.string.action_copy_path)) },
-                                leadingIcon = {
-                                    Icon(Icons.Default.ContentCopy, contentDescription = null)
-                                },
-                                onClick = {
-                                    overflowOpen = false
-                                    copy(selectedPhotos.joinToString("\n") { it.relPath })
-                                },
-                            )
-                            DropdownMenuItem(
-                                text = { Text(stringResource(R.string.selection_cancel)) },
-                                leadingIcon = {
-                                    Icon(Icons.Default.Close, contentDescription = null)
-                                },
-                                onClick = {
-                                    overflowOpen = false
-                                    onSelectedChange(emptySet())
-                                },
-                            )
-                        } else if (openedGroup != null) {
-                            DropdownMenuItem(
-                                text = { Text(stringResource(R.string.menu_share_group)) },
-                                leadingIcon = {
-                                    Icon(Icons.Default.Share, contentDescription = null)
-                                },
-                                onClick = {
-                                    overflowOpen = false
-                                    onShareMany(visiblePhotos)
-                                },
-                            )
-                            DropdownMenuItem(
-                                text = { Text(stringResource(R.string.action_copy_filter)) },
-                                leadingIcon = {
-                                    Icon(Icons.Default.ContentCopy, contentDescription = null)
-                                },
-                                onClick = {
-                                    overflowOpen = false
-                                    copy(filterText)
-                                },
-                            )
-                            DropdownMenuItem(
-                                text = { Text(stringResource(R.string.menu_back_groups)) },
-                                leadingIcon = {
-                                    Icon(Icons.Default.GridView, contentDescription = null)
-                                },
-                                onClick = {
-                                    overflowOpen = false
-                                    onBackToGroups()
-                                },
-                            )
-                            DropdownMenuItem(
-                                text = { Text(stringResource(R.string.settings_rescan)) },
-                                leadingIcon = {
-                                    Icon(Icons.Default.Refresh, contentDescription = null)
-                                },
-                                onClick = {
-                                    overflowOpen = false
-                                    onScan()
-                                },
-                            )
-                        } else {
-                            DropdownMenuItem(
-                                text = { Text(stringResource(R.string.settings_sort)) },
-                                leadingIcon = {
-                                    Icon(Icons.Default.Sort, contentDescription = null)
-                                },
-                                onClick = {
-                                    overflowOpen = false
-                                    sortDialogOpen = true
-                                },
-                            )
-                            DropdownMenuItem(
-                                text = { Text(stringResource(R.string.action_grid_columns)) },
-                                leadingIcon = {
-                                    Icon(Icons.Default.GridView, contentDescription = null)
-                                },
-                                onClick = {
-                                    overflowOpen = false
-                                    gridDialogOpen = true
-                                },
-                            )
-                            if (showGroupCards) {
-                                DropdownMenuItem(
-                                    text = {
-                                        Text(stringResource(R.string.action_group_columns))
-                                    },
-                                    leadingIcon = {
-                                        Icon(Icons.Default.GridView, contentDescription = null)
-                                    },
-                                    onClick = {
-                                        overflowOpen = false
-                                        groupGridDialogOpen = true
-                                    },
-                                )
-                            }
-                            DropdownMenuItem(
-                                text = { Text(stringResource(R.string.settings_rescan)) },
-                                leadingIcon = {
-                                    Icon(Icons.Default.Refresh, contentDescription = null)
-                                },
-                                onClick = {
-                                    overflowOpen = false
-                                    onScan()
-                                },
-                            )
-                        }
-                    }
-                }
-            }
-        }
+        PhotosTopBar(
+            title = title,
+            selectedGroups = selectedGroups,
+            onSelectedGroupsChange = onSelectedGroupsChange,
+            openedGroup = openedGroup,
+            selected = selected,
+            selectedPhotos = selectedPhotos,
+            visiblePhotos = visiblePhotos,
+            selectedGroupPhotos = selectedGroupPhotos,
+            filterText = filterText,
+            groupMode = groupMode,
+            groupLayout = groupLayout,
+            showGroupCards = showGroupCards,
+            onBackToGroups = onBackToGroups,
+            onOpenDrawer = onOpenDrawer,
+            onEditEventGroups = onEditEventGroups,
+            onShareMany = onShareMany,
+            onOpenMoveDialog = { moveDialogOpen = true },
+            onDeleteMany = onDeleteMany,
+            onSelectedChange = onSelectedChange,
+            onEditEventGroup = onEditEventGroup,
+            onSetEventCoverGroup = onSetEventCoverGroup,
+            onOpenSearch = onOpenSearch,
+            onShowInfo = onShowInfo,
+            onSetCoverTarget = { coverTarget = it },
+            onAssignEvent = onAssignEvent,
+            onToggleGroupLayout = onToggleGroupLayout,
+            onScan = onScan,
+            onOpenSortDialog = { sortDialogOpen = true },
+            onOpenGridDialog = { gridDialogOpen = true },
+            onOpenGroupGridDialog = { groupGridDialogOpen = true },
+        )
 
         if (hasFilter) {
             Row(

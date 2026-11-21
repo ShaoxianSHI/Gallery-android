@@ -431,105 +431,25 @@ fun GalleryApp() {
         }
     }
 
-    val startScanInternal: () -> Unit = {
-        if (libraryUri.isNotBlank() && !scanning) {
-            scope.launch {
-                ScanService.start(context)
-                android.util.Log.d("Gallery", "scan start: $libraryUri")
-                try {
-                    scanning = true
-                    scanError = null
-                    val structural = withContext(Dispatchers.IO) {
-                        SafPhotoScanner.scan(
-                            context = context,
-                            treeUri = Uri.parse(libraryUri),
-                            withMetadata = false,
-                        )
-                    }
-                    if (!structural.ok) {
-                        scanError = structural.error
-                        scanning = false
-                        return@launch
-                    }
-                    val previous = withContext(Dispatchers.IO) {
-                        photoDao.all().associateBy { it.uri }
-                    }
-                    val mergedStructural = structural.photos.map { photo ->
-                        photo.withStored(previous[photo.uri.toString()])
-                    }
-                    photos = mergedStructural
-                    folderCount = structural.folderCount
-                    scanning = false
-                    android.util.Log.d(
-                        "Gallery",
-                        "scan structure: ${structural.photos.size} items, ${structural.folderCount} folders",
-                    )
-                    lastScanAt = System.currentTimeMillis()
-                    AppSettings.saveLastScan(context, lastScanAt)
-                    withContext(Dispatchers.IO) {
-                        photoDao.syncAll(mergedStructural.map { it.toEntity() })
-                    }
-                    val eventStatus = withContext(Dispatchers.IO) {
-                        DesktopEventSync.import(
-                            context = context,
-                            treeUri = Uri.parse(libraryUri),
-                            dao = photoDao,
-                        )
-                    }
-                    desktopEventStatus = eventStatus
-                    events = withContext(Dispatchers.IO) { photoDao.events() }
-                    desktopIndexStatus = withContext(Dispatchers.IO) {
-                        DesktopIndexSync.import(
-                            context = context,
-                            treeUri = Uri.parse(libraryUri),
-                            dao = photoDao,
-                        )
-                    }
-                    val desktopStored = withContext(Dispatchers.IO) {
-                        photoDao.all().associateBy { it.uri }
-                    }
-                    photos = photos.map {
-                        it.withStored(desktopStored[it.uri.toString()])
-                    }
-
-                    // 第二阶段：网格已经可用，再分批补 EXIF / GPS / 视频时长。
-                    // 补全结果先累积，最后一次性发布，避免每补一批就重新排序、顺序连跳多次。
-                    val enrichedByPath = HashMap<String, ScannedPhoto>()
-                    for (batch in structural.photos.chunked(16)) {
-                        val currentByPath = photos.associateBy { it.relPath }
-                        val enriched = withContext(Dispatchers.IO) {
-                            batch.map { base ->
-                                SafPhotoScanner.enrich(context, base)
-                                    .withFallback(currentByPath[base.relPath])
-                            }
-                        }
-                        enriched.forEach { enrichedByPath[it.relPath] = it }
-                        val currentPaths = currentByPath.keys
-                        withContext(Dispatchers.IO) {
-                            photoDao.upsertEnriched(
-                                enriched
-                                    .filter { it.relPath in currentPaths }
-                                    .map { it.toEntity() },
-                            )
-                        }
-                        android.util.Log.d("Gallery", "enriched ${enriched.size} items")
-                    }
-                    photos = photos.map { photo ->
-                        enrichedByPath[photo.relPath]?.withFallback(photo) ?: photo
-                    }
-                    // 补全阶段会用手里的结构数据覆盖列表，最后再合一次本地状态。
-                    val finalState = withContext(Dispatchers.IO) {
-                        photoDao.all().associateBy { it.uri }
-                    }
-                    photos = photos.map { photo ->
-                        photo.withStored(finalState[photo.uri.toString()])
-                    }
-                } finally {
-                    ScanService.stop(context)
-                }
-            }
-        }
+    val scanController = remember(context, photoDao) {
+        LibraryScanController(
+            context = context,
+            scope = scope,
+            photoDao = photoDao,
+            libraryUri = { libraryUri },
+            scanning = { scanning },
+            photos = { photos },
+            onScanning = { scanning = it },
+            onError = { scanError = it },
+            onPhotos = { photos = it },
+            onFolderCount = { folderCount = it },
+            onLastScan = { lastScanAt = it },
+            onEvents = { events = it },
+            onEventStatus = { desktopEventStatus = it },
+            onIndexStatus = { desktopIndexStatus = it },
+        )
     }
+    val startScanInternal: () -> Unit = { scanController.start() }
 
     val notificationPermissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestMultiplePermissions(),
@@ -876,227 +796,31 @@ fun GalleryApp() {
         Toast.makeText(context, resources.getString(resId), Toast.LENGTH_SHORT).show()
     }
 
-    val toggleFavorite: (ScannedPhoto) -> Unit = { photo ->
-        val next = !photo.favorite
-        photos = photos.map {
-            if (it.relPath == photo.relPath) it.copy(favorite = next) else it
-        }
-        viewerPhotos = viewerPhotos.map {
-            if (it.relPath == photo.relPath) it.copy(favorite = next) else it
-        }
-        scope.launch {
-            withContext(Dispatchers.IO) {
-                photoDao.setFavorite(photo.uri.toString(), next)
-            }
-        }
+    val photoActions = remember(context, photoDao) {
+        PhotoWriteActions(
+            context = context,
+            scope = scope,
+            photoDao = photoDao,
+            libraryUri = { libraryUri },
+            photos = { photos },
+            viewerPhotos = { viewerPhotos },
+            onPhotos = { photos = it },
+            onViewerPhotos = { viewerPhotos = it },
+            onViewerClosed = { viewerIndex = null },
+            onScan = startScan,
+            onToast = { toast(it) },
+        )
     }
-
-    val renamePhoto: (ScannedPhoto, String) -> Unit = { photo, raw ->
-        val trimmed = raw.trim()
-        val extension = photo.name.substringAfterLast('.', "")
-        val newName = when {
-            trimmed.isBlank() || '/' in trimmed || '\\' in trimmed -> null
-            '.' in trimmed -> trimmed
-            extension.isNotBlank() -> "$trimmed.$extension"
-            else -> trimmed
-        }
-        when {
-            newName == null -> toast(R.string.rename_failed)
-            newName == photo.name -> Unit
-            else -> scope.launch {
-                val renamed = withContext(Dispatchers.IO) {
-                    runCatching {
-                        DocumentsContract.renameDocument(
-                            context.contentResolver,
-                            photo.uri,
-                            newName,
-                        )
-                    }.onFailure {
-                        android.util.Log.w("Gallery", "rename failed: $newName", it)
-                    }.getOrNull()
-                }
-                if (renamed == null) {
-                    toast(R.string.rename_failed)
-                    return@launch
-                }
-                val folder = photo.relPath.substringBeforeLast('/', "")
-                val newRelPath = if (folder.isEmpty()) newName else "$folder/$newName"
-                val updated = photo.copy(
-                    uri = renamed,
-                    name = newName,
-                    relPath = newRelPath,
-                    namePinyin = PinyinKey.of(newName),
-                )
-                withContext(Dispatchers.IO) {
-                    photoDao.deleteWithFts(listOf(photo.uri.toString()))
-                    photoDao.upsertEnriched(listOf(updated.toEntity()))
-                }
-                photos = photos.map {
-                    if (it.relPath == photo.relPath) updated else it
-                }
-                viewerPhotos = viewerPhotos.map {
-                    if (it.relPath == photo.relPath) updated else it
-                }
-                toast(R.string.rename_done)
-            }
-        }
-    }
-
-    fun albumParent(folder: String): Uri? {
-        return runCatching {
-            val tree = Uri.parse(libraryUri)
-            val rootId = DocumentsContract.getTreeDocumentId(tree)
-            val targetId = if (folder.isBlank()) rootId else "$rootId/$folder"
-            DocumentsContract.buildDocumentUriUsingTree(tree, targetId)
-        }.getOrNull()
-    }
-
-    val copyToAlbum: (ScannedPhoto, String) -> Unit = { photo, folder ->
-        val parent = albumParent(folder)
-        if (parent == null) {
-            toast(R.string.copy_failed)
-        } else {
-            scope.launch {
-                val copied = withContext(Dispatchers.IO) {
-                    runCatching {
-                        val resolver = context.contentResolver
-                        val created = DocumentsContract.createDocument(
-                            resolver,
-                            parent,
-                            photo.mimeType.ifBlank { "application/octet-stream" },
-                            photo.name,
-                        ) ?: return@runCatching false
-                        resolver.openInputStream(photo.uri)?.use { input ->
-                            resolver.openOutputStream(created)?.use { output ->
-                                input.copyTo(output)
-                            }
-                        } ?: return@runCatching false
-                        true
-                    }.onFailure {
-                        android.util.Log.w("Gallery", "copy failed", it)
-                    }.getOrDefault(false)
-                }
-                if (copied) {
-                    toast(R.string.copy_done)
-                    startScan()
-                } else {
-                    toast(R.string.copy_failed)
-                }
-            }
-        }
-    }
-
-    val moveToAlbum: (ScannedPhoto, String) -> Unit = { photo, folder ->
-        val parent = albumParent(folder)
-        val tree = Uri.parse(libraryUri)
-        val sourceParent = runCatching {
-            val sourceId = DocumentsContract.getDocumentId(photo.uri)
-            val sourceParentId = sourceId.substringBeforeLast('/', "")
-            if (sourceParentId.isBlank()) {
-                null
-            } else {
-                DocumentsContract.buildDocumentUriUsingTree(tree, sourceParentId)
-            }
-        }.getOrNull()
-        if (parent == null || sourceParent == null) {
-            toast(R.string.move_failed)
-        } else {
-            scope.launch {
-                val moved = withContext(Dispatchers.IO) {
-                    runCatching {
-                        DocumentsContract.moveDocument(
-                            context.contentResolver,
-                            photo.uri,
-                            sourceParent,
-                            parent,
-                        )
-                    }.getOrNull()
-                }
-                if (moved != null) {
-                    // 移动后 URI 变了，先把收藏等本地状态搬到新行，再重扫。
-                    val newRelPath = if (folder.isBlank()) {
-                        photo.name
-                    } else {
-                        "$folder/${photo.name}"
-                    }
-                    val updated = photo.copy(
-                        uri = moved,
-                        folder = folder,
-                        relPath = newRelPath,
-                    )
-                    withContext(Dispatchers.IO) {
-                        photoDao.deleteWithFts(listOf(photo.uri.toString()))
-                        photoDao.upsertEnriched(listOf(updated.toEntity()))
-                    }
-                    toast(R.string.move_done)
-                    viewerIndex = null
-                    startScan()
-                } else {
-                    toast(R.string.move_failed)
-                }
-            }
-        }
-    }
-
+    val toggleFavorite: (ScannedPhoto) -> Unit = photoActions::toggleFavorite
+    val renamePhoto: (ScannedPhoto, String) -> Unit = photoActions::rename
+    val copyToAlbum: (ScannedPhoto, String) -> Unit = photoActions::copyToAlbum
+    val moveToAlbum: (ScannedPhoto, String) -> Unit = photoActions::moveToAlbum
     fun moveManyToAlbum(items: List<ScannedPhoto>, folder: String) {
-        val parent = albumParent(folder)
-        if (parent == null) {
-            toast(R.string.move_failed)
-            return
-        }
-        val tree = Uri.parse(libraryUri)
-        scope.launch {
-            val moved = withContext(Dispatchers.IO) {
-                items.mapNotNull { photo ->
-                    runCatching {
-                        val sourceId = DocumentsContract.getDocumentId(photo.uri)
-                        val sourceParentId = sourceId.substringBeforeLast('/', "")
-                        if (sourceParentId.isBlank()) return@runCatching null
-                        val sourceParent = DocumentsContract.buildDocumentUriUsingTree(
-                            tree,
-                            sourceParentId,
-                        )
-                        val newUri = DocumentsContract.moveDocument(
-                            context.contentResolver,
-                            photo.uri,
-                            sourceParent,
-                            parent,
-                        )
-                        if (newUri != null) photo to newUri else null
-                    }.onFailure {
-                        android.util.Log.w("Gallery", "batch move failed", it)
-                    }.getOrNull()
-                }
-            }
-            moved.forEach { (photo, uri) ->
-                val newRelPath = if (folder.isBlank()) photo.name else "$folder/${photo.name}"
-                val updated = photo.copy(
-                    uri = uri,
-                    folder = folder,
-                    relPath = newRelPath,
-                )
-                withContext(Dispatchers.IO) {
-                    photoDao.deleteWithFts(listOf(photo.uri.toString()))
-                    photoDao.upsertEnriched(listOf(updated.toEntity()))
-                }
-            }
-            if (moved.isNotEmpty()) {
-                toast(R.string.move_done)
-                startScan()
-            } else {
-                toast(R.string.move_failed)
-            }
-        }
+        photoActions.moveMany(items, folder)
     }
 
     val albumOptions = remember(photos) {
         photos.map { it.folder }.distinct().sorted()
-    }
-
-    fun refreshEvents() {
-        scope.launch {
-            events = withContext(Dispatchers.IO) { photoDao.events() }
-        }
     }
 
     fun currentEventTargets(): List<ScannedPhoto> = when {
@@ -1113,137 +837,20 @@ fun GalleryApp() {
         else -> emptyList()
     }
 
-    suspend fun refreshAfterDesktopEventSync() {
-        events = withContext(Dispatchers.IO) { photoDao.events() }
-        val stored = withContext(Dispatchers.IO) {
-            photoDao.all().associateBy { it.uri }
-        }
-        photos = photos.map { it.withStored(stored[it.uri.toString()]) }
-        viewerPhotos = viewerPhotos.map { it.withStored(stored[it.uri.toString()]) }
-    }
-
-    fun eventWriteFailed(status: DesktopEventSync.Status) {
-        desktopEventStatus = status
-        android.util.Log.w("Gallery", "desktop event write failed: ${status.error}")
-        toast(R.string.event_sync_failed)
-    }
-
-    fun createEvent(draft: EventDraft, targets: List<ScannedPhoto>) {
-        val name = draft.title.trim()
-        if (name.isBlank()) return
-        scope.launch {
-            val status = withContext(Dispatchers.IO) {
-                DesktopEventSync.create(
-                    context = context,
-                    treeUri = Uri.parse(libraryUri),
-                    dao = photoDao,
-                    draft = draft,
-                    targets = targets.map { it.relPath },
-                )
-            }
-            desktopEventStatus = status
-            if (status.ok) {
-                refreshAfterDesktopEventSync()
-                assignEventRequest = null
-                pendingEventGroup = null
-                pendingEventGroups = emptyList()
-                toast(R.string.event_saved)
-            } else {
-                eventWriteFailed(status)
-            }
-        }
-    }
-
-    fun updateEvent(event: EventEntity, draft: EventDraft) {
-        val name = draft.title.trim()
-        if (name.isBlank()) return
-        scope.launch {
-            val status = withContext(Dispatchers.IO) {
-                DesktopEventSync.update(
-                    context = context,
-                    treeUri = Uri.parse(libraryUri),
-                    dao = photoDao,
-                    event = event,
-                    draft = draft,
-                )
-            }
-            desktopEventStatus = status
-            if (status.ok) {
-                refreshAfterDesktopEventSync()
-                toast(R.string.event_saved)
-            } else {
-                eventWriteFailed(status)
-            }
-        }
-    }
-
-    fun deleteEvent(event: EventEntity) {
-        scope.launch {
-            val status = withContext(Dispatchers.IO) {
-                DesktopEventSync.delete(
-                    context = context,
-                    treeUri = Uri.parse(libraryUri),
-                    dao = photoDao,
-                    event = event,
-                )
-            }
-            desktopEventStatus = status
-            if (status.ok) {
-                refreshAfterDesktopEventSync()
-                toast(R.string.event_deleted)
-            } else {
-                eventWriteFailed(status)
-            }
-        }
-    }
-
-    fun assignPhotosToEvent(targets: List<ScannedPhoto>, event: EventEntity) {
-        if (targets.isEmpty()) return
-        scope.launch {
-            val status = withContext(Dispatchers.IO) {
-                DesktopEventSync.assign(
-                    context = context,
-                    treeUri = Uri.parse(libraryUri),
-                    dao = photoDao,
-                    event = event,
-                    targets = targets.map { it.relPath },
-                )
-            }
-            desktopEventStatus = status
-            if (status.ok) {
-                refreshAfterDesktopEventSync()
-                assignEventRequest = null
-                toast(R.string.event_saved)
-            } else {
-                eventWriteFailed(status)
-            }
-        }
-    }
-
-    fun setEventCover(event: EventEntity, uri: String) {
-        val relPath = photos.firstOrNull { it.uri.toString() == uri }?.relPath
-        if (relPath == null) {
-            toast(R.string.event_sync_failed)
-            return
-        }
-        scope.launch {
-            val status = withContext(Dispatchers.IO) {
-                DesktopEventSync.setCover(
-                    context = context,
-                    treeUri = Uri.parse(libraryUri),
-                    dao = photoDao,
-                    event = event,
-                    relPath = relPath,
-                )
-            }
-            desktopEventStatus = status
-            if (status.ok) {
-                refreshAfterDesktopEventSync()
-                toast(R.string.event_cover_done)
-            } else {
-                eventWriteFailed(status)
-            }
-        }
+    val eventActions = remember(context, photoDao) {
+        EventActions(
+            context = context,
+            scope = scope,
+            photoDao = photoDao,
+            libraryUri = { libraryUri },
+            photos = { photos },
+            viewerPhotos = { viewerPhotos },
+            onPhotos = { photos = it },
+            onViewerPhotos = { viewerPhotos = it },
+            onEvents = { events = it },
+            onStatus = { desktopEventStatus = it },
+            onToast = { toast(it) },
+        )
     }
 
     fun clearGroupFilter() {
@@ -1397,7 +1004,7 @@ fun GalleryApp() {
             return
         }
         val cover = photos.firstOrNull { photoMatchesGroup(it, mode, key) } ?: return
-        setEventCover(event, cover.uri.toString())
+        eventActions.setCover(event, cover.uri.toString())
     }
 
     fun clearLibrary() {
@@ -1639,7 +1246,7 @@ fun GalleryApp() {
                 onEditEventGroup = { mode, key -> editEventForGroup(mode, key) },
                 onSetEventCoverGroup = { mode, key -> setCoverForGroup(mode, key) },
                 onEditEventGroups = { mode, keys -> editEventForGroups(mode, keys) },
-                onSetEventCover = { event, uri -> setEventCover(event, uri) },
+                onSetEventCover = { event, uri -> eventActions.setCover(event, uri) },
                 onBackToGroups = {
                     if (!popLevel()) clearGroupFilter()
                 },
@@ -1805,7 +1412,11 @@ fun GalleryApp() {
             },
             onSave = { draft ->
                 showNewEvent = false
-                createEvent(draft, targets)
+                eventActions.create(draft, targets) {
+                    assignEventRequest = null
+                    pendingEventGroup = null
+                    pendingEventGroups = emptyList()
+                }
             },
         )
     }
@@ -1817,7 +1428,7 @@ fun GalleryApp() {
                 showEditEvents = false
                 editingEvent = event
             },
-            onDelete = ::deleteEvent,
+            onDelete = eventActions::delete,
             onDismiss = { showEditEvents = false },
         )
     }
@@ -1828,7 +1439,7 @@ fun GalleryApp() {
             onDismiss = { editingEvent = null },
             onSave = { draft ->
                 editingEvent = null
-                updateEvent(event, draft)
+                eventActions.update(event, draft)
             },
         )
     }
@@ -1836,7 +1447,9 @@ fun GalleryApp() {
     assignEventRequest?.takeIf { !showNewEvent }?.let { targets ->
         AssignEventDialog(
             events = events,
-            onAssign = { event -> assignPhotosToEvent(targets, event) },
+            onAssign = { event ->
+                eventActions.assign(targets, event) { assignEventRequest = null }
+            },
             onNewEvent = {
                 eventNamePrefill = ""
                 pendingEventGroup = null
