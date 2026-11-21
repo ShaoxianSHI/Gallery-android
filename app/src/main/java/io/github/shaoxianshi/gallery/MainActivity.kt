@@ -61,7 +61,6 @@ import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.Sort
 import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.CalendarToday
@@ -2278,10 +2277,6 @@ private fun PhotoViewer(
                 PhotoInfoScreen(
                     photo = current,
                     onClose = { showInfo = false },
-                    onSwipeDown = {
-                        showInfo = false
-                        onDismiss()
-                    },
                 )
             }
         }
@@ -2293,7 +2288,6 @@ private fun PhotoViewer(
 private fun PhotoInfoScreen(
     photo: ScannedPhoto,
     onClose: () -> Unit,
-    onSwipeDown: () -> Unit = onClose,
 ) {
     val context = LocalContext.current
     val locale = LocalLocale.current.platformLocale
@@ -2319,7 +2313,7 @@ private fun PhotoInfoScreen(
     val longitude = photo.longitude
     val scrollState = rememberScrollState()
     var dragY by remember { mutableFloatStateOf(0f) }
-    val dismissDrag = remember(onSwipeDown) {
+    val dismissDrag = remember(onClose) {
         object : NestedScrollConnection {
             override fun onPostScroll(
                 consumed: Offset,
@@ -2330,7 +2324,7 @@ private fun PhotoInfoScreen(
                     dragY = (dragY + available.y * 0.8f).coerceAtLeast(0f)
                     if (dragY > 180f) {
                         dragY = 0f
-                        onSwipeDown()
+                        onClose()
                     }
                 }
                 return Offset.Zero
@@ -2358,23 +2352,11 @@ private fun PhotoInfoScreen(
         color = MaterialTheme.colorScheme.background,
     ) {
         Column(modifier = Modifier.fillMaxSize().safeDrawingPadding()) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 8.dp, vertical = 8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                IconButton(onClick = onClose) {
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                        contentDescription = stringResource(R.string.viewer_close),
-                    )
-                }
-                Text(
-                    text = stringResource(R.string.info_title),
-                    style = MaterialTheme.typography.titleLarge,
-                )
-            }
+            Text(
+                text = stringResource(R.string.info_title),
+                style = MaterialTheme.typography.titleLarge,
+                modifier = Modifier.padding(horizontal = 24.dp, vertical = 12.dp),
+            )
             Column(
                 modifier = Modifier
                     .weight(1f)
