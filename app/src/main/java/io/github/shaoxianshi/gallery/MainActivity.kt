@@ -24,6 +24,8 @@ import androidx.activity.result.IntentSenderRequest
 import androidx.annotation.StringRes
 import androidx.core.content.ContextCompat
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.animate
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
@@ -84,12 +86,14 @@ import androidx.compose.material.icons.filled.CheckCircleOutline
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.DeleteSweep
 import androidx.compose.material.icons.filled.Description
 import androidx.compose.material.icons.filled.DriveFileMove
 import androidx.compose.material.icons.filled.DriveFileRenameOutline
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.EditCalendar
 import androidx.compose.material.icons.filled.ErrorOutline
+import androidx.compose.material.icons.filled.FilterAltOff
 import androidx.compose.material.icons.filled.GridView
 import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.FolderOpen
@@ -217,6 +221,7 @@ import io.github.shaoxianshi.gallery.ui.screens.SearchScreen
 import io.github.shaoxianshi.gallery.ui.screens.SettingsScreen
 import io.github.shaoxianshi.gallery.ui.theme.GalleryTheme
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -306,6 +311,8 @@ private enum class DrawerEntry(@param:StringRes val label: Int, val icon: ImageV
     Places(R.string.drawer_places, Icons.Default.Place),
     Regions(R.string.drawer_regions, Icons.Default.Public),
     Search(R.string.drawer_search, Icons.Default.Search),
+    Favorites(R.string.drawer_favorites, Icons.Default.Star),
+    EventGroup(R.string.drawer_event_group, Icons.Default.Celebration),
     NewEvent(R.string.drawer_new_event, Icons.Default.AddCircle),
     EditEvents(R.string.drawer_edit_events, Icons.Default.EditCalendar),
 }
@@ -393,6 +400,9 @@ fun GalleryApp() {
     var selectedPaths by remember { mutableStateOf<Set<String>>(emptySet()) }
     var selectedGroupKeys by remember { mutableStateOf<Set<String>>(emptySet()) }
     var returnToCalendarOnBack by remember { mutableStateOf(false) }
+    var favoriteOnly by remember { mutableStateOf(false) }
+    var showSortDialog by remember { mutableStateOf(false) }
+    var showGridDialog by remember { mutableStateOf(false) }
     var groupLayoutName by rememberSaveable { mutableStateOf(GroupLayout.Sections.name) }
     var selectedGroupModeName by rememberSaveable { mutableStateOf<String?>(null) }
     var selectedGroupKey by rememberSaveable { mutableStateOf<String?>(null) }
@@ -1343,6 +1353,22 @@ fun GalleryApp() {
         setEventCover(event, cover.uri.toString())
     }
 
+    fun clearLibrary() {
+        libraryUri = ""
+        probe = null
+        photos = emptyList()
+        folderCount = 0
+        folderFilter = null
+        dateFilter = null
+        favoriteOnly = false
+        lastScanAt = 0L
+        scope.launch {
+            photoDao.clear()
+            AppSettings.saveLibraryUri(context, "")
+            AppSettings.saveLastScan(context, 0L)
+        }
+    }
+
     val pageStateHolder = rememberSaveableStateHolder()
 
     BackHandler(enabled = drawerOpen) {
@@ -1353,6 +1379,7 @@ fun GalleryApp() {
             GalleryDrawer(
                 onClose = { drawerOpen = false },
                 selected = drawerEntry,
+                libraryName = probe?.displayName.orEmpty(),
                 photoCount = photos.size,
                 imageCount = photos.count { !it.isVideo },
                 videoCount = photos.count { it.isVideo },
@@ -1367,6 +1394,38 @@ fun GalleryApp() {
                     }
                     .distinct()
                     .size,
+                eventCount = events.size,
+                favoriteCount = photos.count { it.favorite },
+                groupLayout = GroupLayout.valueOf(groupLayoutName),
+                onToggleGroupLayout = {
+                    drawerOpen = false
+                    toggleGroupLayout()
+                },
+                onSort = {
+                    drawerOpen = false
+                    showSortDialog = true
+                },
+                onGridColumns = {
+                    drawerOpen = false
+                    showGridDialog = true
+                },
+                onClearFilters = {
+                    drawerOpen = false
+                    favoriteOnly = false
+                    clearGroupFilter()
+                },
+                onRescan = {
+                    drawerOpen = false
+                    startScan()
+                },
+                onPick = {
+                    drawerOpen = false
+                    picker.launch(null)
+                },
+                onClearLibrary = {
+                    drawerOpen = false
+                    clearLibrary()
+                },
                 onSettings = {
                     drawerOpen = false
                     showSettings = true
@@ -1375,6 +1434,7 @@ fun GalleryApp() {
                     drawerEntry = entry
                     selectedPaths = emptySet()
                     returnToCalendarOnBack = false
+                    favoriteOnly = false
                     clearGroupFilter()
                     kindFilter = MediaKind.All
                     placeOnly = false
@@ -1414,6 +1474,20 @@ fun GalleryApp() {
                         }
 
                         DrawerEntry.Albums -> pageName = Page.Folders.name
+
+                        DrawerEntry.Favorites -> {
+                            pageName = Page.Photos.name
+                            favoriteOnly = true
+                            sortIndex = PhotoSort.Date.ordinal
+                            groupIndex = GroupMode.Date.ordinal
+                        }
+
+                        DrawerEntry.EventGroup -> {
+                            pageName = Page.Photos.name
+                            sortIndex = PhotoSort.Date.ordinal
+                            groupIndex = GroupMode.Event.ordinal
+                            groupLayoutName = GroupLayout.Groups.name
+                        }
 
                         DrawerEntry.Places -> {
                             pageName = Page.Photos.name
@@ -1473,6 +1547,7 @@ fun GalleryApp() {
                                     Page.Photos -> {
                                         pageName = Page.Photos.name
                                         selectedPaths = emptySet()
+                                        favoriteOnly = false
                                         clearGroupFilter()
                                         item.group?.let { groupIndex = it.ordinal }
                                         kindFilter = MediaKind.All
@@ -1506,6 +1581,7 @@ fun GalleryApp() {
                 dateFilter = dateFilter,
                 kindFilter = kindFilter,
                 placeOnly = placeOnly,
+                favoriteOnly = favoriteOnly,
                 eventFilterName = eventFilterName,
                 facetFilterMode = facetFilterModeName?.let { GroupMode.valueOf(it) },
                 facetFilterKey = facetFilterKey,
@@ -1651,6 +1727,66 @@ fun GalleryApp() {
     }
     }
 
+    if (showSortDialog) {
+        AlertDialog(
+            onDismissRequest = { showSortDialog = false },
+            title = { Text(stringResource(R.string.settings_sort)) },
+            text = {
+                Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
+                    PhotoSort.entries.forEach { mode ->
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            RadioButton(
+                                selected = PhotoSort.entries[sortIndex] == mode,
+                                onClick = {
+                                    sortIndex = mode.ordinal
+                                    showSortDialog = false
+                                },
+                            )
+                            Text(stringResource(mode.label))
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showSortDialog = false }) {
+                    Text(stringResource(R.string.settings_close))
+                }
+            },
+        )
+    }
+
+    if (showGridDialog) {
+        AlertDialog(
+            onDismissRequest = { showGridDialog = false },
+            title = { Text(stringResource(R.string.action_grid_columns)) },
+            text = {
+                Column {
+                    Text(navConfig.gridColumns.toString())
+                    Slider(
+                        value = navConfig.gridColumns.toFloat(),
+                        onValueChange = { value ->
+                            val next = navConfig.copy(
+                                gridColumns = value.roundToInt(),
+                            ).normalized()
+                            navConfig = next
+                            scope.launch { AppSettings.saveNavigation(context, next) }
+                        },
+                        valueRange = 2f..6f,
+                        steps = 3,
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showGridDialog = false }) {
+                    Text(stringResource(R.string.settings_close))
+                }
+            },
+        )
+    }
+
     if (showSettings) {
         Dialog(
             onDismissRequest = { showSettings = false },
@@ -1674,18 +1810,7 @@ fun GalleryApp() {
                     },
                     onClearLibrary = {
                         showSettings = false
-                        libraryUri = ""
-                        probe = null
-                        photos = emptyList()
-                        folderCount = 0
-                        folderFilter = null
-                        dateFilter = null
-                        lastScanAt = 0L
-                        scope.launch {
-                            photoDao.clear()
-                            AppSettings.saveLibraryUri(context, "")
-                            AppSettings.saveLastScan(context, 0L)
-                        }
+                        clearLibrary()
                     },
                     onRescan = {
                         showSettings = false
@@ -1962,12 +2087,23 @@ private fun persistPermission(context: android.content.Context, uri: Uri) {
 private fun GalleryDrawer(
     onClose: () -> Unit,
     selected: DrawerEntry,
+    libraryName: String,
     photoCount: Int,
     imageCount: Int,
     videoCount: Int,
     albumCount: Int,
     placeCount: Int,
     regionCount: Int,
+    eventCount: Int,
+    favoriteCount: Int,
+    groupLayout: GroupLayout,
+    onToggleGroupLayout: () -> Unit,
+    onSort: () -> Unit,
+    onGridColumns: () -> Unit,
+    onClearFilters: () -> Unit,
+    onRescan: () -> Unit,
+    onPick: () -> Unit,
+    onClearLibrary: () -> Unit,
     onSettings: () -> Unit,
     onSelect: (DrawerEntry) -> Unit,
 ) {
@@ -1996,24 +2132,41 @@ private fun GalleryDrawer(
             modifier = Modifier
                 .fillMaxWidth()
                 .background(MaterialTheme.colorScheme.primaryContainer)
-                .padding(horizontal = 20.dp, vertical = 24.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp),
+                .padding(horizontal = 20.dp, vertical = 20.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             Row(
-                horizontalArrangement = Arrangement.spacedBy(16.dp),
+                horizontalArrangement = Arrangement.spacedBy(14.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Icon(
                     imageVector = Icons.Default.PhotoLibrary,
                     contentDescription = null,
-                    modifier = Modifier.size(44.dp),
+                    modifier = Modifier.size(40.dp),
                     tint = MaterialTheme.colorScheme.primary,
                 )
-                Text(
-                    text = stringResource(R.string.app_name),
-                    style = MaterialTheme.typography.headlineMedium,
-                )
+                Column {
+                    Text(
+                        text = stringResource(R.string.app_name),
+                        style = MaterialTheme.typography.headlineSmall,
+                    )
+                    Text(
+                        text = libraryName.ifBlank {
+                            stringResource(R.string.settings_no_library)
+                        },
+                        style = MaterialTheme.typography.bodyMedium,
+                    )
+                }
             }
+            Text(
+                text = stringResource(
+                    R.string.drawer_library_summary,
+                    photoCount,
+                    albumCount,
+                ),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedButton(onClick = { showAbout = true }) {
                     Icon(
@@ -2040,21 +2193,73 @@ private fun GalleryDrawer(
             modifier = Modifier
                 .weight(1f)
                 .verticalScroll(rememberScrollState())
-                .padding(vertical = 8.dp),
+                .padding(vertical = 4.dp),
         ) {
+            DrawerSection(R.string.drawer_section_browse)
             DrawerItem(DrawerEntry.AllMedia, selected, photoCount, onSelect)
             DrawerItem(DrawerEntry.Recent, selected, null, onSelect)
             DrawerItem(DrawerEntry.Images, selected, imageCount, onSelect)
             DrawerItem(DrawerEntry.Videos, selected, videoCount, onSelect)
-            HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
+            DrawerItem(DrawerEntry.Favorites, selected, favoriteCount, onSelect)
+            HorizontalDivider(modifier = Modifier.padding(horizontal = 20.dp, vertical = 6.dp))
             DrawerItem(DrawerEntry.Albums, selected, albumCount, onSelect)
             DrawerItem(DrawerEntry.Places, selected, placeCount, onSelect)
             DrawerItem(DrawerEntry.Regions, selected, regionCount, onSelect)
-            HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
+            DrawerItem(DrawerEntry.EventGroup, selected, eventCount, onSelect)
             DrawerItem(DrawerEntry.Search, selected, null, onSelect)
-            HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
+
+            DrawerSection(R.string.drawer_section_organize)
             DrawerItem(DrawerEntry.NewEvent, selected, null, onSelect)
-            DrawerItem(DrawerEntry.EditEvents, selected, null, onSelect)
+            DrawerItem(DrawerEntry.EditEvents, selected, eventCount, onSelect)
+
+            DrawerSection(R.string.drawer_section_display)
+            DrawerAction(
+                icon = if (groupLayout == GroupLayout.Groups) {
+                    Icons.Default.ViewAgenda
+                } else {
+                    Icons.Default.GridView
+                },
+                label = stringResource(
+                    if (groupLayout == GroupLayout.Groups) {
+                        R.string.menu_show_sections
+                    } else {
+                        R.string.menu_show_groups
+                    },
+                ),
+                onClick = onToggleGroupLayout,
+            )
+            DrawerAction(
+                icon = Icons.AutoMirrored.Filled.Sort,
+                label = stringResource(R.string.settings_sort),
+                onClick = onSort,
+            )
+            DrawerAction(
+                icon = Icons.Default.GridView,
+                label = stringResource(R.string.action_grid_columns),
+                onClick = onGridColumns,
+            )
+            DrawerAction(
+                icon = Icons.Default.FilterAltOff,
+                label = stringResource(R.string.folder_clear),
+                onClick = onClearFilters,
+            )
+            DrawerAction(
+                icon = Icons.Default.Refresh,
+                label = stringResource(R.string.settings_rescan),
+                onClick = onRescan,
+            )
+
+            DrawerSection(R.string.drawer_section_library)
+            DrawerAction(
+                icon = Icons.Default.FolderOpen,
+                label = stringResource(R.string.settings_change),
+                onClick = onPick,
+            )
+            DrawerAction(
+                icon = Icons.Default.DeleteSweep,
+                label = stringResource(R.string.settings_clear),
+                onClick = onClearLibrary,
+            )
         }
     }
 
@@ -2070,6 +2275,31 @@ private fun GalleryDrawer(
             },
         )
     }
+}
+
+@Composable
+private fun DrawerSection(@StringRes label: Int) {
+    Text(
+        text = stringResource(label),
+        style = MaterialTheme.typography.labelLarge,
+        color = MaterialTheme.colorScheme.primary,
+        modifier = Modifier.padding(start = 28.dp, top = 12.dp, bottom = 2.dp),
+    )
+}
+
+@Composable
+private fun DrawerAction(
+    icon: ImageVector,
+    label: String,
+    onClick: () -> Unit,
+) {
+    NavigationDrawerItem(
+        label = { Text(label) },
+        icon = { Icon(icon, contentDescription = null) },
+        selected = false,
+        onClick = onClick,
+        modifier = Modifier.padding(horizontal = 12.dp),
+    )
 }
 
 @Composable
@@ -2107,6 +2337,7 @@ private fun PhotosScreen(
     dateFilter: LocalDate?,
     kindFilter: MediaKind,
     placeOnly: Boolean,
+    favoriteOnly: Boolean,
     eventFilterName: String?,
     facetFilterMode: GroupMode?,
     facetFilterKey: String?,
@@ -2160,6 +2391,7 @@ private fun PhotosScreen(
         sortMode,
         kindFilter,
         placeOnly,
+        favoriteOnly,
         eventFilterName,
         facetFilterMode,
         facetFilterKey,
@@ -2168,6 +2400,7 @@ private fun PhotosScreen(
             (kindFilter == MediaKind.All ||
                 (kindFilter == MediaKind.Videos) == photo.isVideo) &&
                 (!placeOnly || !photo.city.isNullOrBlank()) &&
+                (!favoriteOnly || photo.favorite) &&
                 (folderFilter == null || photo.folder == folderFilter) &&
                 (dateFilter == null || photo.localDate() == dateFilter) &&
                 (
@@ -3349,22 +3582,26 @@ private fun PhotoViewer(
         initialPage = start,
         pageCount = { photos.size },
     )
-    var showInfo by remember { mutableStateOf(initialInfo) }
-    var infoClosedAt by remember { mutableLongStateOf(0L) }
+    var infoFraction by remember { mutableFloatStateOf(if (initialInfo) 1f else 0f) }
     var renameOpen by remember { mutableStateOf(false) }
     var moreOpen by remember { mutableStateOf(false) }
     var albumAction by remember { mutableStateOf<AlbumAction?>(null) }
     val current = photos[pagerState.currentPage]
-    fun closeInfo() {
-        showInfo = false
-        infoClosedAt = System.currentTimeMillis()
+    val scroller = rememberCoroutineScope()
+    var screenHeightPx by remember { mutableFloatStateOf(1f) }
+
+    fun settleInfo(open: Boolean) {
+        scroller.launch {
+            animate(
+                initialValue = infoFraction,
+                targetValue = if (open) 1f else 0f,
+                animationSpec = tween(180),
+            ) { value, _ -> infoFraction = value }
+        }
     }
 
-    fun dismissViewer() {
-        // 信息页刚关闭时，吃掉同一段下滑手势，避免顺带把大图也关掉。
-        if (System.currentTimeMillis() - infoClosedAt > 500L) {
-            onDismiss()
-        }
+    fun dragInfo(delta: Float) {
+        infoFraction = (infoFraction - delta / screenHeightPx).coerceIn(0f, 1f)
     }
 
     val whenText = Instant.ofEpochMilli(current.displayTime)
@@ -3383,11 +3620,12 @@ private fun PhotoViewer(
             decorFitsSystemWindows = false,
         ),
     ) {
-        Box(
+        BoxWithConstraints(
             modifier = Modifier
                 .fillMaxSize()
                 .background(Color.Black),
         ) {
+            screenHeightPx = constraints.maxHeight.toFloat().coerceAtLeast(1f)
             Column(modifier = Modifier.fillMaxSize()) {
                 Column(
                     modifier = Modifier
@@ -3423,8 +3661,9 @@ private fun PhotoViewer(
                     if (photo.isVideo) {
                         VideoPage(
                             photo = photo,
-                            onInfo = { if (!showInfo) showInfo = true },
-                            onDismiss = { dismissViewer() },
+                            onInfoDrag = { delta -> dragInfo(delta) },
+                            onInfoDragEnd = { settleInfo(infoFraction > 0.22f) },
+                            onDismiss = { onDismiss() },
                         )
                     } else if (isHuge(photo)) {
                         SubsamplingImage(photo = photo)
@@ -3432,8 +3671,9 @@ private fun PhotoViewer(
                         ZoomableImage(
                             photo = photo,
                             imageLoader = imageLoader,
-                            onDismiss = if (showInfo) null else ({ dismissViewer() }),
-                            onInfo = if (showInfo) null else ({ showInfo = true }),
+                            onDismiss = { onDismiss() },
+                            onInfoDrag = { delta -> dragInfo(delta) },
+                            onInfoDragEnd = { settleInfo(infoFraction > 0.22f) },
                         )
                     }
                 }
@@ -3517,11 +3757,30 @@ private fun PhotoViewer(
                 }
             }
 
-            if (showInfo) {
-                PhotoInfoScreen(
-                    photo = current,
-                    onClose = { closeInfo() },
-                )
+            if (infoFraction > 0.001f) {
+                Surface(
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .fillMaxWidth()
+                        .fillMaxHeight(0.94f)
+                        .offset {
+                            IntOffset(
+                                0,
+                                ((1f - infoFraction) * screenHeightPx).roundToInt(),
+                            )
+                        }
+                        .clip(
+                            RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
+                        ),
+                    color = MaterialTheme.colorScheme.background,
+                ) {
+                    PhotoInfoScreen(
+                        photo = current,
+                        onClose = { settleInfo(false) },
+                        onDragDelta = { delta -> dragInfo(delta) },
+                        onDragEnd = { settleInfo(infoFraction > 0.7f) },
+                    )
+                }
             }
         }
     }
@@ -3642,7 +3901,8 @@ private fun ViewerAction(
 @Composable
 private fun VideoPage(
     photo: ScannedPhoto,
-    onInfo: () -> Unit,
+    onInfoDrag: (Float) -> Unit,
+    onInfoDragEnd: () -> Unit,
     onDismiss: () -> Unit,
 ) {
     val context = LocalContext.current
@@ -3694,15 +3954,14 @@ private fun VideoPage(
                 .pointerInput(photo.uri) {
                     detectVerticalDragGestures(
                         onDragEnd = {
-                            if (swipeY < -160f) {
-                                onInfo()
-                            } else if (swipeY > 160f) {
-                                onDismiss()
-                            }
+                            val wentUp = swipeY < 0f
+                            if (swipeY > 160f) onDismiss()
+                            if (wentUp) onInfoDragEnd()
                             swipeY = 0f
                         },
                         onVerticalDrag = { _, delta ->
                             swipeY += delta
+                            if (delta < 0f) onInfoDrag(delta)
                         },
                     )
                 },
@@ -3864,6 +4123,8 @@ private fun formatPlayerTime(milliseconds: Long): String {
 private fun PhotoInfoScreen(
     photo: ScannedPhoto,
     onClose: () -> Unit,
+    onDragDelta: (Float) -> Unit,
+    onDragEnd: () -> Unit,
 ) {
     val context = LocalContext.current
     val locale = LocalLocale.current.platformLocale
@@ -3888,8 +4149,7 @@ private fun PhotoInfoScreen(
     val latitude = photo.latitude
     val longitude = photo.longitude
     val scrollState = rememberScrollState()
-    var dragY by remember { mutableFloatStateOf(0f) }
-    val dismissDrag = remember(onClose) {
+    val dismissDrag = remember(onDragDelta, onDragEnd) {
         object : NestedScrollConnection {
             override fun onPostScroll(
                 consumed: Offset,
@@ -3897,22 +4157,13 @@ private fun PhotoInfoScreen(
                 source: NestedScrollSource,
             ): Offset {
                 if (available.y > 0f && scrollState.value == 0) {
-                    dragY = (dragY + available.y * 0.8f).coerceAtLeast(0f)
-                    if (dragY > 180f) {
-                        dragY = 0f
-                        onClose()
-                    }
+                    onDragDelta(available.y)
                 }
                 return Offset.Zero
             }
 
-            override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
-                if (available.y < 0f && dragY > 0f) dragY = 0f
-                return Offset.Zero
-            }
-
             override suspend fun onPostFling(consumed: Velocity, available: Velocity): Velocity {
-                if (dragY > 0f) dragY = 0f
+                onDragEnd()
                 return Velocity.Zero
             }
         }
@@ -3923,15 +4174,34 @@ private fun PhotoInfoScreen(
     Surface(
         modifier = Modifier
             .fillMaxSize()
-            .offset { IntOffset(0, dragY.roundToInt()) }
             .nestedScroll(dismissDrag),
         color = MaterialTheme.colorScheme.background,
     ) {
         Column(modifier = Modifier.fillMaxSize().safeDrawingPadding()) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(28.dp)
+                    .pointerInput(Unit) {
+                        detectVerticalDragGestures(
+                            onDragEnd = { onDragEnd() },
+                            onVerticalDrag = { _, delta -> onDragDelta(delta) },
+                        )
+                    },
+                contentAlignment = Alignment.Center,
+            ) {
+                Box(
+                    modifier = Modifier
+                        .width(44.dp)
+                        .height(4.dp)
+                        .clip(RoundedCornerShape(2.dp))
+                        .background(MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.4f)),
+                )
+            }
             Text(
                 text = stringResource(R.string.info_title),
                 style = MaterialTheme.typography.titleLarge,
-                modifier = Modifier.padding(horizontal = 24.dp, vertical = 12.dp),
+                modifier = Modifier.padding(horizontal = 24.dp, vertical = 4.dp),
             )
             Column(
                 modifier = Modifier
@@ -4159,12 +4429,14 @@ private fun ZoomableImage(
     photo: ScannedPhoto,
     imageLoader: ImageLoader,
     onDismiss: (() -> Unit)? = null,
-    onInfo: (() -> Unit)? = null,
+    onInfoDrag: ((Float) -> Unit)? = null,
+    onInfoDragEnd: (() -> Unit)? = null,
 ) {
+    val scope = rememberCoroutineScope()
+    var infoEndJob by remember(photo.uri) { mutableStateOf<Job?>(null) }
     var scale by remember(photo.uri) { mutableFloatStateOf(1f) }
     var offset by remember(photo.uri) { mutableStateOf(Offset.Zero) }
     var dragY by remember(photo.uri) { mutableFloatStateOf(0f) }
-    var dragUp by remember(photo.uri) { mutableFloatStateOf(0f) }
     Box(
         modifier = Modifier
             .fillMaxSize()
@@ -4181,10 +4453,11 @@ private fun ZoomableImage(
                             onDismiss?.invoke()
                         }
                     } else {
-                        dragUp = (dragUp - pan.y).coerceAtLeast(0f)
-                        if (dragUp > 160f) {
-                            dragUp = 0f
-                            onInfo?.invoke()
+                        onInfoDrag?.invoke(pan.y)
+                        infoEndJob?.cancel()
+                        infoEndJob = scope.launch {
+                            delay(120)
+                            onInfoDragEnd?.invoke()
                         }
                     }
                 }

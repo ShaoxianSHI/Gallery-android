@@ -168,4 +168,11 @@
     <string name="groups_selected">%1$d 个分组</string>
     <string name="event_none">还没有事件</string>
     <string name="event_choose">选择事件</string>
+    <string name="drawer_section_browse">浏览</string>
+    <string name="drawer_section_organize">整理</string>
+    <string name="drawer_section_display">显示</string>
+    <string name="drawer_section_library">库</string>
+    <string name="drawer_favorites">收藏</string>
+    <string name="drawer_event_group">事件</string>
+    <string name="drawer_library_summary">%1$d 张照片 · %2$d 个文件夹</string>
 </resources>
