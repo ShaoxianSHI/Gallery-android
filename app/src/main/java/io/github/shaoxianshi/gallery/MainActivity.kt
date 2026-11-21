@@ -27,15 +27,19 @@ import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.Orientation
+import androidx.compose.foundation.gestures.draggable
+import androidx.compose.foundation.gestures.rememberDraggableState
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectTransformGestures
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.calculateZoom
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
-import androidx.compose.foundation.gestures.rememberTransformableState
-import androidx.compose.foundation.gestures.transformable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -134,7 +138,6 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.InputChip
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.ModalDrawerSheet
 import androidx.compose.material3.ModalNavigationDrawer
 import androidx.compose.material3.NavigationBar
@@ -144,7 +147,6 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.rememberDrawerState
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
@@ -177,6 +179,7 @@ import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLocale
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
@@ -2999,26 +3002,47 @@ private fun PhotosScreen(
                 val currentColumns by rememberUpdatedState(gridColumns)
                 val currentOnColumnsChange by rememberUpdatedState(onGridColumnsChange)
                 var pinchAccumulator by remember { mutableFloatStateOf(1f) }
-                val gridPinchState = rememberTransformableState { zoomChange, _, _ ->
-                    if (zoomChange == 1f) return@rememberTransformableState
-                    pinchAccumulator *= zoomChange
-                    when {
-                        pinchAccumulator >= 1.12f -> {
-                            pinchAccumulator = 1f
-                            if (currentColumns > 2) {
-                                currentOnColumnsChange(currentColumns - 1)
-                            }
-                        }
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .weight(1f)
+                        .pointerInput(Unit) {
+                            awaitEachGesture {
+                                awaitFirstDown(requireUnconsumed = false)
+                                pinchAccumulator = 1f
+                                do {
+                                    val event = awaitPointerEvent(PointerEventPass.Initial)
+                                    if (event.changes.count { it.pressed } >= 2) {
+                                        val zoom = event.calculateZoom()
+                                        if (zoom != 1f) {
+                                            pinchAccumulator *= zoom
+                                            val next = when {
+                                                pinchAccumulator >= 1.05f &&
+                                                    currentColumns > 2 ->
+                                                    currentColumns - 1
 
-                        pinchAccumulator <= 0.89f -> {
-                            pinchAccumulator = 1f
-                            if (currentColumns < 6) {
-                                currentOnColumnsChange(currentColumns + 1)
+                                                pinchAccumulator <= 0.95f &&
+                                                    currentColumns < 6 ->
+                                                    currentColumns + 1
+
+                                                else -> null
+                                            }
+                                            if (next != null) {
+                                                pinchAccumulator = 1f
+                                                currentOnColumnsChange(next)
+                                            }
+                                            event.changes.forEach { change ->
+                                                if (change.position != change.previousPosition) {
+                                                    change.consume()
+                                                }
+                                            }
+                                        }
+                                    }
+                                } while (event.changes.any { it.pressed })
+                                pinchAccumulator = 1f
                             }
-                        }
-                    }
-                }
-                Box(modifier = Modifier.fillMaxSize().weight(1f)) {
+                        },
+                ) {
                 PullToRefreshBox(
                     isRefreshing = scanning,
                     onRefresh = onScan,
@@ -3027,12 +3051,7 @@ private fun PhotosScreen(
                     LazyVerticalGrid(
                         columns = GridCells.Fixed(gridColumns),
                         state = gridState,
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .transformable(
-                                state = gridPinchState,
-                                canPan = { false },
-                            ),
+                        modifier = Modifier.fillMaxSize(),
                         contentPadding = PaddingValues(12.dp),
                         horizontalArrangement = Arrangement.spacedBy(4.dp),
                         verticalArrangement = Arrangement.spacedBy(4.dp),
@@ -3542,7 +3561,6 @@ private fun openInMap(context: Context, latitude: Double, longitude: Double): Bo
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun PhotoViewer(
     photos: List<ScannedPhoto>,
@@ -3568,7 +3586,6 @@ private fun PhotoViewer(
         pageCount = { photos.size },
     )
     var showInfo by remember { mutableStateOf(initialInfo) }
-    val infoSheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     var renameOpen by remember { mutableStateOf(false) }
     var moreOpen by remember { mutableStateOf(false) }
     var albumAction by remember { mutableStateOf<AlbumAction?>(null) }
@@ -3590,11 +3607,30 @@ private fun PhotoViewer(
             decorFitsSystemWindows = false,
         ),
     ) {
-        Box(
+        BoxWithConstraints(
             modifier = Modifier
                 .fillMaxSize()
                 .background(Color.Black),
         ) {
+            val screenHeightPx = constraints.maxHeight.toFloat()
+            val panelHeightPx = screenHeightPx * 0.94f
+            val panelScope = rememberCoroutineScope()
+            var panelOffset by remember { mutableFloatStateOf(panelHeightPx) }
+            val closeThresholdPx = with(LocalDensity.current) { 56.dp.toPx() }
+            val closeVelocityPx = with(LocalDensity.current) { 125.dp.toPx() }
+
+            LaunchedEffect(showInfo, panelHeightPx) {
+                animate(
+                    initialValue = panelOffset,
+                    targetValue = if (showInfo) 0f else panelHeightPx,
+                    animationSpec = tween<Float>(200),
+                ) { value, _ -> panelOffset = value }
+            }
+
+            BackHandler(enabled = showInfo) {
+                showInfo = false
+            }
+
             Column(modifier = Modifier.fillMaxSize()) {
                 Column(
                     modifier = Modifier
@@ -3724,22 +3760,49 @@ private fun PhotoViewer(
                 }
             }
 
-        }
-
-        if (showInfo) {
-            ModalBottomSheet(
-                onDismissRequest = { showInfo = false },
-                sheetState = infoSheetState,
-                scrimColor = Color.Transparent,
-                containerColor = MaterialTheme.colorScheme.background,
-            ) {
-                PhotoInfoScreen(
-                    photo = current,
-                    modifier = Modifier.fillMaxHeight(0.94f),
-                )
+            if (showInfo || panelOffset < panelHeightPx - 0.5f) {
+                Surface(
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .fillMaxWidth()
+                        .fillMaxHeight(0.94f)
+                        .offset { IntOffset(0, panelOffset.roundToInt()) }
+                        .draggable(
+                            state = rememberDraggableState { delta ->
+                                panelOffset = (panelOffset + delta)
+                                    .coerceIn(0f, panelHeightPx)
+                            },
+                            orientation = Orientation.Vertical,
+                            onDragStopped = { velocity ->
+                                val close =
+                                    panelOffset > closeThresholdPx ||
+                                        velocity > closeVelocityPx
+                                if (close) {
+                                    showInfo = false
+                                } else {
+                                    panelScope.launch {
+                                        animate(
+                                            initialValue = panelOffset,
+                                            targetValue = 0f,
+                                            animationSpec = tween<Float>(180),
+                                        ) { value, _ -> panelOffset = value }
+                                    }
+                                }
+                            },
+                        )
+                        .clip(
+                            RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
+                        ),
+                    color = MaterialTheme.colorScheme.background,
+                ) {
+                    PhotoInfoScreen(
+                        photo = current,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
             }
         }
-    }
+        }
 
     if (renameOpen) {
         var input by remember(current.uri) {
