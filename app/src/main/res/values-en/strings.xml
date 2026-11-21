@@ -152,6 +152,7 @@
     <string name="action_copy_path">Copy path</string>
     <string name="action_copy_filter">Copy filter</string>
     <string name="action_show_info">Show info</string>
+    <string name="action_group_columns">Group columns</string>
     <string name="action_grid_columns">Grid columns</string>
     <string name="copied">Copied</string>
     <string name="viewer_rename">Rename</string>

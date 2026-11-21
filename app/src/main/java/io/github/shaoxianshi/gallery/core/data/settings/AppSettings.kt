@@ -21,7 +21,9 @@ object AppSettings {
     private val NAV_TABS = stringPreferencesKey("nav_tabs")
     private val GRID_COLUMNS = intPreferencesKey("grid_columns")
     private val SEARCH_ALL_LIBRARY = booleanPreferencesKey("search_all_library")
+    private val GROUP_COLUMNS = intPreferencesKey("group_columns")
     private val GROUP_LAYOUTS = stringPreferencesKey("group_layouts")
+    private val SORT_DIRECTIONS = stringPreferencesKey("sort_directions")
     private val VIEWER_SHARE = booleanPreferencesKey("viewer_share")
     private val VIEWER_EDIT = booleanPreferencesKey("viewer_edit")
     private val VIEWER_DELETE = booleanPreferencesKey("viewer_delete")
@@ -53,8 +55,10 @@ object AppSettings {
         return NavigationConfig(
             tabs = tabs,
             gridColumns = prefs[GRID_COLUMNS] ?: 3,
+            groupColumns = prefs[GROUP_COLUMNS] ?: 2,
             searchAllLibrary = prefs[SEARCH_ALL_LIBRARY] ?: true,
             groupLayouts = decodeGroupLayouts(prefs[GROUP_LAYOUTS].orEmpty()),
+            sortDirections = decodeSortDirections(prefs[SORT_DIRECTIONS].orEmpty()),
             viewerShare = prefs[VIEWER_SHARE] ?: true,
             viewerEdit = prefs[VIEWER_EDIT] ?: true,
             viewerDelete = prefs[VIEWER_DELETE] ?: true,
@@ -68,8 +72,10 @@ object AppSettings {
         context.galleryDataStore.edit { prefs ->
             prefs[NAV_TABS] = normalized.tabs.joinToString(",")
             prefs[GRID_COLUMNS] = normalized.gridColumns
+            prefs[GROUP_COLUMNS] = normalized.groupColumns
             prefs[SEARCH_ALL_LIBRARY] = normalized.searchAllLibrary
             prefs[GROUP_LAYOUTS] = encodeGroupLayouts(normalized.groupLayouts)
+            prefs[SORT_DIRECTIONS] = encodeSortDirections(normalized.sortDirections)
             prefs[VIEWER_SHARE] = normalized.viewerShare
             prefs[VIEWER_EDIT] = normalized.viewerEdit
             prefs[VIEWER_DELETE] = normalized.viewerDelete
@@ -112,6 +118,23 @@ object AppSettings {
     }
 private fun encodeGroupLayouts(layouts: Map<String, String>): String {
     return layouts.entries.joinToString(";") { (key, value) -> "$key=$value" }
+}
+
+private fun encodeSortDirections(directions: Map<String, Boolean>): String {
+    return directions.entries.joinToString(";") { (key, value) -> "$key=$value" }
+}
+
+private fun decodeSortDirections(raw: String): Map<String, Boolean> {
+    if (raw.isBlank()) return emptyMap()
+    return raw.split(';')
+        .mapNotNull { part ->
+            val index = part.indexOf('=')
+            if (index <= 0) return@mapNotNull null
+            val key = part.substring(0, index).trim()
+            val value = part.substring(index + 1).trim().toBooleanStrictOrNull()
+            if (key.isEmpty() || value == null) null else key to value
+        }
+        .toMap()
 }
 
 private fun decodeGroupLayouts(raw: String): Map<String, String> {

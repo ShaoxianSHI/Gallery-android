@@ -15,8 +15,10 @@ import android.provider.DocumentsContract.Document
 object SafMobileConfig {
     data class MobileConfig(
         val columns: Int? = null,
+        val groupColumns: Int? = null,
         val sortFacet: String? = null,
         val sortDescending: Boolean? = null,
+        val sortDirections: String? = null,
         val groupFacet: String? = null,
     )
 
@@ -40,8 +42,10 @@ object SafMobileConfig {
             if (parsed.hasErrors()) return null
             MobileConfig(
                 columns = parsed.getTable("display")?.getLong("columns")?.toInt(),
+                groupColumns = parsed.getTable("display")?.getLong("group_columns")?.toInt(),
                 sortFacet = parsed.getTable("ui")?.getString("sort_facet"),
                 sortDescending = parsed.getTable("ui")?.getBoolean("sort_descending"),
+                sortDirections = parsed.getTable("ui")?.getString("sort_directions"),
                 groupFacet = parsed.getTable("ui")?.getString("group_facet"),
             )
         }.getOrNull()
@@ -51,8 +55,10 @@ object SafMobileConfig {
         context: Context,
         treeUri: Uri,
         columns: Int,
+        groupColumns: Int = 2,
         sortFacet: String,
         sortDescending: Boolean = false,
+        sortDirections: String = "",
         groupFacet: String,
         searchScope: String = "library",
         groupLayout: String = "sections",
@@ -87,8 +93,10 @@ object SafMobileConfig {
                 it.write(
                     render(
                         columns = columns,
+                        groupColumns = groupColumns,
                         sortFacet = sortFacet,
                         sortDescending = sortDescending,
+                        sortDirections = sortDirections,
                         groupFacet = groupFacet,
                         searchScope = searchScope,
                         groupLayout = groupLayout,
@@ -104,8 +112,10 @@ object SafMobileConfig {
 
     private fun render(
         columns: Int,
+        groupColumns: Int,
         sortFacet: String,
         sortDescending: Boolean,
+        sortDirections: String,
         groupFacet: String,
         searchScope: String,
         groupLayout: String,
@@ -119,6 +129,7 @@ object SafMobileConfig {
             appendLine("[display]")
             appendLine("# 0 = 按屏幕宽度自动；2..6 = 固定列数")
             appendLine("columns = ${columns.coerceIn(2, 6)}")
+            appendLine("group_columns = ${groupColumns.coerceIn(2, 4)}")
             appendLine("thumbnail_max_edge = 512")
             appendLine("theme = \"system\"")
             appendLine("dynamic_color = true")
@@ -128,6 +139,9 @@ object SafMobileConfig {
             appendLine("calendar_level = \"month\"")
             appendLine("sort_facet = \"$sortFacet\"")
             appendLine("sort_descending = $sortDescending")
+            if (sortDirections.isNotBlank()) {
+                appendLine("sort_directions = \"$sortDirections\"")
+            }
             appendLine("group_facet = \"$groupFacet\"")
             appendLine("group_layout = \"$groupLayout\"")
             if (groupLayouts.isNotBlank()) {

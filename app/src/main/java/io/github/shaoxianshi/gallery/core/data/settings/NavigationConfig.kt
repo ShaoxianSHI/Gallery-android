@@ -10,9 +10,13 @@ package io.github.shaoxianshi.gallery.core.data.settings
 data class NavigationConfig(
     val tabs: List<String> = DEFAULT_TABS,
     val gridColumns: Int = 3,
+    /** 分组卡片模式的列数：2 / 3 / 4。 */
+    val groupColumns: Int = 2,
     val searchAllLibrary: Boolean = true,
     /** 每种分组模式各自的「分区 / 卡片」布局，key 是 GroupMode 名。 */
     val groupLayouts: Map<String, String> = emptyMap(),
+    /** 每种分组模式各自的升序 / 降序，key 是 GroupMode 名。 */
+    val sortDirections: Map<String, Boolean> = emptyMap(),
     val viewerShare: Boolean = true,
     val viewerEdit: Boolean = true,
     val viewerDelete: Boolean = true,
@@ -28,9 +32,11 @@ data class NavigationConfig(
         return copy(
             tabs = cleaned.ifEmpty { DEFAULT_TABS },
             gridColumns = gridColumns.coerceIn(2, 6),
+            groupColumns = groupColumns.coerceIn(2, 4),
             groupLayouts = groupLayouts.filter { (key, value) ->
                 key.isNotBlank() && (value == "sections" || value == "groups")
             },
+            sortDirections = sortDirections.filterKeys { it.isNotBlank() },
         )
     }
 
