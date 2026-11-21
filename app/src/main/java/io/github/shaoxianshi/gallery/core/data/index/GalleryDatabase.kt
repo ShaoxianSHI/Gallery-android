@@ -5,7 +5,9 @@ import androidx.room.ColumnInfo
 import androidx.room.Dao
 import androidx.room.Database
 import androidx.room.Entity
+import androidx.room.ForeignKey
 import androidx.room.Fts4
+import androidx.room.Index
 import androidx.room.Insert
 import androidx.room.OnConflictStrategy
 import androidx.room.PrimaryKey
@@ -48,7 +50,10 @@ data class PhotoEntity(
     val eventName: String? = null,
 )
 
-@Entity(tableName = "events")
+@Entity(
+    tableName = "events",
+    indices = [Index(value = ["desktopId"], unique = true)],
+)
 data class EventEntity(
     @PrimaryKey(autoGenerate = true) val id: Long = 0,
     val name: String,
@@ -58,6 +63,27 @@ data class EventEntity(
     val endedOn: String? = null,
     val note: String? = null,
     val fieldsJson: String = "{}",
+    /** 桌面 events.db 里的 id；本地尚未写回时为 null。 */
+    val desktopId: Long? = null,
+)
+
+/** 桌面 events.db 的 photo_events 在手机侧的镜像，保留多对多关系。 */
+@Entity(
+    tableName = "photo_events",
+    primaryKeys = ["relPath", "eventId"],
+    foreignKeys = [
+        ForeignKey(
+            entity = EventEntity::class,
+            parentColumns = ["id"],
+            childColumns = ["eventId"],
+            onDelete = ForeignKey.CASCADE,
+        ),
+    ],
+    indices = [Index("eventId")],
+)
+data class PhotoEventEntity(
+    val relPath: String,
+    val eventId: Long,
 )
 
 fun PhotoEntity.toScannedPhoto(): ScannedPhoto {
@@ -176,6 +202,44 @@ abstract class PhotoDao {
 
     @Query("SELECT * FROM events ORDER BY name")
     abstract suspend fun events(): List<EventEntity>
+
+    @Query("SELECT * FROM events WHERE desktopId = :desktopId LIMIT 1")
+    abstract suspend fun eventByDesktopId(desktopId: Long): EventEntity?
+
+    @Query("SELECT * FROM events WHERE desktopId IS NOT NULL")
+    abstract suspend fun desktopEvents(): List<EventEntity>
+
+    @Query("DELETE FROM events WHERE desktopId IS NOT NULL")
+    abstract suspend fun deleteAllDesktopEvents()
+
+    @Query("DELETE FROM events WHERE desktopId IS NOT NULL AND desktopId NOT IN (:ids)")
+    abstract suspend fun deleteDesktopEventsNotIn(ids: List<Long>)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    abstract suspend fun upsertPhotoEvents(items: List<PhotoEventEntity>)
+
+    @Query("DELETE FROM photo_events")
+    abstract suspend fun clearPhotoEvents()
+
+    @Query("UPDATE photos SET eventId = :id, eventName = :name WHERE uri = :uri")
+    abstract suspend fun setPhotoEvent(uri: String, id: Long?, name: String?)
+
+    @Query(
+        "UPDATE photos SET capturedAt = :capturedAt, camera = :camera, lens = :lens, " +
+            "city = :city, region = :region, country = :country, " +
+            "latitude = :latitude, longitude = :longitude WHERE uri = :uri",
+    )
+    abstract suspend fun updateDesktopMetadata(
+        uri: String,
+        capturedAt: Long?,
+        camera: String?,
+        lens: String?,
+        city: String?,
+        region: String?,
+        country: String?,
+        latitude: Double?,
+        longitude: Double?,
+    )
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     abstract suspend fun upsertEvent(event: EventEntity): Long
@@ -348,9 +412,33 @@ private val MIGRATION_6_7 = object : Migration(6, 7) {
     }
 }
 
+private val MIGRATION_8_9 = object : Migration(8, 9) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("ALTER TABLE events ADD COLUMN desktopId INTEGER")
+        db.execSQL(
+            "CREATE UNIQUE INDEX IF NOT EXISTS index_events_desktopId ON events(desktopId)",
+        )
+        db.execSQL(
+            "CREATE TABLE IF NOT EXISTS photo_events (" +
+                "relPath TEXT NOT NULL, " +
+                "eventId INTEGER NOT NULL, " +
+                "PRIMARY KEY(relPath, eventId), " +
+                "FOREIGN KEY(eventId) REFERENCES events(id) ON DELETE CASCADE)",
+        )
+        db.execSQL(
+            "CREATE INDEX IF NOT EXISTS index_photo_events_eventId ON photo_events(eventId)",
+        )
+    }
+}
+
 @Database(
-    entities = [PhotoEntity::class, PhotoFtsEntity::class, EventEntity::class],
-    version = 8,
+    entities = [
+        PhotoEntity::class,
+        PhotoFtsEntity::class,
+        EventEntity::class,
+        PhotoEventEntity::class,
+    ],
+    version = 9,
     exportSchema = false,
 )
 abstract class GalleryDatabase : RoomDatabase() {
@@ -374,6 +462,7 @@ abstract class GalleryDatabase : RoomDatabase() {
                     MIGRATION_5_6,
                     MIGRATION_6_7,
                     MIGRATION_7_8,
+                    MIGRATION_8_9,
                 ).build().also { instance = it }
             }
         }
