@@ -49,7 +49,11 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
@@ -80,6 +84,8 @@ fun SearchScreen(
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    val keyboard = LocalSoftwareKeyboardController.current
+    val searchFocus = remember { FocusRequester() }
     var query by rememberSaveable { mutableStateOf("") }
     var debouncedQuery by remember { mutableStateOf("") }
     var showHelp by rememberSaveable { mutableStateOf(false) }
@@ -111,6 +117,13 @@ fun SearchScreen(
 
     LaunchedEffect(Unit) {
         history = AppSettings.loadSearchHistory(context)
+    }
+
+    // 进入搜索页自动聚焦；pages 之间切换后回来也能直接继续输入。
+    LaunchedEffect(Unit) {
+        searchFocus.requestFocus()
+        delay(120)
+        keyboard?.show()
     }
 
     LaunchedEffect(query) {
@@ -179,7 +192,12 @@ fun SearchScreen(
                 OutlinedTextField(
                     value = query,
                     onValueChange = { query = it },
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .focusRequester(searchFocus)
+                        .onFocusChanged {
+                            if (it.isFocused) keyboard?.show()
+                        },
                     singleLine = true,
                     trailingIcon = {
                         IconButton(onClick = { showHelp = true }) {
