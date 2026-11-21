@@ -1635,7 +1635,12 @@ fun GalleryApp() {
 
     // 设置里把当前模式从底栏移除后，自动落到第一项，避免页面不属于任何 tab。
     LaunchedEffect(navItems, page, groupIndex, navConfigLoaded) {
-        if (navConfigLoaded && page == Page.Photos && navItems.isNotEmpty()) {
+        // 只修“当前模式已从底栏移除”的普通照片页。日历某天会故意用 None 分组 + 日期筛选，
+        // 它不是底栏模式；这里若回落就会 clearGroupFilter，把日期筛选清掉并跳回相册。
+        val temporaryLevel = selectedGroupKey != null ||
+            dateFilter != null ||
+            returnToCalendarOnBack
+        if (navConfigLoaded && page == Page.Photos && navItems.isNotEmpty() && !temporaryLevel) {
             val current = GroupMode.entries[groupIndex]
             if (navItems.none { it.group == current }) {
                 selectNavItem(navItems.first())
