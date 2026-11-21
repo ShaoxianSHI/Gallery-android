@@ -3,6 +3,7 @@ package io.github.shaoxianshi.gallery.ui.screens
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -11,15 +12,20 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material3.Card
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -27,7 +33,9 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -36,6 +44,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalLocale
 import androidx.compose.ui.res.stringResource
@@ -46,8 +55,11 @@ import coil3.ImageLoader
 import coil3.compose.AsyncImage
 import io.github.shaoxianshi.gallery.R
 import io.github.shaoxianshi.gallery.core.data.saf.ScannedPhoto
+import io.github.shaoxianshi.gallery.core.data.saf.displayTime
 import io.github.shaoxianshi.gallery.core.data.saf.localDate
 import java.time.DayOfWeek
+import java.time.Instant
+import java.time.ZoneId
 import java.time.LocalDate
 import java.time.YearMonth
 import java.time.format.TextStyle
@@ -61,6 +73,7 @@ fun CalendarScreen(
     photos: List<ScannedPhoto>,
     imageLoader: ImageLoader,
     onOpenDay: (LocalDate) -> Unit,
+    onOpenDrawer: () -> Unit,
     onExit: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -82,6 +95,22 @@ fun CalendarScreen(
 
     BackHandler { onExit() }
 
+    fun previousPeriod() {
+        when (level) {
+            CalendarLevel.Week -> weekStartText = weekStart.minusWeeks(1).toString()
+            CalendarLevel.Month -> monthText = month.minusMonths(1).toString()
+        }
+    }
+
+    fun nextPeriod() {
+        when (level) {
+            CalendarLevel.Week -> weekStartText = weekStart.plusWeeks(1).toString()
+            CalendarLevel.Month -> monthText = month.plusMonths(1).toString()
+        }
+    }
+
+    var swipeX by remember { mutableFloatStateOf(0f) }
+
     Column(
         modifier = modifier
             .fillMaxSize()
@@ -92,10 +121,10 @@ fun CalendarScreen(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            IconButton(onClick = onExit) {
+            IconButton(onClick = onOpenDrawer) {
                 Icon(
-                    imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                    contentDescription = stringResource(R.string.calendar_back),
+                    imageVector = Icons.Default.Menu,
+                    contentDescription = stringResource(R.string.drawer_open),
                 )
             }
             Text(
@@ -108,17 +137,7 @@ fun CalendarScreen(
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            IconButton(
-                onClick = {
-                    when (level) {
-                        CalendarLevel.Week ->
-                            weekStartText = weekStart.minusWeeks(1).toString()
-
-                        CalendarLevel.Month ->
-                            monthText = month.minusMonths(1).toString()
-                    }
-                },
-            ) {
+            IconButton(onClick = { previousPeriod() }) {
                 Text("◀", fontSize = 26.sp)
             }
             Text(
@@ -136,14 +155,7 @@ fun CalendarScreen(
                 },
                 style = MaterialTheme.typography.titleMedium,
             )
-            IconButton(
-                onClick = {
-                    when (level) {
-                        CalendarLevel.Week -> weekStartText = weekStart.plusWeeks(1).toString()
-                        CalendarLevel.Month -> monthText = month.plusMonths(1).toString()
-                    }
-                },
-            ) {
+            IconButton(onClick = { nextPeriod() }) {
                 Text("▶", fontSize = 26.sp)
             }
             TextButton(
@@ -176,24 +188,42 @@ fun CalendarScreen(
             }
         }
 
-        when (level) {
-            CalendarLevel.Week -> WeekView(
-                start = weekStart,
-                byDate = byDate,
-                imageLoader = imageLoader,
-                locale = locale,
-                onOpenDay = onOpenDay,
-                modifier = Modifier.weight(1f),
-            )
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .weight(1f)
+                .pointerInput(level, monthText, weekStartText) {
+                    detectHorizontalDragGestures(
+                        onDragEnd = {
+                            when {
+                                swipeX > 80f -> previousPeriod()
+                                swipeX < -80f -> nextPeriod()
+                            }
+                            swipeX = 0f
+                        },
+                        onHorizontalDrag = { _, delta -> swipeX += delta },
+                    )
+                },
+        ) {
+            when (level) {
+                CalendarLevel.Week -> WeekView(
+                    start = weekStart,
+                    byDate = byDate,
+                    imageLoader = imageLoader,
+                    locale = locale,
+                    onOpenDay = onOpenDay,
+                    modifier = Modifier.fillMaxSize(),
+                )
 
-            CalendarLevel.Month -> MonthView(
-                month = month,
-                today = today,
-                byDate = byDate,
-                imageLoader = imageLoader,
-                locale = locale,
-                onOpenDay = onOpenDay,
-            )
+                CalendarLevel.Month -> MonthView(
+                    month = month,
+                    today = today,
+                    byDate = byDate,
+                    imageLoader = imageLoader,
+                    locale = locale,
+                    onOpenDay = onOpenDay,
+                )
+            }
         }
     }
 }
@@ -256,58 +286,122 @@ private fun WeekView(
     onOpenDay: (LocalDate) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    Row(
-        modifier = modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(4.dp),
-    ) {
-        for (offset in 0..6) {
-            val date = start.plusDays(offset.toLong())
-            val photos = byDate[date].orEmpty()
-            Column(
-                modifier = Modifier
-                    .weight(1f)
-                    .fillMaxHeight()
-                    .clip(RoundedCornerShape(8.dp))
-                    .clickable(enabled = photos.isNotEmpty()) { onOpenDay(date) }
-                    .padding(horizontal = 2.dp, vertical = 4.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(3.dp),
-            ) {
-                Text(
-                    text = date.dayOfWeek.getDisplayName(TextStyle.SHORT, locale),
-                    style = MaterialTheme.typography.labelMedium,
-                )
-                Text(
-                    text = "${date.monthValue}/${date.dayOfMonth}",
-                    style = MaterialTheme.typography.bodySmall,
-                )
-                photos.take(3).forEach { photo ->
-                    AsyncImage(
-                        model = photo.uri,
-                        imageLoader = imageLoader,
-                        contentDescription = null,
-                        contentScale = ContentScale.Crop,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .aspectRatio(1f)
-                            .clip(RoundedCornerShape(5.dp)),
+    val today = LocalDate.now()
+    val byHour = remember(byDate) {
+        val map = HashMap<Pair<LocalDate, Int>, List<ScannedPhoto>>()
+        byDate.forEach { (date, photos) ->
+            photos.groupBy { photo ->
+                Instant.ofEpochMilli(photo.displayTime)
+                    .atZone(ZoneId.systemDefault())
+                    .hour
+            }.forEach { (hour, items) ->
+                map[date to hour] = items
+            }
+        }
+        map
+    }
+    val firstHour = remember(byHour, start) {
+        (0..23).firstOrNull { hour ->
+            (0..6).any { offset ->
+                byHour.containsKey(start.plusDays(offset.toLong()) to hour)
+            }
+        } ?: 0
+    }
+    val listState = rememberLazyListState()
+
+    LaunchedEffect(start, firstHour) {
+        listState.scrollToItem(firstHour)
+    }
+
+    Column(modifier = modifier.fillMaxWidth()) {
+        Row(modifier = Modifier.fillMaxWidth()) {
+            Spacer(modifier = Modifier.width(44.dp))
+            for (offset in 0..6) {
+                val date = start.plusDays(offset.toLong())
+                Column(
+                    modifier = Modifier.weight(1f),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    Text(
+                        text = date.dayOfWeek.getDisplayName(TextStyle.SHORT, locale),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = if (date == today) {
+                            MaterialTheme.colorScheme.primary
+                        } else {
+                            MaterialTheme.colorScheme.onSurface
+                        },
+                    )
+                    Text(
+                        text = "${date.monthValue}/${date.dayOfMonth}",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = if (date == today) {
+                            MaterialTheme.colorScheme.primary
+                        } else {
+                            MaterialTheme.colorScheme.onSurfaceVariant
+                        },
                     )
                 }
-                if (photos.isEmpty()) {
-                    Box(
+            }
+        }
+        Spacer(Modifier.height(4.dp))
+        LazyColumn(state = listState, modifier = Modifier.fillMaxSize()) {
+            items(24) { hour ->
+                Row(modifier = Modifier.fillMaxWidth()) {
+                    Text(
+                        text = String.format(Locale.US, "%02d:00", hour),
                         modifier = Modifier
-                            .fillMaxWidth()
-                            .aspectRatio(1f)
-                            .background(
-                                MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f),
-                                RoundedCornerShape(5.dp),
-                            ),
+                            .width(44.dp)
+                            .padding(top = 3.dp, end = 4.dp),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
+                    for (offset in 0..6) {
+                        val date = start.plusDays(offset.toLong())
+                        val photos = byHour[date to hour].orEmpty()
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(56.dp)
+                                .padding(1.dp)
+                                .clip(RoundedCornerShape(5.dp))
+                                .background(
+                                    if (date == today) {
+                                        MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.35f)
+                                    } else {
+                                        MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f)
+                                    },
+                                )
+                                .clickable(enabled = photos.isNotEmpty()) {
+                                    onOpenDay(date)
+                                },
+                        ) {
+                            val cover = photos.firstOrNull()
+                            if (cover != null) {
+                                AsyncImage(
+                                    model = cover.uri,
+                                    imageLoader = imageLoader,
+                                    contentDescription = null,
+                                    contentScale = ContentScale.Crop,
+                                    modifier = Modifier.fillMaxSize(),
+                                )
+                                if (photos.size > 1) {
+                                    Text(
+                                        text = photos.size.toString(),
+                                        modifier = Modifier
+                                            .align(Alignment.BottomEnd)
+                                            .background(
+                                                Color.Black.copy(alpha = 0.55f),
+                                                RoundedCornerShape(4.dp),
+                                            )
+                                            .padding(horizontal = 3.dp, vertical = 1.dp),
+                                        color = Color.White,
+                                        style = MaterialTheme.typography.labelSmall,
+                                    )
+                                }
+                            }
+                        }
+                    }
                 }
-                Text(
-                    text = photos.size.toString(),
-                    style = MaterialTheme.typography.labelSmall,
-                )
             }
         }
     }

@@ -51,7 +51,6 @@
     <string name="search_scope_level">Current level</string>
 
     <string name="calendar_title">Calendar</string>
-    <string name="calendar_back">Up one level</string>
     <string name="calendar_month">%1$d / %2$d</string>
     <string name="calendar_week_range">%1$d/%2$d – %3$d/%4$d</string>
     <string name="calendar_week_view">Week</string>

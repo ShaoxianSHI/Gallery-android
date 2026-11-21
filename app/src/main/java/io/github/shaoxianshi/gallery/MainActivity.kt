@@ -1344,6 +1344,7 @@ fun GalleryApp() {
 
     ModalNavigationDrawer(
         drawerState = drawerState,
+        gesturesEnabled = false,
         drawerContent = {
             GalleryDrawer(
                 selected = drawerEntry,
@@ -1582,6 +1583,7 @@ fun GalleryApp() {
                     returnToCalendarOnBack = true
                     pageName = Page.Photos.name
                 },
+                onOpenDrawer = { scope.launch { drawerState.open() } },
                 onExit = { pageName = Page.Photos.name },
                 modifier = Modifier
                     .fillMaxSize()
@@ -3297,10 +3299,23 @@ private fun PhotoViewer(
         pageCount = { photos.size },
     )
     var showInfo by remember { mutableStateOf(initialInfo) }
+    var infoClosedAt by remember { mutableLongStateOf(0L) }
     var renameOpen by remember { mutableStateOf(false) }
     var moreOpen by remember { mutableStateOf(false) }
     var albumAction by remember { mutableStateOf<AlbumAction?>(null) }
     val current = photos[pagerState.currentPage]
+    fun closeInfo() {
+        showInfo = false
+        infoClosedAt = System.currentTimeMillis()
+    }
+
+    fun dismissViewer() {
+        // 信息页刚关闭时，吃掉同一段下滑手势，避免顺带把大图也关掉。
+        if (System.currentTimeMillis() - infoClosedAt > 500L) {
+            onDismiss()
+        }
+    }
+
     val whenText = Instant.ofEpochMilli(current.displayTime)
         .atZone(ZoneId.systemDefault())
         .format(DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm"))
@@ -3357,8 +3372,8 @@ private fun PhotoViewer(
                     if (photo.isVideo) {
                         VideoPage(
                             photo = photo,
-                            onInfo = { showInfo = true },
-                            onDismiss = onDismiss,
+                            onInfo = { if (!showInfo) showInfo = true },
+                            onDismiss = { dismissViewer() },
                         )
                     } else if (isHuge(photo)) {
                         SubsamplingImage(photo = photo)
@@ -3366,8 +3381,8 @@ private fun PhotoViewer(
                         ZoomableImage(
                             photo = photo,
                             imageLoader = imageLoader,
-                            onDismiss = onDismiss,
-                            onInfo = { showInfo = true },
+                            onDismiss = if (showInfo) null else ({ dismissViewer() }),
+                            onInfo = if (showInfo) null else ({ showInfo = true }),
                         )
                     }
                 }
@@ -3454,7 +3469,7 @@ private fun PhotoViewer(
             if (showInfo) {
                 PhotoInfoScreen(
                     photo = current,
-                    onClose = { showInfo = false },
+                    onClose = { closeInfo() },
                 )
             }
         }
@@ -3640,7 +3655,7 @@ private fun VideoPage(
                         },
                     )
                 },
-            contentAlignment = Alignment.BottomCenter,
+            contentAlignment = Alignment.Center,
         ) {
             val videoWidth = photo.width ?: 0
             val videoHeight = photo.height ?: 0
