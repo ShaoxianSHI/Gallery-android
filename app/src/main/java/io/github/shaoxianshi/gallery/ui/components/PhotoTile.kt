@@ -18,17 +18,24 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.dp
 import coil3.ImageLoader
 import coil3.compose.AsyncImage
 import io.github.shaoxianshi.gallery.R
 import io.github.shaoxianshi.gallery.core.data.saf.ScannedPhoto
+import io.github.shaoxianshi.gallery.core.data.saf.ThumbnailStore
 import io.github.shaoxianshi.gallery.core.data.saf.isVideo
 
 @Composable
@@ -40,6 +47,23 @@ fun PhotoTile(
     selected: Boolean = false,
     onLongClick: (() -> Unit)? = null,
 ) {
+    val context = LocalContext.current
+    var thumbnail by remember(photo.uri, photo.size, photo.lastModified) {
+        mutableStateOf(ThumbnailStore.cached(context, photo))
+    }
+    var thumbnailFailed by remember(photo.uri, photo.size, photo.lastModified) {
+        mutableStateOf(false)
+    }
+    LaunchedEffect(photo.uri, photo.size, photo.lastModified) {
+        if (thumbnail == null && !thumbnailFailed) {
+            val file = ThumbnailStore.ensure(context, photo)
+            if (file == null) {
+                thumbnailFailed = true
+            } else {
+                thumbnail = file
+            }
+        }
+    }
     Box(
         modifier = modifier
             .aspectRatio(1f)
@@ -49,15 +73,24 @@ fun PhotoTile(
                 onLongClick = onLongClick,
             ),
     ) {
-        AsyncImage(
-            model = photo.uri,
-            imageLoader = imageLoader,
-            contentDescription = photo.name,
-            contentScale = ContentScale.Crop,
-            error = painterResource(R.drawable.ic_broken_image),
-            fallback = painterResource(R.drawable.ic_broken_image),
-            modifier = Modifier.fillMaxSize(),
-        )
+        val model: Any? = thumbnail ?: if (thumbnailFailed) photo.uri else null
+        if (model != null) {
+            AsyncImage(
+                model = model,
+                imageLoader = imageLoader,
+                contentDescription = photo.name,
+                contentScale = ContentScale.Crop,
+                error = painterResource(R.drawable.ic_broken_image),
+                fallback = painterResource(R.drawable.ic_broken_image),
+                modifier = Modifier.fillMaxSize(),
+            )
+        } else {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(MaterialTheme.colorScheme.surfaceVariant),
+            )
+        }
         if (photo.isVideo) {
             Row(
                 modifier = Modifier

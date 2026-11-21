@@ -47,15 +47,14 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalLocale
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil3.ImageLoader
-import coil3.compose.AsyncImage
 import io.github.shaoxianshi.gallery.R
+import io.github.shaoxianshi.gallery.ui.components.CachedPhotoImage
 import io.github.shaoxianshi.gallery.core.data.saf.ScannedPhoto
 import io.github.shaoxianshi.gallery.core.data.saf.displayTime
 import io.github.shaoxianshi.gallery.core.data.saf.localDate
@@ -386,11 +385,9 @@ private fun WeekView(
                         ) {
                             val cover = photos.firstOrNull()
                             if (cover != null) {
-                                AsyncImage(
-                                    model = cover.uri,
+                                CachedPhotoImage(
+                                    photo = cover,
                                     imageLoader = imageLoader,
-                                    contentDescription = null,
-                                    contentScale = ContentScale.Crop,
                                     modifier = Modifier.fillMaxSize(),
                                 )
                                 if (photos.size > 1) {
@@ -436,11 +433,9 @@ private fun DayCell(
             .clickable(enabled = photos.isNotEmpty(), onClick = onClick),
     ) {
         if (photos.isNotEmpty()) {
-            AsyncImage(
-                model = photos.first().uri,
+            CachedPhotoImage(
+                photo = photos.first(),
                 imageLoader = imageLoader,
-                contentDescription = null,
-                contentScale = ContentScale.Crop,
                 modifier = Modifier.fillMaxSize(),
             )
             Box(
