@@ -42,4 +42,20 @@ class GalleryModelsTest {
         assertFalse(isUnknownGroupKey(GroupMode.Folder, ""))
         assertFalse(isUnknownGroupKey(GroupMode.Date, "2026-11-22"))
     }
+
+    @Test
+    fun perGroupLayoutAndDirectionAreIndependent() {
+        val config = NavigationConfig()
+            .withGroupLayout(GroupMode.Event, GroupLayout.Groups)
+            .withGroupLayout(GroupMode.Date, GroupLayout.Sections)
+            .withSortDescending(GroupMode.Event, false)
+            .withSortDescending(GroupMode.Date, true)
+
+        assertEquals(GroupLayout.Groups, config.groupLayoutFor(GroupMode.Event))
+        assertEquals(GroupLayout.Sections, config.groupLayoutFor(GroupMode.Date))
+        assertFalse(config.sortDescendingFor(GroupMode.Event))
+        assertTrue(config.sortDescendingFor(GroupMode.Date))
+        assertEquals(GroupLayout.Sections, config.groupLayoutFor(GroupMode.Folder))
+        assertTrue(config.sortDescendingFor(GroupMode.Folder))
+    }
 }

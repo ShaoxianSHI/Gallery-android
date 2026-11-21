@@ -255,30 +255,6 @@ fun GalleryApp() {
         return true
     }
 
-    fun groupLayoutFor(mode: GroupMode): GroupLayout {
-        return if (navConfig.groupLayouts[mode.name] == "groups") {
-            GroupLayout.Groups
-        } else {
-            GroupLayout.Sections
-        }
-    }
-
-    fun setGroupLayoutFor(mode: GroupMode, layout: GroupLayout) {
-        val value = if (layout == GroupLayout.Groups) "groups" else "sections"
-        navConfig = navConfig.copy(
-            groupLayouts = navConfig.groupLayouts + (mode.name to value),
-        ).normalized()
-    }
-
-    fun sortDescendingFor(mode: GroupMode): Boolean {
-        return navConfig.sortDirections[mode.name] ?: true
-    }
-
-    fun setSortDescendingFor(mode: GroupMode, descending: Boolean) {
-        navConfig = navConfig.copy(
-            sortDirections = navConfig.sortDirections + (mode.name to descending),
-        ).normalized()
-    }
     var events by remember { mutableStateOf<List<EventEntity>>(emptyList()) }
     var desktopEventStatus by remember { mutableStateOf<DesktopEventSync.Status?>(null) }
     var desktopIndexStatus by remember { mutableStateOf<DesktopIndexSync.Status?>(null) }
@@ -615,7 +591,7 @@ fun GalleryApp() {
                     treeUri = Uri.parse(libraryUri),
                     columns = navConfig.gridColumns,
                     groupColumns = navConfig.groupColumns,
-                    sortDescending = sortDescendingFor(GroupMode.entries[groupIndex]),
+                    sortDescending = navConfig.sortDescendingFor(GroupMode.entries[groupIndex]),
                     sortDirections = navConfig.sortDirections.entries.joinToString(";") {
                         (mode, descending) -> "$mode=$descending"
                     },
@@ -642,7 +618,7 @@ fun GalleryApp() {
                     },
                     searchScope = if (navConfig.searchAllLibrary) "library" else "level",
                     groupLayout = if (
-                        groupLayoutFor(GroupMode.entries[groupIndex]) == GroupLayout.Groups
+                        navConfig.groupLayoutFor(GroupMode.entries[groupIndex]) == GroupLayout.Groups
                     ) {
                         "groups"
                     } else {
@@ -953,15 +929,15 @@ fun GalleryApp() {
         clearGroupFilter()
         if (mode == GroupMode.None) {
             groupIndex = GroupMode.Folder.ordinal
-            setGroupLayoutFor(GroupMode.Folder, GroupLayout.Groups)
+            navConfig = navConfig.withGroupLayout(GroupMode.Folder, GroupLayout.Groups)
             return
         }
-        val next = if (groupLayoutFor(mode) == GroupLayout.Sections) {
+        val next = if (navConfig.groupLayoutFor(mode) == GroupLayout.Sections) {
             GroupLayout.Groups
         } else {
             GroupLayout.Sections
         }
-        setGroupLayoutFor(mode, next)
+        navConfig = navConfig.withGroupLayout(mode, next)
     }
 
     fun eventNameForGroup(mode: GroupMode, key: String): String {
@@ -1044,7 +1020,7 @@ fun GalleryApp() {
                 albumCount = folderCount,
                 eventCount = events.size,
                 favoriteCount = photos.count { it.favorite },
-                groupLayout = groupLayoutFor(GroupMode.entries[groupIndex]),
+                groupLayout = navConfig.groupLayoutFor(GroupMode.entries[groupIndex]),
                 onToggleGroupLayout = {
                     closeDrawer()
                     toggleGroupLayout()
@@ -1204,12 +1180,12 @@ fun GalleryApp() {
                 facetFilterMode = facetFilterModeName?.let { GroupMode.valueOf(it) },
                 facetFilterKey = facetFilterKey,
                 sortMode = PhotoSort.entries[sortIndex],
-                sortDescending = sortDescendingFor(GroupMode.entries[groupIndex]),
+                sortDescending = navConfig.sortDescendingFor(GroupMode.entries[groupIndex]),
                 onSelectSort = { mode ->
                     sortIndex = PhotoSort.entries.indexOf(mode)
                 },
                 onSortDescendingChange = {
-                    setSortDescendingFor(GroupMode.entries[groupIndex], it)
+                    navConfig = navConfig.withSortDescending(GroupMode.entries[groupIndex], it)
                 },
                 groupColumns = navConfig.groupColumns,
                 onGroupColumnsChange = { columns ->
@@ -1219,7 +1195,7 @@ fun GalleryApp() {
                 onSelectGroup = { mode ->
                     groupIndex = GroupMode.entries.indexOf(mode)
                 },
-                groupLayout = groupLayoutFor(GroupMode.entries[groupIndex]),
+                groupLayout = navConfig.groupLayoutFor(GroupMode.entries[groupIndex]),
                 onToggleGroupLayout = { toggleGroupLayout() },
                 selectedGroupMode = selectedGroupModeName?.let { GroupMode.valueOf(it) },
                 selectedGroupKey = selectedGroupKey,
@@ -1341,9 +1317,9 @@ fun GalleryApp() {
     if (showSortDialog) {
         SortDialog(
             sortMode = PhotoSort.entries[sortIndex],
-            descending = sortDescendingFor(GroupMode.entries[groupIndex]),
+            descending = navConfig.sortDescendingFor(GroupMode.entries[groupIndex]),
             onSelectSort = { sortIndex = it.ordinal },
-            onDescendingChange = { setSortDescendingFor(GroupMode.entries[groupIndex], it) },
+            onDescendingChange = { navConfig = navConfig.withSortDescending(GroupMode.entries[groupIndex], it) },
             onDismiss = { showSortDialog = false },
         )
     }

@@ -249,3 +249,26 @@ internal data class DeleteRequest(
     val photos: List<ScannedPhoto>,
     val trashIntent: IntentSender?,
 )
+
+internal fun NavigationConfig.groupLayoutFor(mode: GroupMode): GroupLayout {
+    return if (groupLayouts[mode.name] == "groups") GroupLayout.Groups else GroupLayout.Sections
+}
+
+internal fun NavigationConfig.withGroupLayout(
+    mode: GroupMode,
+    layout: GroupLayout,
+): NavigationConfig {
+    val value = if (layout == GroupLayout.Groups) "groups" else "sections"
+    return copy(groupLayouts = groupLayouts + (mode.name to value)).normalized()
+}
+
+internal fun NavigationConfig.sortDescendingFor(mode: GroupMode): Boolean {
+    return sortDirections[mode.name] ?: true
+}
+
+internal fun NavigationConfig.withSortDescending(
+    mode: GroupMode,
+    descending: Boolean,
+): NavigationConfig {
+    return copy(sortDirections = sortDirections + (mode.name to descending)).normalized()
+}
