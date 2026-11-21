@@ -238,6 +238,7 @@ import io.github.shaoxianshi.gallery.ui.grid.GridFlightOverlay
 import io.github.shaoxianshi.gallery.ui.grid.GridHeaderKind
 import io.github.shaoxianshi.gallery.ui.grid.GridHeaderText
 import io.github.shaoxianshi.gallery.ui.grid.GridModel
+import io.github.shaoxianshi.gallery.ui.grid.GridPinchController
 import io.github.shaoxianshi.gallery.ui.grid.rememberGridFlightController
 import io.github.shaoxianshi.gallery.core.data.settings.AppSettings
 import io.github.shaoxianshi.gallery.core.data.settings.NavigationConfig
@@ -284,6 +285,12 @@ private enum class Page {
  * 照片页当前层的一份快照。层级栈只存“父层”，当前层仍由现有状态变量表示；
  * 进入分组/日历某天时压栈，返回或清除筛选时恢复父层。
  */
+private data class GridScroll(
+    val index: Int,
+    val offset: Int,
+    val groupCards: Boolean,
+)
+
 private data class PhotoLevel(
     val pageName: String,
     val folderFilter: String?,
@@ -298,6 +305,9 @@ private data class PhotoLevel(
     val selectedGroupKey: String?,
     val groupIndex: Int,
     val sortIndex: Int,
+    val gridIndex: Int,
+    val gridOffset: Int,
+    val groupCards: Boolean,
     val returnToCalendarOnBack: Boolean,
     val drawerEntry: DrawerEntry,
 )
@@ -398,6 +408,17 @@ private fun isUnknownGroupKey(mode: GroupMode, key: String): Boolean {
     }
 }
 
+private fun parseSortDirections(raw: String): Map<String, Boolean> {
+    if (raw.isBlank()) return emptyMap()
+    return raw.split(';').mapNotNull { part ->
+        val index = part.indexOf('=')
+        if (index <= 0) return@mapNotNull null
+        val key = part.substring(0, index).trim()
+        val value = part.substring(index + 1).trim().toBooleanStrictOrNull()
+        if (key.isEmpty() || value == null) null else key to value
+    }.toMap()
+}
+
 private fun sortedGroups(
     mode: GroupMode,
     groups: List<Pair<String, List<ScannedPhoto>>>,
@@ -477,7 +498,6 @@ private data class DeleteRequest(
 fun GalleryApp() {
     var pageName by rememberSaveable { mutableStateOf(Page.Photos.name) }
     var sortIndex by rememberSaveable { mutableIntStateOf(1) }
-    var sortDescending by rememberSaveable { mutableStateOf(true) }
     var groupIndex by rememberSaveable { mutableIntStateOf(0) }
     var startupNavApplied by rememberSaveable { mutableStateOf(false) }
     var navConfigLoaded by remember { mutableStateOf(false) }
@@ -500,6 +520,9 @@ fun GalleryApp() {
     var placeOnly by remember { mutableStateOf(false) }
     var drawerEntry by remember { mutableStateOf(DrawerEntry.AllMedia) }
     var levelStack by remember { mutableStateOf<List<PhotoLevel>>(emptyList()) }
+    val photosGridState = rememberLazyGridState()
+    val groupGridState = rememberLazyGridState()
+    var pendingScroll by remember { mutableStateOf<GridScroll?>(null) }
     val drawerState = rememberDrawerState(DrawerValue.Closed)
 
     var pendingPermissionDelete by remember { mutableStateOf<List<ScannedPhoto>>(emptyList()) }
@@ -516,23 +539,38 @@ fun GalleryApp() {
     var facetFilterModeName by remember { mutableStateOf<String?>(null) }
     var facetFilterKey by remember { mutableStateOf<String?>(null) }
     var eventFilterName by remember { mutableStateOf<String?>(null) }
-    fun currentLevel(): PhotoLevel = PhotoLevel(
-        pageName = pageName,
-        folderFilter = folderFilter,
-        dateFilter = dateFilter,
-        kindFilter = kindFilter,
-        favoriteOnly = favoriteOnly,
-        placeOnly = placeOnly,
-        eventFilterName = eventFilterName,
-        facetFilterModeName = facetFilterModeName,
-        facetFilterKey = facetFilterKey,
-        selectedGroupModeName = selectedGroupModeName,
-        selectedGroupKey = selectedGroupKey,
-        groupIndex = groupIndex,
-        sortIndex = sortIndex,
-        returnToCalendarOnBack = returnToCalendarOnBack,
-        drawerEntry = drawerEntry,
-    )
+    fun currentLevel(): PhotoLevel {
+        val mode = GroupMode.entries[groupIndex]
+        val cards = mode != GroupMode.None && navConfig.groupLayouts[mode.name] == "groups"
+        return PhotoLevel(
+            pageName = pageName,
+            folderFilter = folderFilter,
+            dateFilter = dateFilter,
+            kindFilter = kindFilter,
+            favoriteOnly = favoriteOnly,
+            placeOnly = placeOnly,
+            eventFilterName = eventFilterName,
+            facetFilterModeName = facetFilterModeName,
+            facetFilterKey = facetFilterKey,
+            selectedGroupModeName = selectedGroupModeName,
+            selectedGroupKey = selectedGroupKey,
+            groupIndex = groupIndex,
+            sortIndex = sortIndex,
+            gridIndex = if (cards) {
+                groupGridState.firstVisibleItemIndex
+            } else {
+                photosGridState.firstVisibleItemIndex
+            },
+            gridOffset = if (cards) {
+                groupGridState.firstVisibleItemScrollOffset
+            } else {
+                photosGridState.firstVisibleItemScrollOffset
+            },
+            groupCards = cards,
+            returnToCalendarOnBack = returnToCalendarOnBack,
+            drawerEntry = drawerEntry,
+        )
+    }
 
     fun pushLevel() {
         levelStack = levelStack + currentLevel()
@@ -552,6 +590,7 @@ fun GalleryApp() {
         selectedGroupKey = level.selectedGroupKey
         groupIndex = level.groupIndex
         sortIndex = level.sortIndex
+        pendingScroll = GridScroll(level.gridIndex, level.gridOffset, level.groupCards)
         returnToCalendarOnBack = level.returnToCalendarOnBack
         drawerEntry = level.drawerEntry
     }
@@ -577,6 +616,16 @@ fun GalleryApp() {
         val value = if (layout == GroupLayout.Groups) "groups" else "sections"
         navConfig = navConfig.copy(
             groupLayouts = navConfig.groupLayouts + (mode.name to value),
+        ).normalized()
+    }
+
+    fun sortDescendingFor(mode: GroupMode): Boolean {
+        return navConfig.sortDirections[mode.name] ?: true
+    }
+
+    fun setSortDescendingFor(mode: GroupMode, descending: Boolean) {
+        navConfig = navConfig.copy(
+            sortDirections = navConfig.sortDirections + (mode.name to descending),
         ).normalized()
     }
     var events by remember { mutableStateOf<List<EventEntity>>(emptyList()) }
@@ -944,7 +993,15 @@ fun GalleryApp() {
                 else -> sortIndex
             }
         }
-        mobile.sortDescending?.let { sortDescending = it }
+        mobile.groupColumns?.let {
+            navConfig = navConfig.copy(groupColumns = it.coerceIn(2, 4)).normalized()
+        }
+        mobile.sortDirections?.let { raw ->
+            val parsed = parseSortDirections(raw)
+            if (parsed.isNotEmpty()) {
+                navConfig = navConfig.copy(sortDirections = parsed).normalized()
+            }
+        }
         mobile.groupFacet?.let { facet ->
             groupIndex = when (facet) {
                 "" -> 0
@@ -971,10 +1028,11 @@ fun GalleryApp() {
     LaunchedEffect(
         libraryUri,
         navConfig.gridColumns,
+        navConfig.groupColumns,
         navConfig.searchAllLibrary,
         navConfig.groupLayouts,
+        navConfig.sortDirections,
         sortIndex,
-        sortDescending,
         groupIndex,
         probe?.ok,
     ) {
@@ -985,7 +1043,11 @@ fun GalleryApp() {
                     context = context,
                     treeUri = Uri.parse(libraryUri),
                     columns = navConfig.gridColumns,
-                    sortDescending = sortDescending,
+                    groupColumns = navConfig.groupColumns,
+                    sortDescending = sortDescendingFor(GroupMode.entries[groupIndex]),
+                    sortDirections = navConfig.sortDirections.entries.joinToString(";") {
+                        (mode, descending) -> "$mode=$descending"
+                    },
                     sortFacet = when (PhotoSort.entries[sortIndex]) {
                         PhotoSort.Name -> "name"
                         PhotoSort.Date -> "captured"
@@ -1878,11 +1940,17 @@ fun GalleryApp() {
                 facetFilterMode = facetFilterModeName?.let { GroupMode.valueOf(it) },
                 facetFilterKey = facetFilterKey,
                 sortMode = PhotoSort.entries[sortIndex],
-                sortDescending = sortDescending,
+                sortDescending = sortDescendingFor(GroupMode.entries[groupIndex]),
                 onSelectSort = { mode ->
                     sortIndex = PhotoSort.entries.indexOf(mode)
                 },
-                onSortDescendingChange = { sortDescending = it },
+                onSortDescendingChange = {
+                    setSortDescendingFor(GroupMode.entries[groupIndex], it)
+                },
+                groupColumns = navConfig.groupColumns,
+                onGroupColumnsChange = { columns ->
+                    navConfig = navConfig.copy(groupColumns = columns).normalized()
+                },
                 groupMode = GroupMode.entries[groupIndex],
                 onSelectGroup = { mode ->
                     groupIndex = GroupMode.entries.indexOf(mode)
@@ -1896,6 +1964,10 @@ fun GalleryApp() {
                 onGridColumnsChange = { columns ->
                     navConfig = navConfig.copy(gridColumns = columns).normalized()
                 },
+                gridState = photosGridState,
+                groupGridState = groupGridState,
+                pendingScroll = pendingScroll,
+                onPendingScrollConsumed = { pendingScroll = null },
                 scanning = scanning,
                 scanError = scanError,
                 imageLoader = imageLoader,
@@ -2014,13 +2086,17 @@ fun GalleryApp() {
                     )
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         FilterChip(
-                            selected = !sortDescending,
-                            onClick = { sortDescending = false },
+                            selected = !sortDescendingFor(GroupMode.entries[groupIndex]),
+                            onClick = {
+                                setSortDescendingFor(GroupMode.entries[groupIndex], false)
+                            },
                             label = { Text(stringResource(R.string.sort_ascending)) },
                         )
                         FilterChip(
-                            selected = sortDescending,
-                            onClick = { sortDescending = true },
+                            selected = sortDescendingFor(GroupMode.entries[groupIndex]),
+                            onClick = {
+                                setSortDescendingFor(GroupMode.entries[groupIndex], true)
+                            },
                             label = { Text(stringResource(R.string.sort_descending)) },
                         )
                     }
@@ -2603,6 +2679,8 @@ private fun PhotosScreen(
     sortDescending: Boolean,
     onSelectSort: (PhotoSort) -> Unit,
     onSortDescendingChange: (Boolean) -> Unit,
+    groupColumns: Int,
+    onGroupColumnsChange: (Int) -> Unit,
     groupMode: GroupMode,
     onSelectGroup: (GroupMode) -> Unit,
     groupLayout: GroupLayout,
@@ -2612,6 +2690,10 @@ private fun PhotosScreen(
     events: List<EventEntity>,
     gridColumns: Int,
     onGridColumnsChange: (Int) -> Unit,
+    gridState: LazyGridState,
+    groupGridState: LazyGridState,
+    pendingScroll: GridScroll?,
+    onPendingScrollConsumed: () -> Unit,
     scanning: Boolean,
     scanError: String?,
     imageLoader: ImageLoader,
@@ -2641,6 +2723,7 @@ private fun PhotosScreen(
     var groupMenuOpen by remember { mutableStateOf(false) }
     var overflowOpen by remember { mutableStateOf(false) }
     var gridDialogOpen by remember { mutableStateOf(false) }
+    var groupGridDialogOpen by remember { mutableStateOf(false) }
     var sortDialogOpen by remember { mutableStateOf(false) }
     var moveDialogOpen by remember { mutableStateOf(false) }
     var coverTarget by remember { mutableStateOf<ScannedPhoto?>(null) }
@@ -2732,7 +2815,23 @@ private fun PhotosScreen(
     val selectedGroupPhotos = remember(groups, selectedGroups) {
         groups.filter { it.first in selectedGroups }.flatMap { it.second }
     }
-    val gridState = rememberLazyGridState()
+    LaunchedEffect(
+        pendingScroll,
+        groupMode,
+        groupLayout,
+        gridState.layoutInfo.totalItemsCount,
+        groupGridState.layoutInfo.totalItemsCount,
+    ) {
+        val pending = pendingScroll ?: return@LaunchedEffect
+        val target = if (pending.groupCards) groupGridState else gridState
+        val count = target.layoutInfo.totalItemsCount
+        if (count <= 0) return@LaunchedEffect
+        target.scrollToItem(
+            pending.index.coerceIn(0, count - 1),
+            pending.offset,
+        )
+        onPendingScrollConsumed()
+    }
     val scrubberLabels = remember(visiblePhotos, groupMode, groups) {
         val labels = mutableListOf<Pair<Int, Int>?>()
         labels += null
@@ -3166,6 +3265,20 @@ private fun PhotosScreen(
                                     gridDialogOpen = true
                                 },
                             )
+                            if (showGroupCards) {
+                                DropdownMenuItem(
+                                    text = {
+                                        Text(stringResource(R.string.action_group_columns))
+                                    },
+                                    leadingIcon = {
+                                        Icon(Icons.Default.GridView, contentDescription = null)
+                                    },
+                                    onClick = {
+                                        overflowOpen = false
+                                        groupGridDialogOpen = true
+                                    },
+                                )
+                            }
                             DropdownMenuItem(
                                 text = { Text(stringResource(R.string.settings_rescan)) },
                                 leadingIcon = {
@@ -3293,13 +3406,46 @@ private fun PhotosScreen(
                 }
             }
 
-            showGroupCards -> LazyVerticalGrid(
-                columns = GridCells.Fixed(2),
-                modifier = Modifier.fillMaxSize().weight(1f),
-                contentPadding = PaddingValues(12.dp),
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
+            showGroupCards -> {
+                val currentGroupColumns by rememberUpdatedState(groupColumns)
+                val currentOnGroupColumnsChange by rememberUpdatedState(onGroupColumnsChange)
+                val groupPinch = remember { GridPinchController(2, 4) }
+                LazyVerticalGrid(
+                    columns = GridCells.Fixed(groupColumns),
+                    state = groupGridState,
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .weight(1f)
+                        .pointerInput(groupMode) {
+                            awaitEachGesture {
+                                awaitFirstDown(requireUnconsumed = false)
+                                groupPinch.begin()
+                                do {
+                                    val event = awaitPointerEvent(PointerEventPass.Initial)
+                                    if (event.changes.count { it.pressed } >= 2) {
+                                        val zoom = event.calculateZoom()
+                                        if (zoom != 1f) {
+                                            val next = groupPinch.next(
+                                                currentColumns = currentGroupColumns,
+                                                zoom = zoom,
+                                            )
+                                            if (next != null) {
+                                                currentOnGroupColumnsChange(next)
+                                            }
+                                            event.changes.forEach { change ->
+                                                if (change.position != change.previousPosition) {
+                                                    change.consume()
+                                                }
+                                            }
+                                        }
+                                    }
+                                } while (event.changes.any { it.pressed })
+                            }
+                        },
+                    contentPadding = PaddingValues(12.dp),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
                 items(groups, key = { it.first }) { (groupTitle, items) ->
                     val eventCover = if (groupMode == GroupMode.Event) {
                         events.firstOrNull { it.name == groupTitle }?.coverUri
@@ -3345,14 +3491,13 @@ private fun PhotosScreen(
                         },
                     )
                 }
+                }
             }
 
             else -> {
                 val currentColumns by rememberUpdatedState(gridColumns)
                 val currentOnColumnsChange by rememberUpdatedState(onGridColumnsChange)
-                var pinchAccumulator by remember { mutableFloatStateOf(1f) }
-                var lastGridStepAt by remember { mutableLongStateOf(0L) }
-                var stepsInGesture by remember { mutableIntStateOf(0) }
+                val pinch = remember { GridPinchController(2, 6) }
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
@@ -3360,34 +3505,18 @@ private fun PhotosScreen(
                         .pointerInput(gridModel) {
                             awaitEachGesture {
                                 awaitFirstDown(requireUnconsumed = false)
-                                pinchAccumulator = 1f
-                                stepsInGesture = 0
+                                pinch.begin()
                                 do {
                                     val event = awaitPointerEvent(PointerEventPass.Initial)
                                     if (event.changes.count { it.pressed } >= 2) {
                                         val zoom = event.calculateZoom()
                                         if (zoom != 1f) {
-                                            pinchAccumulator *= zoom
-                                            val up = if (stepsInGesture == 0) 1.10f else 1.20f
-                                            val down = if (stepsInGesture == 0) 0.90f else 0.80f
-                                            val next = when {
-                                                pinchAccumulator >= up && currentColumns > 2 ->
-                                                    currentColumns - 1
-
-                                                pinchAccumulator <= down && currentColumns < 6 ->
-                                                    currentColumns + 1
-
-                                                else -> null
-                                            }
-                                            val now = System.currentTimeMillis()
-                                            if (
-                                                next != null &&
-                                                !gridFlight.animating &&
-                                                now - lastGridStepAt >= 220L
-                                            ) {
-                                                lastGridStepAt = now
-                                                stepsInGesture++
-                                                pinchAccumulator = 1f
+                                            val next = pinch.next(
+                                                currentColumns = currentColumns,
+                                                zoom = zoom,
+                                                canStep = !gridFlight.animating,
+                                            )
+                                            if (next != null) {
                                                 gridFlight.start(
                                                     columns = currentColumns,
                                                     targetColumns = next,
@@ -3402,8 +3531,6 @@ private fun PhotosScreen(
                                         }
                                     }
                                 } while (event.changes.any { it.pressed })
-                                pinchAccumulator = 1f
-                                stepsInGesture = 0
                             }
                         },
                 ) {
@@ -3565,6 +3692,29 @@ private fun PhotosScreen(
             dismissButton = {
                 TextButton(onClick = { coverTarget = null }) {
                     Text(stringResource(R.string.cancel))
+                }
+            },
+        )
+    }
+
+    if (groupGridDialogOpen) {
+        AlertDialog(
+            onDismissRequest = { groupGridDialogOpen = false },
+            title = { Text(stringResource(R.string.action_group_columns)) },
+            text = {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    listOf(2, 3, 4).forEach { columns ->
+                        FilterChip(
+                            selected = groupColumns == columns,
+                            onClick = { onGroupColumnsChange(columns) },
+                            label = { Text(columns.toString()) },
+                        )
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { groupGridDialogOpen = false }) {
+                    Text(stringResource(R.string.settings_close))
                 }
             },
         )
