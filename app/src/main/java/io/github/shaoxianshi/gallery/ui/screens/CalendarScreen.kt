@@ -1,5 +1,6 @@
 package io.github.shaoxianshi.gallery.ui.screens
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -16,7 +17,11 @@ import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material3.Card
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -48,13 +53,14 @@ import java.time.format.TextStyle
 import java.time.temporal.TemporalAdjusters
 import java.util.Locale
 
-private enum class CalendarLevel { Week, Month, Year }
+enum class CalendarLevel { Week, Month, Year }
 
 @Composable
 fun CalendarScreen(
     photos: List<ScannedPhoto>,
     imageLoader: ImageLoader,
     onOpenDay: (LocalDate) -> Unit,
+    onExit: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     var monthText by rememberSaveable { mutableStateOf(YearMonth.now().toString()) }
@@ -73,16 +79,37 @@ fun CalendarScreen(
     val today = LocalDate.now()
     val locale = LocalLocale.current.platformLocale
 
+    fun stepUp() {
+        when (level) {
+            CalendarLevel.Week -> levelName = CalendarLevel.Month.name
+            CalendarLevel.Month -> levelName = CalendarLevel.Year.name
+            CalendarLevel.Year -> onExit()
+        }
+    }
+
+    BackHandler { stepUp() }
+
     Column(
         modifier = modifier
             .fillMaxSize()
             .padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        Text(
-            text = stringResource(R.string.calendar_title),
-            style = MaterialTheme.typography.headlineSmall,
-        )
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            IconButton(onClick = { stepUp() }) {
+                Icon(
+                    imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                    contentDescription = stringResource(R.string.calendar_back),
+                )
+            }
+            Text(
+                text = stringResource(R.string.calendar_title),
+                style = MaterialTheme.typography.headlineSmall,
+            )
+        }
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,

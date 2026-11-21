@@ -51,6 +51,7 @@
     <string name="search_scope_level">当前层</string>
 
     <string name="calendar_title">日历</string>
+    <string name="calendar_back">上一级</string>
     <string name="calendar_month">%1$d 年 %2$d 月</string>
     <string name="calendar_week_range">%1$d/%2$d – %3$d/%4$d</string>
     <string name="calendar_week_view">周</string>
@@ -168,6 +169,8 @@
     <string name="event_set_cover">设置事件封面</string>
     <string name="event_cover_done">已设置事件封面</string>
     <string name="event_cover_need_event">先为这个分组创建事件</string>
+    <string name="event_select_one_group">请选择一个分组</string>
+    <string name="groups_selected">%1$d 个分组</string>
     <string name="event_none">还没有事件</string>
     <string name="event_choose">选择事件</string>
 </resources>

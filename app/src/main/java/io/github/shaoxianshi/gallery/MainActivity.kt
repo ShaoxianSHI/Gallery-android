@@ -25,6 +25,7 @@ import androidx.annotation.StringRes
 import androidx.core.content.ContextCompat
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -60,8 +61,10 @@ import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.Sort
 import androidx.compose.material.icons.filled.AddCircle
 import androidx.compose.material.icons.filled.CalendarMonth
@@ -70,6 +73,7 @@ import androidx.compose.material.icons.filled.CameraAlt
 import androidx.compose.material.icons.filled.Category
 import androidx.compose.material.icons.filled.Celebration
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Delete
@@ -149,6 +153,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -324,6 +329,31 @@ private fun photoMatchesGroup(photo: ScannedPhoto, mode: GroupMode, key: String)
     return mode == GroupMode.None || groupKeyOf(photo, mode) == key
 }
 
+private fun isUnknownGroupKey(mode: GroupMode, key: String): Boolean {
+    return when (mode) {
+        GroupMode.Camera -> key == "未知相机"
+        GroupMode.Lens -> key == "未知镜头"
+        GroupMode.Place -> key == "未知地点"
+        GroupMode.Region -> key == "未知地区"
+        GroupMode.Event -> key == "未分组事件"
+        GroupMode.Format -> key.isBlank()
+        GroupMode.None, GroupMode.Date, GroupMode.Folder -> false
+    }
+}
+
+private fun sortedGroups(
+    mode: GroupMode,
+    groups: List<Pair<String, List<ScannedPhoto>>>,
+): List<Pair<String, List<ScannedPhoto>>> {
+    return if (mode == GroupMode.Date) {
+        groups.sortedByDescending { it.first }
+    } else {
+        groups.sortedWith(
+            compareBy({ isUnknownGroupKey(mode, it.first) }, { it.first }),
+        )
+    }
+}
+
 private data class DeleteRequest(
     val photos: List<ScannedPhoto>,
     val trashIntent: IntentSender?,
@@ -357,6 +387,8 @@ fun GalleryApp() {
     var lastScanAt by remember { mutableStateOf(0L) }
     var viewerInitialInfo by remember { mutableStateOf(false) }
     var selectedPaths by remember { mutableStateOf<Set<String>>(emptySet()) }
+    var selectedGroupKeys by remember { mutableStateOf<Set<String>>(emptySet()) }
+    var returnToCalendarOnBack by remember { mutableStateOf(false) }
     var groupLayoutName by rememberSaveable { mutableStateOf(GroupLayout.Sections.name) }
     var selectedGroupModeName by rememberSaveable { mutableStateOf<String?>(null) }
     var selectedGroupKey by rememberSaveable { mutableStateOf<String?>(null) }
@@ -369,6 +401,9 @@ fun GalleryApp() {
     var editingEvent by remember { mutableStateOf<EventEntity?>(null) }
     var assignEventRequest by remember { mutableStateOf<List<ScannedPhoto>?>(null) }
     var pendingEventGroup by remember { mutableStateOf<Pair<GroupMode, String>?>(null) }
+    var pendingEventGroups by remember {
+        mutableStateOf<List<Pair<GroupMode, String>>>(emptyList())
+    }
     var eventNamePrefill by remember { mutableStateOf("") }
     val page = Page.valueOf(pageName)
 
@@ -434,13 +469,43 @@ fun GalleryApp() {
 
         else -> null
     }
-    // 返回键：先退出多选，再退出非照片页。选中状态放在这一层，避免页面内 BackHandler
-    // 与弹出菜单的焦点竞争，保证“全选之后按返回”一定会先清掉选择。
-    BackHandler(enabled = selectedPaths.isNotEmpty() || page != Page.Photos) {
-        if (selectedPaths.isNotEmpty()) {
-            selectedPaths = emptySet()
-        } else {
-            pageName = Page.Photos.name
+    // 返回键按层级栈走：照片多选 → 分组多选 → 分组内部 → 其他页面。
+    BackHandler(
+        enabled = selectedPaths.isNotEmpty() ||
+            selectedGroupKeys.isNotEmpty() ||
+            selectedGroupKey != null ||
+            returnToCalendarOnBack ||
+            page != Page.Photos,
+    ) {
+        when {
+            selectedPaths.isNotEmpty() -> selectedPaths = emptySet()
+            selectedGroupKeys.isNotEmpty() -> selectedGroupKeys = emptySet()
+            selectedGroupKey != null -> {
+                selectedGroupModeName = null
+                selectedGroupKey = null
+                folderFilter = null
+                dateFilter = null
+                eventFilterName = null
+                facetFilterModeName = null
+                facetFilterKey = null
+                placeOnly = false
+                kindFilter = MediaKind.All
+                groupLayoutName = GroupLayout.Groups.name
+            }
+
+            returnToCalendarOnBack -> {
+                folderFilter = null
+                dateFilter = null
+                eventFilterName = null
+                facetFilterModeName = null
+                facetFilterKey = null
+                placeOnly = false
+                kindFilter = MediaKind.All
+                returnToCalendarOnBack = false
+                pageName = Page.Calendar.name
+            }
+
+            else -> pageName = Page.Photos.name
         }
     }
 
@@ -1064,6 +1129,10 @@ fun GalleryApp() {
         if (name.isBlank()) return
         val targets = when {
             assignEventRequest != null -> assignEventRequest.orEmpty()
+            pendingEventGroups.isNotEmpty() -> pendingEventGroups.flatMap { (mode, key) ->
+                photos.filter { photoMatchesGroup(it, mode, key) }
+            }
+
             pendingEventGroup != null -> {
                 val (mode, key) = pendingEventGroup!!
                 photos.filter { photoMatchesGroup(it, mode, key) }
@@ -1099,6 +1168,7 @@ fun GalleryApp() {
             events = withContext(Dispatchers.IO) { photoDao.events() }
             assignEventRequest = null
             pendingEventGroup = null
+            pendingEventGroups = emptyList()
             toast(R.string.event_saved)
         }
     }
@@ -1178,6 +1248,7 @@ fun GalleryApp() {
     fun clearGroupFilter() {
         selectedGroupModeName = null
         selectedGroupKey = null
+        selectedGroupKeys = emptySet()
         folderFilter = null
         dateFilter = null
         eventFilterName = null
@@ -1185,11 +1256,13 @@ fun GalleryApp() {
         facetFilterKey = null
         placeOnly = false
         kindFilter = MediaKind.All
+        returnToCalendarOnBack = false
     }
 
     fun openGroup(mode: GroupMode, key: String) {
         selectedGroupModeName = mode.name
         selectedGroupKey = key
+        selectedGroupKeys = emptySet()
         groupLayoutName = GroupLayout.Sections.name
         folderFilter = null
         dateFilter = null
@@ -1243,6 +1316,18 @@ fun GalleryApp() {
         }
     }
 
+    fun editEventForGroups(mode: GroupMode, keys: Set<String>) {
+        if (keys.isEmpty()) return
+        if (keys.size == 1) {
+            editEventForGroup(mode, keys.first())
+        } else {
+            pendingEventGroup = null
+            pendingEventGroups = keys.map { mode to it }
+            eventNamePrefill = ""
+            showNewEvent = true
+        }
+    }
+
     fun setCoverForGroup(mode: GroupMode, key: String) {
         val name = eventNameForGroup(mode, key)
         val event = events.firstOrNull { it.name == name }
@@ -1253,6 +1338,16 @@ fun GalleryApp() {
         val cover = photos.firstOrNull { photoMatchesGroup(it, mode, key) } ?: return
         setEventCover(event, cover.uri.toString())
     }
+
+    fun setCoverForGroups(mode: GroupMode, keys: Set<String>) {
+        if (keys.size != 1) {
+            toast(R.string.event_select_one_group)
+            return
+        }
+        setCoverForGroup(mode, keys.first())
+    }
+
+    val pageStateHolder = rememberSaveableStateHolder()
 
     ModalNavigationDrawer(
         drawerState = drawerState,
@@ -1280,6 +1375,7 @@ fun GalleryApp() {
                 onSelect = { entry ->
                     drawerEntry = entry
                     selectedPaths = emptySet()
+                    returnToCalendarOnBack = false
                     clearGroupFilter()
                     kindFilter = MediaKind.All
                     placeOnly = false
@@ -1370,7 +1466,10 @@ fun GalleryApp() {
                             selected = selectedNavKey == item.key,
                             onClick = {
                                 when (item.page) {
-                                    Page.Calendar -> pageName = Page.Calendar.name
+                                    Page.Calendar -> {
+                                        returnToCalendarOnBack = false
+                                        pageName = Page.Calendar.name
+                                    }
                                     Page.Photos -> {
                                         pageName = Page.Photos.name
                                         selectedPaths = emptySet()
@@ -1393,6 +1492,7 @@ fun GalleryApp() {
             }
         },
     ) { padding ->
+        pageStateHolder.SaveableStateProvider(page.name) {
         when (page) {
             Page.Photos -> PhotosScreen(
                 libraryUri = libraryUri,
@@ -1400,6 +1500,8 @@ fun GalleryApp() {
                 photos = photos,
                 selected = selectedPaths,
                 onSelectedChange = { selectedPaths = it },
+                selectedGroups = selectedGroupKeys,
+                onSelectedGroupsChange = { selectedGroupKeys = it },
                 folderFilter = folderFilter,
                 dateFilter = dateFilter,
                 kindFilter = kindFilter,
@@ -1436,6 +1538,8 @@ fun GalleryApp() {
                 onOpenGroup = { mode, key -> openGroup(mode, key) },
                 onEditEventGroup = { mode, key -> editEventForGroup(mode, key) },
                 onSetEventCoverGroup = { mode, key -> setCoverForGroup(mode, key) },
+                onEditEventGroups = { mode, keys -> editEventForGroups(mode, keys) },
+                onSetEventCoverGroups = { mode, keys -> setCoverForGroups(mode, keys) },
                 onBackToGroups = {
                     clearGroupFilter()
                     groupLayoutName = GroupLayout.Groups.name
@@ -1482,8 +1586,10 @@ fun GalleryApp() {
                 onOpenDay = { day ->
                     dateFilter = day
                     folderFilter = null
+                    returnToCalendarOnBack = true
                     pageName = Page.Photos.name
                 },
+                onExit = { pageName = Page.Photos.name },
                 modifier = Modifier
                     .fillMaxSize()
                     .padding(padding),
@@ -1508,6 +1614,7 @@ fun GalleryApp() {
             )
 
         }
+    }
     }
     }
 
@@ -1948,6 +2055,8 @@ private fun PhotosScreen(
     photos: List<ScannedPhoto>,
     selected: Set<String>,
     onSelectedChange: (Set<String>) -> Unit,
+    selectedGroups: Set<String>,
+    onSelectedGroupsChange: (Set<String>) -> Unit,
     folderFilter: String?,
     dateFilter: LocalDate?,
     kindFilter: MediaKind,
@@ -1976,6 +2085,8 @@ private fun PhotosScreen(
     onOpenGroup: (GroupMode, String) -> Unit,
     onEditEventGroup: (GroupMode, String) -> Unit,
     onSetEventCoverGroup: (GroupMode, String) -> Unit,
+    onEditEventGroups: (GroupMode, Set<String>) -> Unit,
+    onSetEventCoverGroups: (GroupMode, Set<String>) -> Unit,
     onBackToGroups: () -> Unit,
     onOpenPhoto: (List<ScannedPhoto>, Int) -> Unit,
     onShowInfo: (ScannedPhoto) -> Unit,
@@ -2088,7 +2199,10 @@ private fun PhotosScreen(
                 .sortedBy { it.first }
 
             GroupMode.None -> emptyList()
-        }
+        }.let { sortedGroups(groupMode, it) }
+    }
+    val selectedGroupPhotos = remember(groups, selectedGroups) {
+        groups.filter { it.first in selectedGroups }.flatMap { it.second }
     }
     val gridState = rememberLazyGridState()
     val scrubberLabels = remember(visiblePhotos, groupMode, groups) {
@@ -2124,6 +2238,12 @@ private fun PhotosScreen(
     }
     val title = when {
         selected.isNotEmpty() -> stringResource(R.string.selected_count, selected.size)
+        selectedGroups.isNotEmpty() -> if (selectedGroups.size == 1) {
+            selectedGroups.first()
+        } else {
+            stringResource(R.string.groups_selected, selectedGroups.size)
+        }
+
         openedGroup != null -> openedGroup.second
         else -> probe?.displayName ?: stringResource(R.string.photos_title)
     }
@@ -2176,10 +2296,28 @@ private fun PhotosScreen(
                     .padding(horizontal = 4.dp, vertical = 4.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                IconButton(onClick = onOpenDrawer) {
+                IconButton(
+                    onClick = {
+                        when {
+                            selectedGroups.isNotEmpty() -> onSelectedGroupsChange(emptySet())
+                            openedGroup != null -> onBackToGroups()
+                            else -> onOpenDrawer()
+                        }
+                    },
+                ) {
                     Icon(
-                        imageVector = Icons.Default.Menu,
-                        contentDescription = stringResource(R.string.drawer_open),
+                        imageVector = if (selectedGroups.isNotEmpty() || openedGroup != null) {
+                            Icons.AutoMirrored.Filled.ArrowBack
+                        } else {
+                            Icons.Default.Menu
+                        },
+                        contentDescription = when {
+                            selectedGroups.isNotEmpty() ->
+                                stringResource(R.string.selection_cancel)
+
+                            openedGroup != null -> stringResource(R.string.menu_back_groups)
+                            else -> stringResource(R.string.drawer_open)
+                        },
                     )
                 }
                 Text(
@@ -2192,6 +2330,29 @@ private fun PhotosScreen(
                         .padding(horizontal = 4.dp),
                 )
                 when {
+                    selectedGroups.isNotEmpty() -> {
+                        IconButton(
+                            onClick = {
+                                onEditEventGroups(groupMode, selectedGroups)
+                            },
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Edit,
+                                contentDescription = stringResource(R.string.event_edit_title),
+                            )
+                        }
+                        IconButton(
+                            onClick = {
+                                onSetEventCoverGroups(groupMode, selectedGroups)
+                            },
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Wallpaper,
+                                contentDescription = stringResource(R.string.event_set_cover),
+                            )
+                        }
+                    }
+
                     selected.isNotEmpty() -> {
                         IconButton(onClick = { onShareMany(selectedPhotos) }) {
                             Icon(
@@ -2250,7 +2411,7 @@ private fun PhotosScreen(
                             },
                         ) {
                             Icon(
-                                imageVector = Icons.Default.SelectAll,
+                                imageVector = Icons.Default.CheckCircle,
                                 contentDescription = stringResource(R.string.selection_all),
                             )
                         }
@@ -2301,11 +2462,42 @@ private fun PhotosScreen(
                             },
                         )
                         HorizontalDivider()
-                        if (selected.isNotEmpty()) {
+                        if (selectedGroups.isNotEmpty()) {
+                            DropdownMenuItem(
+                                text = { Text(stringResource(R.string.menu_share_group)) },
+                                leadingIcon = {
+                                    Icon(Icons.Default.Share, contentDescription = null)
+                                },
+                                onClick = {
+                                    overflowOpen = false
+                                    onShareMany(selectedGroupPhotos)
+                                },
+                            )
+                            DropdownMenuItem(
+                                text = { Text(stringResource(R.string.selection_cancel)) },
+                                leadingIcon = {
+                                    Icon(Icons.Default.Close, contentDescription = null)
+                                },
+                                onClick = {
+                                    overflowOpen = false
+                                    onSelectedGroupsChange(emptySet())
+                                },
+                            )
+                            DropdownMenuItem(
+                                text = { Text(stringResource(R.string.settings_rescan)) },
+                                leadingIcon = {
+                                    Icon(Icons.Default.Refresh, contentDescription = null)
+                                },
+                                onClick = {
+                                    overflowOpen = false
+                                    onScan()
+                                },
+                            )
+                        } else if (selected.isNotEmpty()) {
                             DropdownMenuItem(
                                 text = { Text(stringResource(R.string.selection_all)) },
                                 leadingIcon = {
-                                    Icon(Icons.Default.SelectAll, contentDescription = null)
+                                    Icon(Icons.Default.CheckCircle, contentDescription = null)
                                 },
                                 onClick = {
                                     overflowOpen = false
@@ -2558,6 +2750,16 @@ private fun PhotosScreen(
                         null
                     }
                     GroupCard(
+                        selected = groupTitle in selectedGroups,
+                        onLongClick = {
+                            onSelectedGroupsChange(
+                                if (groupTitle in selectedGroups) {
+                                    selectedGroups - groupTitle
+                                } else {
+                                    selectedGroups + groupTitle
+                                },
+                            )
+                        },
                         title = when {
                             groupMode == GroupMode.Folder && groupTitle.isBlank() ->
                                 stringResource(R.string.folders_root)
@@ -2570,7 +2772,19 @@ private fun PhotosScreen(
                         count = items.size,
                         cover = eventCover ?: items.firstOrNull(),
                         imageLoader = imageLoader,
-                        onClick = { onOpenGroup(groupMode, groupTitle) },
+                        onClick = {
+                            if (selectedGroups.isNotEmpty()) {
+                                onSelectedGroupsChange(
+                                    if (groupTitle in selectedGroups) {
+                                        selectedGroups - groupTitle
+                                    } else {
+                                        selectedGroups + groupTitle
+                                    },
+                                )
+                            } else {
+                                onOpenGroup(groupMode, groupTitle)
+                            }
+                        },
                     )
                 }
             }
@@ -2813,9 +3027,39 @@ private fun GroupCard(
     count: Int,
     cover: ScannedPhoto?,
     imageLoader: ImageLoader,
+    selected: Boolean,
     onClick: () -> Unit,
+    onLongClick: () -> Unit,
 ) {
-    Card(onClick = onClick) {
+    Card(
+        modifier = Modifier.combinedClickable(
+            onClick = onClick,
+            onLongClick = onLongClick,
+        ),
+        border = if (selected) {
+            BorderStroke(2.dp, MaterialTheme.colorScheme.primary)
+        } else {
+            null
+        },
+    ) {
+        Box {
+        if (selected) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .aspectRatio(1.4f)
+                    .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.12f)),
+            )
+            Icon(
+                imageVector = Icons.Default.CheckCircle,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.primary,
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .padding(8.dp)
+                    .size(24.dp),
+            )
+        }
         Column {
             if (cover != null) {
                 AsyncImage(
@@ -2849,6 +3093,7 @@ private fun GroupCard(
                     style = MaterialTheme.typography.bodySmall,
                 )
             }
+        }
         }
     }
 }
