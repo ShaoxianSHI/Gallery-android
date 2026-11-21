@@ -269,6 +269,29 @@ private enum class Page {
     Search,
 }
 
+/**
+ * 照片页当前层的一份快照。层级栈只存“父层”，当前层仍由现有状态变量表示；
+ * 进入分组/日历某天时压栈，返回或清除筛选时恢复父层。
+ */
+private data class PhotoLevel(
+    val pageName: String,
+    val folderFilter: String?,
+    val dateFilter: LocalDate?,
+    val kindFilter: MediaKind,
+    val favoriteOnly: Boolean,
+    val placeOnly: Boolean,
+    val eventFilterName: String?,
+    val facetFilterModeName: String?,
+    val facetFilterKey: String?,
+    val selectedGroupModeName: String?,
+    val selectedGroupKey: String?,
+    val groupLayoutName: String,
+    val groupIndex: Int,
+    val sortIndex: Int,
+    val returnToCalendarOnBack: Boolean,
+    val drawerEntry: DrawerEntry,
+)
+
 /** 底部导航项：桌面端能用来“分组”的字段都可以放到这里。 */
 private enum class NavItem(
     @param:StringRes val label: Int,
@@ -406,7 +429,9 @@ fun GalleryApp() {
     var kindFilter by remember { mutableStateOf(MediaKind.All) }
     var placeOnly by remember { mutableStateOf(false) }
     var drawerEntry by remember { mutableStateOf(DrawerEntry.AllMedia) }
+    var levelStack by remember { mutableStateOf<List<PhotoLevel>>(emptyList()) }
     val drawerState = rememberDrawerState(DrawerValue.Closed)
+
     var pendingPermissionDelete by remember { mutableStateOf<List<ScannedPhoto>>(emptyList()) }
     var lastScanAt by remember { mutableStateOf(0L) }
     var viewerInitialInfo by remember { mutableStateOf(false) }
@@ -422,6 +447,56 @@ fun GalleryApp() {
     var facetFilterModeName by remember { mutableStateOf<String?>(null) }
     var facetFilterKey by remember { mutableStateOf<String?>(null) }
     var eventFilterName by remember { mutableStateOf<String?>(null) }
+    fun currentLevel(): PhotoLevel = PhotoLevel(
+        pageName = pageName,
+        folderFilter = folderFilter,
+        dateFilter = dateFilter,
+        kindFilter = kindFilter,
+        favoriteOnly = favoriteOnly,
+        placeOnly = placeOnly,
+        eventFilterName = eventFilterName,
+        facetFilterModeName = facetFilterModeName,
+        facetFilterKey = facetFilterKey,
+        selectedGroupModeName = selectedGroupModeName,
+        selectedGroupKey = selectedGroupKey,
+        groupLayoutName = groupLayoutName,
+        groupIndex = groupIndex,
+        sortIndex = sortIndex,
+        returnToCalendarOnBack = returnToCalendarOnBack,
+        drawerEntry = drawerEntry,
+    )
+
+    fun pushLevel() {
+        levelStack = levelStack + currentLevel()
+    }
+
+    fun restoreLevel(level: PhotoLevel) {
+        pageName = level.pageName
+        folderFilter = level.folderFilter
+        dateFilter = level.dateFilter
+        kindFilter = level.kindFilter
+        favoriteOnly = level.favoriteOnly
+        placeOnly = level.placeOnly
+        eventFilterName = level.eventFilterName
+        facetFilterModeName = level.facetFilterModeName
+        facetFilterKey = level.facetFilterKey
+        selectedGroupModeName = level.selectedGroupModeName
+        selectedGroupKey = level.selectedGroupKey
+        groupLayoutName = level.groupLayoutName
+        groupIndex = level.groupIndex
+        sortIndex = level.sortIndex
+        returnToCalendarOnBack = level.returnToCalendarOnBack
+        drawerEntry = level.drawerEntry
+    }
+
+    fun popLevel(): Boolean {
+        val parent = levelStack.lastOrNull() ?: return false
+        levelStack = levelStack.dropLast(1)
+        restoreLevel(parent)
+        selectedPaths = emptySet()
+        selectedGroupKeys = emptySet()
+        return true
+    }
     var events by remember { mutableStateOf<List<EventEntity>>(emptyList()) }
     var showNewEvent by remember { mutableStateOf(false) }
     var showEditEvents by remember { mutableStateOf(false) }
@@ -488,9 +563,11 @@ fun GalleryApp() {
         navConfig.tabs.mapNotNull(NavItem::byKey)
             .ifEmpty { listOf(NavItem.All) }
     }
-    val selectedNavKey = when (page) {
-        Page.Calendar -> NavigationConfig.CALENDAR
-        Page.Photos -> NavItem.entries.firstOrNull {
+    val selectedNavKey = when {
+        page == Page.Calendar -> NavigationConfig.CALENDAR
+        page == Page.Photos && levelStack.any { it.pageName == Page.Calendar.name } ->
+            NavigationConfig.CALENDAR
+        page == Page.Photos -> NavItem.entries.firstOrNull {
             it.group == GroupMode.entries[groupIndex] && it.key in navConfig.tabs
         }?.key
 
@@ -500,6 +577,7 @@ fun GalleryApp() {
     BackHandler(
         enabled = selectedPaths.isNotEmpty() ||
             selectedGroupKeys.isNotEmpty() ||
+            levelStack.isNotEmpty() ||
             selectedGroupKey != null ||
             returnToCalendarOnBack ||
             page != Page.Photos,
@@ -507,6 +585,7 @@ fun GalleryApp() {
         when {
             selectedPaths.isNotEmpty() -> selectedPaths = emptySet()
             selectedGroupKeys.isNotEmpty() -> selectedGroupKeys = emptySet()
+            levelStack.isNotEmpty() -> popLevel()
             selectedGroupKey != null -> {
                 selectedGroupModeName = null
                 selectedGroupKey = null
@@ -1297,8 +1376,13 @@ fun GalleryApp() {
         returnToCalendarOnBack = false
     }
 
+    fun clearFiltersOrPop() {
+        if (!popLevel()) clearGroupFilter()
+    }
+
     fun openCalendarDay(day: LocalDate) {
         clearGroupFilter()
+        pushLevel()
         favoriteOnly = false
         selectedPaths = emptySet()
         sortIndex = PhotoSort.Date.ordinal
@@ -1311,6 +1395,7 @@ fun GalleryApp() {
     }
 
     fun openGroup(mode: GroupMode, key: String) {
+        pushLevel()
         selectedGroupModeName = mode.name
         selectedGroupKey = key
         selectedGroupKeys = emptySet()
@@ -1443,7 +1528,7 @@ fun GalleryApp() {
                 onClearFilters = {
                     closeDrawer()
                     favoriteOnly = false
-                    clearGroupFilter()
+                    clearFiltersOrPop()
                 },
                 onRescan = {
                     closeDrawer()
@@ -1462,6 +1547,7 @@ fun GalleryApp() {
                     showSettings = true
                 },
                 onSelect = { entry ->
+                    levelStack = emptyList()
                     drawerEntry = entry
                     selectedPaths = emptySet()
                     returnToCalendarOnBack = false
@@ -1559,6 +1645,7 @@ fun GalleryApp() {
                         NavigationBarItem(
                             selected = selectedNavKey == item.key,
                             onClick = {
+                                levelStack = emptyList()
                                 when (item.page) {
                                     Page.Calendar -> {
                                         returnToCalendarOnBack = false
@@ -1628,17 +1715,22 @@ fun GalleryApp() {
                 scanError = scanError,
                 imageLoader = imageLoader,
                 onOpenDrawer = { openDrawer() },
-                onOpenSearch = { pageName = Page.Search.name },
+                onOpenSearch = {
+                    pushLevel()
+                    pageName = Page.Search.name
+                },
                 onPick = { picker.launch(null) },
-                onClearFilters = { clearGroupFilter() },
+                onClearFilters = { clearFiltersOrPop() },
                 onOpenGroup = { mode, key -> openGroup(mode, key) },
                 onEditEventGroup = { mode, key -> editEventForGroup(mode, key) },
                 onSetEventCoverGroup = { mode, key -> setCoverForGroup(mode, key) },
                 onEditEventGroups = { mode, keys -> editEventForGroups(mode, keys) },
                 onSetEventCover = { event, uri -> setEventCover(event, uri) },
                 onBackToGroups = {
-                    clearGroupFilter()
-                    groupLayoutName = GroupLayout.Groups.name
+                    if (!popLevel()) {
+                        clearGroupFilter()
+                        groupLayoutName = GroupLayout.Groups.name
+                    }
                 },
                 onOpenPhoto = { list, index ->
                     selectedPaths = emptySet()
@@ -1667,6 +1759,7 @@ fun GalleryApp() {
                 imageLoader = imageLoader,
                 albumCovers = probe?.sharedConfig?.albumCovers.orEmpty(),
                 onOpenFolder = { folder ->
+                    pushLevel()
                     folderFilter = folder
                     dateFilter = null
                     pageName = Page.Photos.name
@@ -1681,7 +1774,10 @@ fun GalleryApp() {
                 imageLoader = imageLoader,
                 onOpenDay = { day -> openCalendarDay(day) },
                 onOpenDrawer = { openDrawer() },
-                onExit = { pageName = Page.Photos.name },
+                onExit = {
+                    levelStack = emptyList()
+                    pageName = Page.Photos.name
+                },
                 modifier = Modifier
                     .fillMaxSize()
                     .padding(padding),
