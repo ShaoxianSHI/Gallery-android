@@ -43,7 +43,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
@@ -71,6 +71,7 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Description
+import androidx.compose.material.icons.filled.DriveFileRenameOutline
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.ErrorOutline
 import androidx.compose.material.icons.filled.Folder
@@ -94,6 +95,8 @@ import androidx.compose.material.icons.filled.SelectAll
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Share
+import androidx.compose.material.icons.filled.Star
+import androidx.compose.material.icons.filled.StarBorder
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
@@ -115,6 +118,7 @@ import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.NavigationDrawerItem
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
@@ -416,6 +420,18 @@ fun GalleryApp() {
                     AppSettings.saveLastScan(context, lastScanAt)
                     withContext(Dispatchers.IO) {
                         photoDao.syncAll(structural.photos.map { it.toEntity() })
+                    }
+                    val favorites = withContext(Dispatchers.IO) {
+                        photoDao.favoriteUris().toSet()
+                    }
+                    if (favorites.isNotEmpty()) {
+                        photos = photos.map { photo ->
+                            if (photo.uri.toString() in favorites) {
+                                photo.copy(favorite = true)
+                            } else {
+                                photo
+                            }
+                        }
                     }
 
                     // 第二阶段：网格已经可用，再分批补 EXIF / GPS / 视频时长。
@@ -737,6 +753,176 @@ fun GalleryApp() {
 
     val shareMany: (List<ScannedPhoto>) -> Unit = { items ->
         sharePhotos(context, items)
+    }
+
+    fun toast(resId: Int) {
+        Toast.makeText(context, resources.getString(resId), Toast.LENGTH_SHORT).show()
+    }
+
+    val toggleFavorite: (ScannedPhoto) -> Unit = { photo ->
+        val next = !photo.favorite
+        photos = photos.map {
+            if (it.relPath == photo.relPath) it.copy(favorite = next) else it
+        }
+        viewerPhotos = viewerPhotos.map {
+            if (it.relPath == photo.relPath) it.copy(favorite = next) else it
+        }
+        scope.launch {
+            withContext(Dispatchers.IO) {
+                photoDao.setFavorite(photo.uri.toString(), next)
+            }
+        }
+    }
+
+    val renamePhoto: (ScannedPhoto, String) -> Unit = { photo, raw ->
+        val trimmed = raw.trim()
+        val extension = photo.name.substringAfterLast('.', "")
+        val newName = when {
+            trimmed.isBlank() || '/' in trimmed || '\\' in trimmed -> null
+            '.' in trimmed -> trimmed
+            extension.isNotBlank() -> "$trimmed.$extension"
+            else -> trimmed
+        }
+        when {
+            newName == null -> toast(R.string.rename_failed)
+            newName == photo.name -> Unit
+            else -> scope.launch {
+                val renamed = withContext(Dispatchers.IO) {
+                    runCatching {
+                        DocumentsContract.renameDocument(
+                            context.contentResolver,
+                            photo.uri,
+                            newName,
+                        )
+                    }.onFailure {
+                        android.util.Log.w("Gallery", "rename failed: $newName", it)
+                    }.getOrNull()
+                }
+                if (renamed == null) {
+                    toast(R.string.rename_failed)
+                    return@launch
+                }
+                val folder = photo.relPath.substringBeforeLast('/', "")
+                val newRelPath = if (folder.isEmpty()) newName else "$folder/$newName"
+                val updated = photo.copy(
+                    uri = renamed,
+                    name = newName,
+                    relPath = newRelPath,
+                    namePinyin = PinyinKey.of(newName),
+                )
+                withContext(Dispatchers.IO) {
+                    photoDao.deleteWithFts(listOf(photo.uri.toString()))
+                    photoDao.upsertEnriched(listOf(updated.toEntity()))
+                }
+                photos = photos.map {
+                    if (it.relPath == photo.relPath) updated else it
+                }
+                viewerPhotos = viewerPhotos.map {
+                    if (it.relPath == photo.relPath) updated else it
+                }
+                toast(R.string.rename_done)
+            }
+        }
+    }
+
+    fun albumParent(folder: String): Uri? {
+        return runCatching {
+            val tree = Uri.parse(libraryUri)
+            val rootId = DocumentsContract.getTreeDocumentId(tree)
+            val targetId = if (folder.isBlank()) rootId else "$rootId/$folder"
+            DocumentsContract.buildDocumentUriUsingTree(tree, targetId)
+        }.getOrNull()
+    }
+
+    val copyToAlbum: (ScannedPhoto, String) -> Unit = { photo, folder ->
+        val parent = albumParent(folder)
+        if (parent == null) {
+            toast(R.string.copy_failed)
+        } else {
+            scope.launch {
+                val copied = withContext(Dispatchers.IO) {
+                    runCatching {
+                        val resolver = context.contentResolver
+                        val created = DocumentsContract.createDocument(
+                            resolver,
+                            parent,
+                            photo.mimeType.ifBlank { "application/octet-stream" },
+                            photo.name,
+                        ) ?: return@runCatching false
+                        resolver.openInputStream(photo.uri)?.use { input ->
+                            resolver.openOutputStream(created)?.use { output ->
+                                input.copyTo(output)
+                            }
+                        } ?: return@runCatching false
+                        true
+                    }.onFailure {
+                        android.util.Log.w("Gallery", "copy failed", it)
+                    }.getOrDefault(false)
+                }
+                if (copied) {
+                    toast(R.string.copy_done)
+                    startScan()
+                } else {
+                    toast(R.string.copy_failed)
+                }
+            }
+        }
+    }
+
+    val moveToAlbum: (ScannedPhoto, String) -> Unit = { photo, folder ->
+        val parent = albumParent(folder)
+        val tree = Uri.parse(libraryUri)
+        val sourceParent = runCatching {
+            val sourceId = DocumentsContract.getDocumentId(photo.uri)
+            val sourceParentId = sourceId.substringBeforeLast('/', "")
+            if (sourceParentId.isBlank()) {
+                null
+            } else {
+                DocumentsContract.buildDocumentUriUsingTree(tree, sourceParentId)
+            }
+        }.getOrNull()
+        if (parent == null || sourceParent == null) {
+            toast(R.string.move_failed)
+        } else {
+            scope.launch {
+                val moved = withContext(Dispatchers.IO) {
+                    runCatching {
+                        DocumentsContract.moveDocument(
+                            context.contentResolver,
+                            photo.uri,
+                            sourceParent,
+                            parent,
+                        )
+                    }.getOrNull()
+                }
+                if (moved != null) {
+                    // 移动后 URI 变了，先把收藏等本地状态搬到新行，再重扫。
+                    val newRelPath = if (folder.isBlank()) {
+                        photo.name
+                    } else {
+                        "$folder/${photo.name}"
+                    }
+                    val updated = photo.copy(
+                        uri = moved,
+                        folder = folder,
+                        relPath = newRelPath,
+                    )
+                    withContext(Dispatchers.IO) {
+                        photoDao.deleteWithFts(listOf(photo.uri.toString()))
+                        photoDao.upsertEnriched(listOf(updated.toEntity()))
+                    }
+                    toast(R.string.move_done)
+                    viewerIndex = null
+                    startScan()
+                } else {
+                    toast(R.string.move_failed)
+                }
+            }
+        }
+    }
+
+    val albumOptions = remember(photos) {
+        photos.map { it.folder }.distinct().sorted()
     }
 
     ModalNavigationDrawer(
@@ -1084,6 +1270,7 @@ fun GalleryApp() {
             showShare = navConfig.viewerShare,
             showEdit = navConfig.viewerEdit,
             showDelete = navConfig.viewerDelete,
+            albumOptions = albumOptions,
             onDismiss = {
                 viewerIndex = null
                 viewerInitialInfo = false
@@ -1091,6 +1278,10 @@ fun GalleryApp() {
             onShare = { photo -> sharePhoto(context, photo) },
             onEdit = editPhoto,
             onDelete = { photo -> requestDelete(listOf(photo)) },
+            onRename = renamePhoto,
+            onToggleFavorite = toggleFavorite,
+            onCopyToAlbum = copyToAlbum,
+            onMoveToAlbum = moveToAlbum,
         )
     }
 }
@@ -2095,29 +2286,33 @@ private fun PhotoViewer(
     showShare: Boolean,
     showEdit: Boolean,
     showDelete: Boolean,
+    albumOptions: List<String>,
     onDismiss: () -> Unit,
     onShare: (ScannedPhoto) -> Unit,
     onEdit: (ScannedPhoto) -> Unit,
     onDelete: (ScannedPhoto) -> Unit,
+    onRename: (ScannedPhoto, String) -> Unit,
+    onToggleFavorite: (ScannedPhoto) -> Unit,
+    onCopyToAlbum: (ScannedPhoto, String) -> Unit,
+    onMoveToAlbum: (ScannedPhoto, String) -> Unit,
 ) {
     val start = initialIndex.coerceIn(0, photos.lastIndex)
     val pagerState = rememberPagerState(
         initialPage = start,
         pageCount = { photos.size },
     )
-    var slideshow by remember { mutableStateOf(false) }
     var showInfo by remember { mutableStateOf(initialInfo) }
+    var renameOpen by remember { mutableStateOf(false) }
+    var moreOpen by remember { mutableStateOf(false) }
+    var albumAction by remember { mutableStateOf<AlbumAction?>(null) }
     val current = photos[pagerState.currentPage]
-
-    LaunchedEffect(slideshow, pagerState.currentPage) {
-        if (slideshow) {
-            delay(3000)
-            if (pagerState.currentPage < photos.lastIndex) {
-                pagerState.animateScrollToPage(pagerState.currentPage + 1)
-            } else {
-                slideshow = false
-            }
-        }
+    val whenText = Instant.ofEpochMilli(current.displayTime)
+        .atZone(ZoneId.systemDefault())
+        .format(DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm"))
+    val sizeText = if (current.width != null && current.height != null) {
+        "${current.width} × ${current.height}"
+    } else {
+        "—"
     }
 
     Dialog(
@@ -2152,127 +2347,105 @@ private fun PhotoViewer(
                 }
             }
 
-            Row(
+            Column(
                 modifier = Modifier
                     .align(Alignment.TopCenter)
                     .fillMaxWidth()
+                    .background(Color.Black.copy(alpha = 0.45f))
                     .statusBarsPadding()
-                    .padding(12.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
+                    .padding(horizontal = 16.dp, vertical = 10.dp),
+                verticalArrangement = Arrangement.spacedBy(2.dp),
             ) {
-                IconButton(onClick = onDismiss) {
-                    Icon(
-                        imageVector = Icons.Default.Close,
-                        contentDescription = stringResource(R.string.viewer_close),
-                        tint = Color.White,
-                    )
-                }
                 Text(
-                    text = stringResource(
-                        R.string.viewer_counter,
-                        pagerState.currentPage + 1,
-                        photos.size,
-                    ),
+                    text = "${pagerState.currentPage + 1}/${photos.size}  ${current.name}",
                     color = Color.White,
-                    style = MaterialTheme.typography.bodyMedium,
+                    style = MaterialTheme.typography.titleMedium,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                 )
-                Row {
-                    IconButton(onClick = { showInfo = true }) {
-                        Icon(
-                            imageVector = Icons.Default.Info,
-                            contentDescription = stringResource(R.string.info_title),
-                            tint = Color.White,
-                        )
-                    }
-                    IconButton(onClick = { slideshow = !slideshow }) {
-                        Icon(
-                            imageVector = if (slideshow) {
-                                Icons.Default.Pause
-                            } else {
-                                Icons.Default.PlayArrow
-                            },
-                            contentDescription = stringResource(
-                                if (slideshow) R.string.viewer_pause else R.string.viewer_play,
-                            ),
-                            tint = Color.White,
-                        )
-                    }
+                Text(
+                    text = "$whenText  ·  $sizeText",
+                    color = Color.White.copy(alpha = 0.75f),
+                    style = MaterialTheme.typography.bodySmall,
+                    maxLines = 1,
+                )
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 4.dp),
+                    horizontalArrangement = Arrangement.SpaceEvenly,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
                     if (showEdit && !current.isVideo) {
-                        IconButton(onClick = { onEdit(current) }) {
-                            Icon(
-                                imageVector = Icons.Default.Edit,
-                                contentDescription = stringResource(R.string.viewer_edit),
-                                tint = Color.White,
-                            )
-                        }
+                        ViewerAction(
+                            icon = Icons.Default.Edit,
+                            label = stringResource(R.string.viewer_edit),
+                            modifier = Modifier.weight(1f),
+                            onClick = { onEdit(current) },
+                        )
+                    }
+                    ViewerAction(
+                        icon = Icons.Default.DriveFileRenameOutline,
+                        label = stringResource(R.string.viewer_rename),
+                        modifier = Modifier.weight(1f),
+                        onClick = { renameOpen = true },
+                    )
+                    ViewerAction(
+                        icon = if (current.favorite) {
+                            Icons.Default.Star
+                        } else {
+                            Icons.Default.StarBorder
+                        },
+                        label = stringResource(R.string.viewer_favorite),
+                        modifier = Modifier.weight(1f),
+                        onClick = { onToggleFavorite(current) },
+                    )
+                    if (showShare) {
+                        ViewerAction(
+                            icon = Icons.Default.Share,
+                            label = stringResource(R.string.viewer_share),
+                            modifier = Modifier.weight(1f),
+                            onClick = { onShare(current) },
+                        )
                     }
                     if (showDelete) {
-                        IconButton(onClick = { onDelete(current) }) {
-                            Icon(
-                                imageVector = Icons.Default.Delete,
-                                contentDescription = stringResource(R.string.viewer_delete),
-                                tint = Color.White,
-                            )
-                        }
+                        ViewerAction(
+                            icon = Icons.Default.Delete,
+                            label = stringResource(R.string.viewer_delete),
+                            modifier = Modifier.weight(1f),
+                            onClick = { onDelete(current) },
+                        )
                     }
-                    if (showShare) {
-                        IconButton(onClick = { onShare(current) }) {
-                            Icon(
-                                imageVector = Icons.Default.Share,
-                                contentDescription = stringResource(R.string.viewer_share),
-                                tint = Color.White,
+                    Box(modifier = Modifier.weight(1f)) {
+                        ViewerAction(
+                            icon = Icons.Default.MoreVert,
+                            label = stringResource(R.string.viewer_more),
+                            modifier = Modifier.fillMaxWidth(),
+                            onClick = { moreOpen = true },
+                        )
+                        DropdownMenu(
+                            expanded = moreOpen,
+                            onDismissRequest = { moreOpen = false },
+                        ) {
+                            DropdownMenuItem(
+                                text = { Text(stringResource(R.string.viewer_copy_to_album)) },
+                                onClick = {
+                                    moreOpen = false
+                                    albumAction = AlbumAction.Copy
+                                },
+                            )
+                            DropdownMenuItem(
+                                text = { Text(stringResource(R.string.viewer_move_to_album)) },
+                                onClick = {
+                                    moreOpen = false
+                                    albumAction = AlbumAction.Move
+                                },
                             )
                         }
                     }
                 }
             }
 
-            Text(
-                text = current.name,
-                color = Color.White,
-                style = MaterialTheme.typography.bodySmall,
-                maxLines = 2,
-                modifier = Modifier
-                    .align(Alignment.BottomCenter)
-                    .navigationBarsPadding()
-                    .padding(horizontal = 24.dp, vertical = 12.dp),
-            )
-            Text(
-                text = stringResource(
-                    R.string.viewer_info,
-                    java.time.Instant.ofEpochMilli(current.displayTime)
-                        .atZone(java.time.ZoneId.systemDefault())
-                        .toLocalDate()
-                        .toString(),
-                    android.text.format.Formatter.formatShortFileSize(
-                        LocalContext.current,
-                        current.size,
-                    ),
-                ),
-                color = Color.White.copy(alpha = 0.7f),
-                style = MaterialTheme.typography.labelSmall,
-                modifier = Modifier
-                    .align(Alignment.BottomCenter)
-                    .navigationBarsPadding()
-                    .padding(bottom = 2.dp),
-            )
-            val gear = listOfNotNull(
-                current.camera?.takeIf { it.isNotBlank() },
-                current.lens?.takeIf { it.isNotBlank() },
-                current.city?.takeIf { it.isNotBlank() },
-            ).joinToString(" · ")
-            if (gear.isNotEmpty()) {
-                Text(
-                    text = gear,
-                    color = Color.White.copy(alpha = 0.7f),
-                    style = MaterialTheme.typography.labelSmall,
-                    modifier = Modifier
-                        .align(Alignment.BottomCenter)
-                        .navigationBarsPadding()
-                        .padding(bottom = 16.dp),
-                )
-            }
             if (showInfo) {
                 PhotoInfoScreen(
                     photo = current,
@@ -2281,8 +2454,118 @@ private fun PhotoViewer(
             }
         }
     }
+
+    if (renameOpen) {
+        var input by remember(current.uri) {
+            mutableStateOf(current.name.substringBeforeLast('.', current.name))
+        }
+        AlertDialog(
+            onDismissRequest = { renameOpen = false },
+            title = { Text(stringResource(R.string.rename_title)) },
+            text = {
+                OutlinedTextField(
+                    value = input,
+                    onValueChange = { input = it },
+                    singleLine = true,
+                    label = { Text(stringResource(R.string.rename_hint)) },
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        renameOpen = false
+                        onRename(current, input)
+                    },
+                ) {
+                    Text(stringResource(R.string.rename_action))
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { renameOpen = false }) {
+                    Text(stringResource(R.string.cancel))
+                }
+            },
+        )
+    }
+
+    albumAction?.let { action ->
+        AlertDialog(
+            onDismissRequest = { albumAction = null },
+            title = {
+                Text(
+                    stringResource(
+                        if (action == AlbumAction.Copy) {
+                            R.string.viewer_copy_to_album
+                        } else {
+                            R.string.viewer_move_to_album
+                        },
+                    ),
+                )
+            },
+            text = {
+                Column(
+                    modifier = Modifier
+                        .heightIn(max = 360.dp)
+                        .verticalScroll(rememberScrollState()),
+                ) {
+                    albumOptions.forEach { folder ->
+                        TextButton(
+                            onClick = {
+                                albumAction = null
+                                if (action == AlbumAction.Copy) {
+                                    onCopyToAlbum(current, folder)
+                                } else {
+                                    onMoveToAlbum(current, folder)
+                                }
+                            },
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Text(folder.ifBlank { stringResource(R.string.folders_root) })
+                        }
+                    }
+                }
+            },
+            confirmButton = {},
+            dismissButton = {
+                TextButton(onClick = { albumAction = null }) {
+                    Text(stringResource(R.string.cancel))
+                }
+            },
+        )
+    }
 }
 
+private enum class AlbumAction { Copy, Move }
+
+@Composable
+private fun ViewerAction(
+    icon: ImageVector,
+    label: String,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit,
+) {
+    Column(
+        modifier = modifier
+            .clip(RoundedCornerShape(12.dp))
+            .clickable(onClick = onClick)
+            .padding(vertical = 6.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(2.dp),
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = label,
+            tint = Color.White,
+            modifier = Modifier.size(22.dp),
+        )
+        Text(
+            text = label,
+            color = Color.White,
+            style = MaterialTheme.typography.labelSmall,
+            maxLines = 1,
+        )
+    }
+}
 
 @Composable
 private fun PhotoInfoScreen(

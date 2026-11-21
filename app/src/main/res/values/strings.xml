@@ -17,12 +17,10 @@
     <string name="folders_root">库根目录</string>
     <string name="folder_clear">清除筛选</string>
     <string name="folder_filter_empty">这个文件夹里没有照片。</string>
-    <string name="viewer_close">关闭</string>
     <string name="viewer_share">分享</string>
     <string name="video_playback_failed">这个视频无法在当前设备播放（编码或帧率不受支持）。</string>
     <string name="video_open_external">用其他应用打开</string>
     <string name="video_open_failed">没有可用的视频应用</string>
-    <string name="viewer_counter">%1$d / %2$d</string>
 
     <string name="settings_title">设置</string>
     <string name="settings_close">关闭</string>
@@ -93,9 +91,6 @@
     <string name="group_format">按格式</string>
     <string name="group_place">按地点</string>
     <string name="date_header">%1$d月%2$d日（%3$s）</string>
-    <string name="viewer_play">放映</string>
-    <string name="viewer_pause">暂停放映</string>
-    <string name="viewer_info">%1$s · %2$s</string>
 
     <string name="drawer_open">打开菜单</string>
     <string name="drawer_all_media">所有媒体</string>
@@ -137,4 +132,18 @@
     <string name="action_show_info">显示信息</string>
     <string name="action_grid_columns">网格列数</string>
     <string name="copied">已复制</string>
+    <string name="viewer_rename">重命名</string>
+    <string name="viewer_favorite">收藏</string>
+    <string name="viewer_more">更多</string>
+    <string name="viewer_copy_to_album">复制到相册</string>
+    <string name="viewer_move_to_album">移动到相册</string>
+    <string name="rename_title">重命名</string>
+    <string name="rename_hint">新文件名</string>
+    <string name="rename_action">重命名</string>
+    <string name="rename_done">已重命名</string>
+    <string name="rename_failed">重命名失败</string>
+    <string name="copy_done">已复制</string>
+    <string name="copy_failed">复制失败</string>
+    <string name="move_done">已移动</string>
+    <string name="move_failed">移动失败</string>
 </resources>

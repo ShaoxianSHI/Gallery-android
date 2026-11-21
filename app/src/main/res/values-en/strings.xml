@@ -17,12 +17,10 @@
     <string name="folders_root">Library root</string>
     <string name="folder_clear">Clear filter</string>
     <string name="folder_filter_empty">No photos in this folder.</string>
-    <string name="viewer_close">Close</string>
     <string name="viewer_share">Share</string>
     <string name="video_playback_failed">This video cannot be played on this device (unsupported codec or frame rate).</string>
     <string name="video_open_external">Open in another app</string>
     <string name="video_open_failed">No video app available</string>
-    <string name="viewer_counter">%1$d / %2$d</string>
 
     <string name="settings_title">Settings</string>
     <string name="settings_close">Close</string>
@@ -93,9 +91,6 @@
     <string name="group_format">By format</string>
     <string name="group_place">By place</string>
     <string name="date_header">%3$s, %2$d/%1$d</string>
-    <string name="viewer_play">Slideshow</string>
-    <string name="viewer_pause">Pause slideshow</string>
-    <string name="viewer_info">%1$s · %2$s</string>
 
     <string name="drawer_open">Open menu</string>
     <string name="drawer_all_media">All media</string>
@@ -137,4 +132,18 @@
     <string name="action_show_info">Show info</string>
     <string name="action_grid_columns">Grid columns</string>
     <string name="copied">Copied</string>
+    <string name="viewer_rename">Rename</string>
+    <string name="viewer_favorite">Favorite</string>
+    <string name="viewer_more">More</string>
+    <string name="viewer_copy_to_album">Copy to album</string>
+    <string name="viewer_move_to_album">Move to album</string>
+    <string name="rename_title">Rename</string>
+    <string name="rename_hint">New file name</string>
+    <string name="rename_action">Rename</string>
+    <string name="rename_done">Renamed</string>
+    <string name="rename_failed">Rename failed</string>
+    <string name="copy_done">Copied</string>
+    <string name="copy_failed">Copy failed</string>
+    <string name="move_done">Moved</string>
+    <string name="move_failed">Move failed</string>
 </resources>

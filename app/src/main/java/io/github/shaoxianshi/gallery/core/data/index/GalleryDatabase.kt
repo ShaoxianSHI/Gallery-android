@@ -43,6 +43,7 @@ data class PhotoEntity(
     val longitude: Double? = null,
     val durationMs: Long? = null,
     val namePinyin: String? = null,
+    val favorite: Boolean = false,
 )
 
 fun PhotoEntity.toScannedPhoto(): ScannedPhoto {
@@ -66,6 +67,7 @@ fun PhotoEntity.toScannedPhoto(): ScannedPhoto {
         longitude = longitude,
         durationMs = durationMs,
         namePinyin = namePinyin,
+        favorite = favorite,
     )
 }
 
@@ -90,6 +92,7 @@ fun ScannedPhoto.toEntity(): PhotoEntity {
         longitude = longitude,
         durationMs = durationMs,
         namePinyin = namePinyin,
+        favorite = favorite,
     )
 }
 
@@ -97,6 +100,12 @@ fun ScannedPhoto.toEntity(): PhotoEntity {
 abstract class PhotoDao {
     @Query("SELECT * FROM photos")
     abstract suspend fun all(): List<PhotoEntity>
+
+    @Query("SELECT uri FROM photos WHERE favorite = 1")
+    abstract suspend fun favoriteUris(): List<String>
+
+    @Query("UPDATE photos SET favorite = :favorite WHERE uri = :uri")
+    abstract suspend fun setFavorite(uri: String, favorite: Boolean)
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     abstract suspend fun upsertAll(items: List<PhotoEntity>)
@@ -133,17 +142,25 @@ abstract class PhotoDao {
             clearFts()
             return
         }
-        upsertAll(items)
-        deleteNotIn(items.map { it.uri })
+        val favorites = favoriteUris().toSet()
+        val merged = items.map { item ->
+            if (item.favorite || item.uri !in favorites) item else item.copy(favorite = true)
+        }
+        upsertAll(merged)
+        deleteNotIn(merged.map { it.uri })
         clearFts()
-        upsertFts(items.map { it.toFts() })
+        upsertFts(merged.map { it.toFts() })
     }
 
-    /** 第二阶段补全时同步更新 FTS。 */
+    /** 第二阶段补全时同步更新 FTS。收藏是本地状态，不被扫描结果覆盖。 */
     @Transaction
     open suspend fun upsertEnriched(items: List<PhotoEntity>) {
-        upsertAll(items)
-        upsertFts(items.map { it.toFts() })
+        val favorites = favoriteUris().toSet()
+        val merged = items.map { item ->
+            if (item.favorite || item.uri !in favorites) item else item.copy(favorite = true)
+        }
+        upsertAll(merged)
+        upsertFts(merged.map { it.toFts() })
     }
 
     @Transaction
@@ -204,7 +221,13 @@ private val MIGRATION_4_5 = object : Migration(4, 5) {
     }
 }
 
-@Database(entities = [PhotoEntity::class, PhotoFtsEntity::class], version = 5, exportSchema = false)
+private val MIGRATION_5_6 = object : Migration(5, 6) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("ALTER TABLE photos ADD COLUMN favorite INTEGER NOT NULL DEFAULT 0")
+    }
+}
+
+@Database(entities = [PhotoEntity::class, PhotoFtsEntity::class], version = 6, exportSchema = false)
 abstract class GalleryDatabase : RoomDatabase() {
     abstract fun photoDao(): PhotoDao
 
@@ -223,6 +246,7 @@ abstract class GalleryDatabase : RoomDatabase() {
                     MIGRATION_2_3,
                     MIGRATION_3_4,
                     MIGRATION_4_5,
+                    MIGRATION_5_6,
                 ).build().also { instance = it }
             }
         }
