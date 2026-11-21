@@ -57,24 +57,29 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Sort
 import androidx.compose.material.icons.filled.CalendarMonth
+import androidx.compose.material.icons.filled.Category
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Folder
+import androidx.compose.material.icons.filled.FolderOpen
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PhotoLibrary
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Share
-import androidx.compose.material.icons.filled.Sort
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.InputChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
@@ -217,7 +222,6 @@ fun GalleryApp() {
     var navConfig by remember { mutableStateOf(NavigationConfig()) }
     var showSettings by remember { mutableStateOf(false) }
     var probe by remember { mutableStateOf<LibraryProbe?>(null) }
-    var probing by remember { mutableStateOf(false) }
     var photos by remember { mutableStateOf<List<ScannedPhoto>>(emptyList()) }
     var folderCount by remember { mutableIntStateOf(0) }
     var scanning by remember { mutableStateOf(false) }
@@ -276,11 +280,9 @@ fun GalleryApp() {
             probe = null
             return@LaunchedEffect
         }
-        probing = true
         probe = withContext(Dispatchers.IO) {
             SafLibraryProbe.probe(context, Uri.parse(libraryUri))
         }
-        probing = false
     }
 
     val visibleTabs = defaultTabs.filter { it.key in navConfig.tabs }
@@ -649,18 +651,17 @@ fun GalleryApp() {
             NavigationConfig.PHOTOS -> PhotosScreen(
                 libraryUri = libraryUri,
                 probe = probe,
-                probing = probing,
                 photos = photos,
                 folderCount = folderCount,
                 folderFilter = folderFilter,
                 dateFilter = dateFilter,
                 sortMode = PhotoSort.entries[sortIndex],
-                onCycleSort = {
-                    sortIndex = (sortIndex + 1) % PhotoSort.entries.size
+                onSelectSort = { mode ->
+                    sortIndex = PhotoSort.entries.indexOf(mode)
                 },
                 groupMode = GroupMode.entries[groupIndex],
-                onCycleGroup = {
-                    groupIndex = (groupIndex + 1) % GroupMode.entries.size
+                onSelectGroup = { mode ->
+                    groupIndex = GroupMode.entries.indexOf(mode)
                 },
                 showSort = navConfig.photoSort,
                 showGroup = navConfig.photoGroup,
@@ -680,17 +681,6 @@ fun GalleryApp() {
                 onShareMany = shareMany,
                 onDeleteMany = { items -> requestDelete(items) },
                 onSettings = { showSettings = true },
-                onClear = {
-                    libraryUri = ""
-                    folderFilter = null
-                    dateFilter = null
-                    lastScanAt = 0L
-                    scope.launch {
-                        photoDao.clear()
-                        AppSettings.saveLibraryUri(context, "")
-                        AppSettings.saveLastScan(context, 0L)
-                    }
-                },
                 onScan = startScan,
                 modifier = Modifier
                     .fillMaxSize()
@@ -762,6 +752,7 @@ fun GalleryApp() {
             Surface(modifier = Modifier.fillMaxSize()) {
                 SettingsScreen(
                     libraryUri = libraryUri,
+                    libraryName = probe?.displayName.orEmpty(),
                     config = navConfig,
                     onConfigChange = { next ->
                         navConfig = next
@@ -774,6 +765,9 @@ fun GalleryApp() {
                     onClearLibrary = {
                         showSettings = false
                         libraryUri = ""
+                        probe = null
+                        photos = emptyList()
+                        folderCount = 0
                         folderFilter = null
                         dateFilter = null
                         lastScanAt = 0L
@@ -885,15 +879,14 @@ private fun persistPermission(context: android.content.Context, uri: Uri) {
 private fun PhotosScreen(
     libraryUri: String,
     probe: LibraryProbe?,
-    probing: Boolean,
     photos: List<ScannedPhoto>,
     folderCount: Int,
     folderFilter: String?,
     dateFilter: LocalDate?,
     sortMode: PhotoSort,
-    onCycleSort: () -> Unit,
+    onSelectSort: (PhotoSort) -> Unit,
     groupMode: GroupMode,
-    onCycleGroup: () -> Unit,
+    onSelectGroup: (GroupMode) -> Unit,
     showSort: Boolean,
     showGroup: Boolean,
     gridColumns: Int,
@@ -906,12 +899,12 @@ private fun PhotosScreen(
     onShareMany: (List<ScannedPhoto>) -> Unit,
     onDeleteMany: (List<ScannedPhoto>) -> Unit,
     onSettings: () -> Unit,
-    onClear: () -> Unit,
     onScan: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     var selected by remember { mutableStateOf<Set<String>>(emptySet()) }
-    var showDiagnostics by remember { mutableStateOf(false) }
+    var sortMenuOpen by remember { mutableStateOf(false) }
+    var groupMenuOpen by remember { mutableStateOf(false) }
     BackHandler(enabled = selected.isNotEmpty()) {
         selected = emptySet()
     }
@@ -1031,34 +1024,92 @@ private fun PhotosScreen(
                                     ?: stringResource(R.string.photos_title),
                                 style = MaterialTheme.typography.titleLarge,
                             )
-                            Text(
-                                text = if (libraryUri.isBlank()) {
-                                    stringResource(R.string.probe_intro)
-                                } else {
-                                    stringResource(
+                            if (libraryUri.isNotBlank()) {
+                                Text(
+                                    text = stringResource(
                                         R.string.photos_subtitle,
                                         photos.size,
                                         folderCount,
-                                    )
-                                },
-                                style = MaterialTheme.typography.bodySmall,
-                            )
+                                    ),
+                                    style = MaterialTheme.typography.bodySmall,
+                                )
+                            }
                         }
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            if (showSort) {
-                                IconButton(onClick = onCycleSort) {
-                                    Icon(
-                                        imageVector = Icons.AutoMirrored.Filled.Sort,
-                                        contentDescription = stringResource(sortMode.label),
-                                    )
+                            if (libraryUri.isNotBlank()) {
+                                if (showSort) {
+                                Box {
+                                    IconButton(onClick = { sortMenuOpen = true }) {
+                                        Icon(
+                                            imageVector = Icons.AutoMirrored.Filled.Sort,
+                                            contentDescription = stringResource(
+                                                R.string.settings_sort,
+                                            ),
+                                        )
+                                    }
+                                    DropdownMenu(
+                                        expanded = sortMenuOpen,
+                                        onDismissRequest = { sortMenuOpen = false },
+                                    ) {
+                                        PhotoSort.entries.forEach { mode ->
+                                            DropdownMenuItem(
+                                                text = { Text(stringResource(mode.label)) },
+                                                leadingIcon = {
+                                                    if (mode == sortMode) {
+                                                        Icon(
+                                                            imageVector = Icons.Default.Check,
+                                                            contentDescription = null,
+                                                        )
+                                                    }
+                                                },
+                                                onClick = {
+                                                    sortMenuOpen = false
+                                                    onSelectSort(mode)
+                                                },
+                                            )
+                                        }
+                                    }
                                 }
                             }
                             if (showGroup) {
-                                IconButton(onClick = onCycleGroup) {
-                                    Icon(
-                                        imageVector = Icons.Default.Folder,
-                                        contentDescription = stringResource(groupMode.label),
-                                    )
+                                Box {
+                                    IconButton(onClick = { groupMenuOpen = true }) {
+                                        Icon(
+                                            imageVector = Icons.Default.Category,
+                                            contentDescription = stringResource(
+                                                R.string.settings_group,
+                                            ),
+                                        )
+                                    }
+                                    DropdownMenu(
+                                        expanded = groupMenuOpen,
+                                        onDismissRequest = { groupMenuOpen = false },
+                                    ) {
+                                        GroupMode.entries.forEach { mode ->
+                                            DropdownMenuItem(
+                                                text = { Text(stringResource(mode.label)) },
+                                                leadingIcon = {
+                                                    if (mode == groupMode) {
+                                                        Icon(
+                                                            imageVector = Icons.Default.Check,
+                                                            contentDescription = null,
+                                                        )
+                                                    }
+                                                },
+                                                onClick = {
+                                                    groupMenuOpen = false
+                                                    onSelectGroup(mode)
+                                                },
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                            IconButton(onClick = onPick) {
+                                Icon(
+                                    imageVector = Icons.Default.FolderOpen,
+                                    contentDescription = stringResource(R.string.probe_change),
+                                )
                                 }
                             }
                             IconButton(onClick = onSettings) {
@@ -1115,48 +1166,24 @@ private fun PhotosScreen(
                 }
 
                 if (libraryUri.isBlank()) {
-                    Button(onClick = onPick) {
-                        Text(stringResource(R.string.probe_pick))
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 32.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(16.dp),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.FolderOpen,
+                            contentDescription = null,
+                            modifier = Modifier.size(64.dp),
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        Button(onClick = onPick) {
+                            Text(stringResource(R.string.probe_pick))
+                        }
                     }
                 } else {
-                    if (showDiagnostics) {
-                        Card(modifier = Modifier.fillMaxWidth()) {
-                            Column(
-                                modifier = Modifier.padding(16.dp),
-                                verticalArrangement = Arrangement.spacedBy(8.dp),
-                            ) {
-                                Text(
-                                    text = stringResource(R.string.probe_uri),
-                                    style = MaterialTheme.typography.labelLarge,
-                                )
-                                Text(
-                                    text = libraryUri,
-                                    style = MaterialTheme.typography.bodySmall,
-                                )
-                                if (probing) {
-                                    Row(
-                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                    ) {
-                                        CircularProgressIndicator(modifier = Modifier.size(18.dp))
-                                        Text(stringResource(R.string.probe_working))
-                                    }
-                                }
-                                probe?.let { ProbeResult(it) }
-                            }
-                        }
-                    }
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        OutlinedButton(onClick = onPick) {
-                            Text(stringResource(R.string.probe_change))
-                        }
-                        TextButton(onClick = { showDiagnostics = !showDiagnostics }) {
-                            Text(stringResource(R.string.diagnostics))
-                        }
-                        TextButton(onClick = onClear) {
-                            Text(stringResource(R.string.probe_clear))
-                        }
-                    }
                     if (photos.isEmpty()) {
                         Button(onClick = onScan, enabled = !scanning) {
                             Text(
@@ -1165,26 +1192,11 @@ private fun PhotosScreen(
                                 ),
                             )
                         }
-                        if (scanning) {
-                            Row(
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                CircularProgressIndicator(modifier = Modifier.size(18.dp))
-                                Text(stringResource(R.string.scan_working))
-                            }
-                        }
                         scanError?.let {
                             Text(
                                 text = stringResource(R.string.scan_error, it),
                                 color = MaterialTheme.colorScheme.error,
                                 style = MaterialTheme.typography.bodyMedium,
-                            )
-                        }
-                        if (!scanning && scanError == null) {
-                            Text(
-                                text = stringResource(R.string.scan_empty_hint),
-                                style = MaterialTheme.typography.bodySmall,
                             )
                         }
                     }
@@ -1194,37 +1206,48 @@ private fun PhotosScreen(
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             folderFilter?.let { folder ->
-                                Text(
-                                    text = stringResource(
-                                        R.string.folder_filter,
-                                        folder.ifBlank { stringResource(R.string.folders_root) },
-                                    ),
-                                    style = MaterialTheme.typography.bodyMedium,
+                                InputChip(
+                                    selected = true,
+                                    onClick = onClearFilters,
+                                    label = {
+                                        Text(
+                                            folder.ifBlank {
+                                                stringResource(R.string.folders_root)
+                                            },
+                                        )
+                                    },
+                                    trailingIcon = {
+                                        Icon(
+                                            imageVector = Icons.Default.Close,
+                                            contentDescription = stringResource(
+                                                R.string.folder_clear,
+                                            ),
+                                            modifier = Modifier.size(18.dp),
+                                        )
+                                    },
                                 )
                             }
                             dateFilter?.let { day ->
-                                Text(
-                                    text = stringResource(
-                                        R.string.date_filter,
-                                        day.toString(),
-                                    ),
-                                    style = MaterialTheme.typography.bodyMedium,
+                                InputChip(
+                                    selected = true,
+                                    onClick = onClearFilters,
+                                    label = { Text(day.toString()) },
+                                    trailingIcon = {
+                                        Icon(
+                                            imageVector = Icons.Default.Close,
+                                            contentDescription = stringResource(
+                                                R.string.folder_clear,
+                                            ),
+                                            modifier = Modifier.size(18.dp),
+                                        )
+                                    },
                                 )
-                            }
-                            TextButton(onClick = onClearFilters) {
-                                Text(stringResource(R.string.folder_clear))
                             }
                         }
+                    } else if (visiblePhotos.isEmpty()) {
                         Text(
-                            text = if (visiblePhotos.isEmpty()) {
-                                stringResource(R.string.folder_filter_empty)
-                            } else {
-                                stringResource(
-                                    R.string.folder_filter_count,
-                                    visiblePhotos.size,
-                                )
-                            },
-                            style = MaterialTheme.typography.bodySmall,
+                            text = stringResource(R.string.folder_filter_empty),
+                            style = MaterialTheme.typography.bodyMedium,
                         )
                     }
                 }
@@ -1412,89 +1435,6 @@ private fun FastScroller(
 }
 
 @Composable
-private fun ProbeResult(probe: LibraryProbe) {
-    if (!probe.ok) {
-        Text(
-            text = stringResource(R.string.probe_error, probe.error.orEmpty()),
-            color = MaterialTheme.colorScheme.error,
-            style = MaterialTheme.typography.bodyMedium,
-        )
-        return
-    }
-
-    Text(
-        text = stringResource(R.string.probe_library_name, probe.displayName.orEmpty()),
-        style = MaterialTheme.typography.bodyLarge,
-    )
-    Text(
-        text = stringResource(R.string.probe_children, probe.childCount),
-        style = MaterialTheme.typography.bodyMedium,
-    )
-    ProbeLine(R.string.probe_gallery, probe.hasGalleryDir)
-    ProbeLine(R.string.probe_config, probe.hasConfigToml)
-    ProbeLine(R.string.probe_config_mobile, probe.hasConfigMobileToml)
-
-    probe.configError?.let { error ->
-        Text(
-            text = stringResource(R.string.probe_config_error, error),
-            color = MaterialTheme.colorScheme.error,
-            style = MaterialTheme.typography.bodySmall,
-        )
-    }
-
-    probe.sharedConfig?.let { config ->
-        Spacer(Modifier.height(4.dp))
-        Text(
-            text = stringResource(R.string.probe_shared_config),
-            style = MaterialTheme.typography.labelLarge,
-        )
-        Text(
-            text = stringResource(
-                R.string.probe_key_value,
-                "recursive",
-                config.recursive.toString(),
-            ),
-            style = MaterialTheme.typography.bodyMedium,
-        )
-        config.thumbnailMaxEdge?.let {
-            Text(
-                text = stringResource(
-                    R.string.probe_key_value,
-                    "thumbnail_max_edge",
-                    it.toString(),
-                ),
-                style = MaterialTheme.typography.bodyMedium,
-            )
-        }
-        Text(
-            text = stringResource(
-                R.string.probe_key_value,
-                "album_covers",
-                config.albumCovers.size.toString(),
-            ),
-            style = MaterialTheme.typography.bodyMedium,
-        )
-        config.movieSite?.let {
-            Text(
-                text = stringResource(R.string.probe_key_value, "movie_site", it),
-                style = MaterialTheme.typography.bodyMedium,
-            )
-        }
-    }
-}
-
-@Composable
-private fun ProbeLine(@StringRes labelRes: Int, found: Boolean) {
-    Text(
-        text = stringResource(
-            if (found) R.string.probe_found else R.string.probe_missing,
-            stringResource(labelRes),
-        ),
-        style = MaterialTheme.typography.bodyMedium,
-    )
-}
-
-@Composable
 private fun FoldersScreen(
     photos: List<ScannedPhoto>,
     imageLoader: ImageLoader,
@@ -1518,16 +1458,6 @@ private fun FoldersScreen(
                     text = stringResource(R.string.folders_title),
                     style = MaterialTheme.typography.headlineSmall,
                 )
-                Text(
-                    text = stringResource(R.string.folders_intro),
-                    style = MaterialTheme.typography.bodyMedium,
-                )
-                if (folders.isEmpty()) {
-                    Text(
-                        text = stringResource(R.string.folders_empty),
-                        style = MaterialTheme.typography.bodySmall,
-                    )
-                }
             }
         }
         items(folders, key = { it.first }) { (folder, items) ->

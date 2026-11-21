@@ -15,8 +15,14 @@ import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.HelpOutline
+import androidx.compose.material.icons.filled.DeleteSweep
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
@@ -30,6 +36,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.ImeAction
@@ -58,6 +65,7 @@ fun SearchScreen(
     var query by rememberSaveable { mutableStateOf("") }
     var debouncedQuery by remember { mutableStateOf("") }
     var libraryScope by rememberSaveable { mutableStateOf(true) }
+    var showHelp by rememberSaveable { mutableStateOf(false) }
     var results by remember { mutableStateOf<List<ScannedPhoto>>(emptyList()) }
     var history by remember { mutableStateOf<List<String>>(emptyList()) }
     val source = if (libraryScope) photos else levelPhotos
@@ -122,12 +130,18 @@ fun SearchScreen(
                     modifier = Modifier.fillMaxWidth(),
                     singleLine = true,
                     placeholder = { Text(stringResource(R.string.search_hint)) },
+                    trailingIcon = {
+                        IconButton(onClick = { showHelp = true }) {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Filled.HelpOutline,
+                                contentDescription = stringResource(
+                                    R.string.search_syntax_title,
+                                ),
+                            )
+                        }
+                    },
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                     keyboardActions = KeyboardActions(onSearch = { submit() }),
-                )
-                Text(
-                    text = stringResource(R.string.search_syntax_hint),
-                    style = MaterialTheme.typography.bodySmall,
                 )
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     FilterChip(
@@ -145,12 +159,13 @@ fun SearchScreen(
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Text(
                             text = stringResource(R.string.search_history),
                             style = MaterialTheme.typography.labelLarge,
                         )
-                        TextButton(
+                        IconButton(
                             onClick = {
                                 scope.launch {
                                     AppSettings.clearSearchHistory(context)
@@ -158,7 +173,12 @@ fun SearchScreen(
                                 }
                             },
                         ) {
-                            Text(stringResource(R.string.search_clear_history))
+                            Icon(
+                                imageVector = Icons.Default.DeleteSweep,
+                                contentDescription = stringResource(
+                                    R.string.search_clear_history,
+                                ),
+                            )
                         }
                     }
                     LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -170,14 +190,16 @@ fun SearchScreen(
                         }
                     }
                 }
-                Text(
-                    text = when {
-                        query.isBlank() -> stringResource(R.string.search_start)
-                        query != debouncedQuery -> stringResource(R.string.search_searching)
-                        else -> stringResource(R.string.search_results, results.size)
-                    },
-                    style = MaterialTheme.typography.bodyMedium,
-                )
+                if (query.isNotBlank()) {
+                    Text(
+                        text = if (query != debouncedQuery) {
+                            stringResource(R.string.search_searching)
+                        } else {
+                            stringResource(R.string.search_results, results.size)
+                        },
+                        style = MaterialTheme.typography.bodyMedium,
+                    )
+                }
             }
         }
         itemsIndexed(results, key = { _, photo -> photo.uri.toString() }) { index, photo ->
@@ -187,5 +209,18 @@ fun SearchScreen(
                 onClick = { onOpenPhoto(results, index) },
             )
         }
+    }
+
+    if (showHelp) {
+        AlertDialog(
+            onDismissRequest = { showHelp = false },
+            title = { Text(stringResource(R.string.search_syntax_title)) },
+            text = { Text(stringResource(R.string.search_syntax_hint)) },
+            confirmButton = {
+                TextButton(onClick = { showHelp = false }) {
+                    Text(stringResource(R.string.settings_close))
+                }
+            },
+        )
     }
 }

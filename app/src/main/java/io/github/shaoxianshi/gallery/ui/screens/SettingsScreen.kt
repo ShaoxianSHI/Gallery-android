@@ -9,15 +9,18 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material3.Card
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -30,6 +33,7 @@ import kotlin.math.roundToInt
 @Composable
 fun SettingsScreen(
     libraryUri: String,
+    libraryName: String,
     config: NavigationConfig,
     onConfigChange: (NavigationConfig) -> Unit,
     onPick: () -> Unit,
@@ -55,8 +59,11 @@ fun SettingsScreen(
                 text = stringResource(R.string.settings_title),
                 style = MaterialTheme.typography.headlineSmall,
             )
-            TextButton(onClick = onClose) {
-                Text(stringResource(R.string.settings_close))
+            IconButton(onClick = onClose) {
+                Icon(
+                    imageVector = Icons.Default.Close,
+                    contentDescription = stringResource(R.string.settings_close),
+                )
             }
         }
 
@@ -70,10 +77,14 @@ fun SettingsScreen(
                     style = MaterialTheme.typography.titleMedium,
                 )
                 Text(
-                    text = libraryUri.ifBlank {
-                        stringResource(R.string.settings_no_library)
+                    text = libraryName.ifBlank {
+                        if (libraryUri.isBlank()) {
+                            stringResource(R.string.settings_no_library)
+                        } else {
+                            libraryUri.substringAfterLast('/')
+                        }
                     },
-                    style = MaterialTheme.typography.bodySmall,
+                    style = MaterialTheme.typography.bodyMedium,
                 )
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedButton(onClick = onPick) {
@@ -97,10 +108,6 @@ fun SettingsScreen(
                 Text(
                     text = stringResource(R.string.settings_nav),
                     style = MaterialTheme.typography.titleMedium,
-                )
-                Text(
-                    text = stringResource(R.string.settings_nav_hint),
-                    style = MaterialTheme.typography.bodySmall,
                 )
                 for (tab in NavigationConfig.ALL_TABS) {
                     Row(
@@ -181,22 +188,6 @@ fun SettingsScreen(
                     label = stringResource(R.string.settings_delete),
                     checked = config.viewerDelete,
                     onChange = { onConfigChange(config.copy(viewerDelete = it)) },
-                )
-            }
-        }
-
-        Card(modifier = Modifier.fillMaxWidth()) {
-            Column(
-                modifier = Modifier.padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(4.dp),
-            ) {
-                Text(
-                    text = stringResource(R.string.settings_about),
-                    style = MaterialTheme.typography.titleMedium,
-                )
-                Text(
-                    text = stringResource(R.string.settings_about_text),
-                    style = MaterialTheme.typography.bodySmall,
                 )
             }
         }
