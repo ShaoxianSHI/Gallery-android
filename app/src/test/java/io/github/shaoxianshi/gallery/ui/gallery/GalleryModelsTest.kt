@@ -58,4 +58,23 @@ class GalleryModelsTest {
         assertEquals(GroupLayout.Sections, config.groupLayoutFor(GroupMode.Folder))
         assertTrue(config.sortDescendingFor(GroupMode.Folder))
     }
+
+    @Test
+    fun imageAndVideoDrawerActionsDoNotFallBackToBottomTab() {
+        val nav = GalleryNavigationState()
+        nav.openImages()
+        assertEquals(Page.Photos, nav.page)
+        assertEquals(MediaKind.Images, nav.kindFilter)
+        assertEquals(GroupMode.None.ordinal, nav.groupIndex)
+        assertTrue(nav.temporaryLevel)
+
+        nav.openVideos()
+        assertEquals(MediaKind.Videos, nav.kindFilter)
+        assertEquals(GroupMode.None.ordinal, nav.groupIndex)
+        assertTrue(nav.temporaryLevel)
+
+        nav.openAllMedia()
+        assertEquals(MediaKind.All, nav.kindFilter)
+        assertFalse(nav.temporaryLevel)
+    }
 }

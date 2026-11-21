@@ -118,6 +118,7 @@ import io.github.shaoxianshi.gallery.ui.gallery.parseSortDirections
 import io.github.shaoxianshi.gallery.ui.gallery.photoMatchesGroup
 import io.github.shaoxianshi.gallery.core.data.saf.persistPermission
 import io.github.shaoxianshi.gallery.ui.components.GalleryDrawerAction
+import io.github.shaoxianshi.gallery.ui.components.GalleryShell
 import io.github.shaoxianshi.gallery.ui.components.GalleryDrawerHost
 import io.github.shaoxianshi.gallery.ui.components.GalleryDrawerModel
 import io.github.shaoxianshi.gallery.ui.screens.FoldersScreen
@@ -149,9 +150,7 @@ import kotlin.math.roundToInt
 
 @Composable
 fun GalleryApp() {
-    var pageName by rememberSaveable { mutableStateOf(Page.Photos.name) }
-    var sortIndex by rememberSaveable { mutableIntStateOf(1) }
-    var groupIndex by rememberSaveable { mutableIntStateOf(0) }
+    val nav = GalleryNavigationState.remember()
     var startupNavApplied by rememberSaveable { mutableStateOf(false) }
     var navConfigLoaded by remember { mutableStateOf(false) }
     var libraryUri by remember { mutableStateOf("") }
@@ -161,102 +160,23 @@ fun GalleryApp() {
     var photos by remember { mutableStateOf<List<ScannedPhoto>>(emptyList()) }
     var folderCount by remember { mutableIntStateOf(0) }
     var scanning by remember { mutableStateOf(false) }
-    var pendingNotificationScan by remember { mutableStateOf(false) }
     var scanError by remember { mutableStateOf<String?>(null) }
-    var folderFilter by remember { mutableStateOf<String?>(null) }
-    var dateFilter by remember { mutableStateOf<LocalDate?>(null) }
     var viewerPhotos by remember { mutableStateOf<List<ScannedPhoto>>(emptyList()) }
     var viewerIndex by remember { mutableStateOf<Int?>(null) }
     var deleteRequest by remember { mutableStateOf<DeleteRequest?>(null) }
     var pendingTrash by remember { mutableStateOf<List<ScannedPhoto>>(emptyList()) }
-    var kindFilter by remember { mutableStateOf(MediaKind.All) }
-    var placeOnly by remember { mutableStateOf(false) }
-    var drawerEntry by remember { mutableStateOf(DrawerEntry.AllMedia) }
-    var levelStack by remember { mutableStateOf<List<PhotoLevel>>(emptyList()) }
     val photosGridState = rememberLazyGridState()
     val groupGridState = rememberLazyGridState()
-    var pendingScroll by remember { mutableStateOf<GridScroll?>(null) }
     val drawerState = rememberDrawerState(DrawerValue.Closed)
 
     var pendingPermissionDelete by remember { mutableStateOf<List<ScannedPhoto>>(emptyList()) }
     var lastScanAt by remember { mutableStateOf(0L) }
     var viewerInitialInfo by remember { mutableStateOf(false) }
-    var selectedPaths by remember { mutableStateOf<Set<String>>(emptySet()) }
-    var selectedGroupKeys by remember { mutableStateOf<Set<String>>(emptySet()) }
-    var returnToCalendarOnBack by remember { mutableStateOf(false) }
-    var favoriteOnly by remember { mutableStateOf(false) }
     var showSortDialog by remember { mutableStateOf(false) }
     var showGridDialog by remember { mutableStateOf(false) }
-    var selectedGroupModeName by rememberSaveable { mutableStateOf<String?>(null) }
-    var selectedGroupKey by rememberSaveable { mutableStateOf<String?>(null) }
-    var facetFilterModeName by remember { mutableStateOf<String?>(null) }
-    var facetFilterKey by remember { mutableStateOf<String?>(null) }
-    var eventFilterName by remember { mutableStateOf<String?>(null) }
-    fun currentLevel(): PhotoLevel {
-        val mode = GroupMode.entries[groupIndex]
-        val cards = mode != GroupMode.None && navConfig.groupLayouts[mode.name] == "groups"
-        return PhotoLevel(
-            pageName = pageName,
-            folderFilter = folderFilter,
-            dateFilter = dateFilter,
-            kindFilter = kindFilter,
-            favoriteOnly = favoriteOnly,
-            placeOnly = placeOnly,
-            eventFilterName = eventFilterName,
-            facetFilterModeName = facetFilterModeName,
-            facetFilterKey = facetFilterKey,
-            selectedGroupModeName = selectedGroupModeName,
-            selectedGroupKey = selectedGroupKey,
-            groupIndex = groupIndex,
-            sortIndex = sortIndex,
-            gridIndex = if (cards) {
-                groupGridState.firstVisibleItemIndex
-            } else {
-                photosGridState.firstVisibleItemIndex
-            },
-            gridOffset = if (cards) {
-                groupGridState.firstVisibleItemScrollOffset
-            } else {
-                photosGridState.firstVisibleItemScrollOffset
-            },
-            groupCards = cards,
-            returnToCalendarOnBack = returnToCalendarOnBack,
-            drawerEntry = drawerEntry,
-        )
+    fun pushCurrentLevel() {
+        nav.pushLevel(nav.currentLevel(photosGridState, groupGridState, navConfig))
     }
-
-    fun pushLevel() {
-        levelStack = levelStack + currentLevel()
-    }
-
-    fun restoreLevel(level: PhotoLevel) {
-        pageName = level.pageName
-        folderFilter = level.folderFilter
-        dateFilter = level.dateFilter
-        kindFilter = level.kindFilter
-        favoriteOnly = level.favoriteOnly
-        placeOnly = level.placeOnly
-        eventFilterName = level.eventFilterName
-        facetFilterModeName = level.facetFilterModeName
-        facetFilterKey = level.facetFilterKey
-        selectedGroupModeName = level.selectedGroupModeName
-        selectedGroupKey = level.selectedGroupKey
-        groupIndex = level.groupIndex
-        sortIndex = level.sortIndex
-        pendingScroll = GridScroll(level.gridIndex, level.gridOffset, level.groupCards)
-        returnToCalendarOnBack = level.returnToCalendarOnBack
-        drawerEntry = level.drawerEntry
-    }
-
-    fun popLevel(): Boolean {
-        val parent = levelStack.lastOrNull() ?: return false
-        levelStack = levelStack.dropLast(1)
-        restoreLevel(parent)
-        selectedPaths = emptySet()
-        selectedGroupKeys = emptySet()
-        return true
-    }
-
     var events by remember { mutableStateOf<List<EventEntity>>(emptyList()) }
     var showNewEvent by remember { mutableStateOf(false) }
     var showEditEvents by remember { mutableStateOf(false) }
@@ -267,7 +187,7 @@ fun GalleryApp() {
         mutableStateOf<List<Pair<GroupMode, String>>>(emptyList())
     }
     var eventNamePrefill by remember { mutableStateOf("") }
-    val page = Page.valueOf(pageName)
+    val page = nav.page
 
     val context = LocalContext.current
     val resources = LocalResources.current
@@ -302,8 +222,8 @@ fun GalleryApp() {
         // 首次进入按底栏第一项落位，不要再停在“全部”这种可能不在底栏的模式上。
         if (!startupNavApplied) {
             val first = loadedNav.tabs.firstNotNullOfOrNull(NavItem::byKey) ?: NavItem.All
-            pageName = first.page.name
-            first.group?.let { groupIndex = it.ordinal }
+            nav.pageName = first.page.name
+            first.group?.let { nav.groupIndex = it.ordinal }
             startupNavApplied = true
         }
         lastScanAt = AppSettings.loadLastScan(context)
@@ -343,8 +263,8 @@ fun GalleryApp() {
 
     LaunchedEffect(libraryUri) {
         scanError = null
-        folderFilter = null
-        dateFilter = null
+        nav.folderFilter = null
+        nav.dateFilter = null
         if (libraryUri.isBlank()) {
             probe = null
             return@LaunchedEffect
@@ -360,52 +280,52 @@ fun GalleryApp() {
     }
     val selectedNavKey = when {
         page == Page.Calendar -> NavigationConfig.CALENDAR
-        page == Page.Photos && levelStack.any { it.pageName == Page.Calendar.name } ->
+        page == Page.Photos && nav.levelStack.any { it.pageName == Page.Calendar.name } ->
             NavigationConfig.CALENDAR
         page == Page.Photos -> NavItem.entries.firstOrNull {
-            it.group == GroupMode.entries[groupIndex] && it.key in navConfig.tabs
+            it.group == GroupMode.entries[nav.groupIndex] && it.key in navConfig.tabs
         }?.key
 
         else -> null
     }
     // 返回键按层级栈走：照片多选 → 分组多选 → 分组内部 → 其他页面。
     BackHandler(
-        enabled = selectedPaths.isNotEmpty() ||
-            selectedGroupKeys.isNotEmpty() ||
-            levelStack.isNotEmpty() ||
-            selectedGroupKey != null ||
-            returnToCalendarOnBack ||
+        enabled = nav.selectedPaths.isNotEmpty() ||
+            nav.selectedGroupKeys.isNotEmpty() ||
+            nav.levelStack.isNotEmpty() ||
+            nav.selectedGroupKey != null ||
+            nav.returnToCalendarOnBack ||
             page != Page.Photos,
     ) {
         when {
-            selectedPaths.isNotEmpty() -> selectedPaths = emptySet()
-            selectedGroupKeys.isNotEmpty() -> selectedGroupKeys = emptySet()
-            levelStack.isNotEmpty() -> popLevel()
-            selectedGroupKey != null -> {
-                selectedGroupModeName = null
-                selectedGroupKey = null
-                folderFilter = null
-                dateFilter = null
-                eventFilterName = null
-                facetFilterModeName = null
-                facetFilterKey = null
-                placeOnly = false
-                kindFilter = MediaKind.All
+            nav.selectedPaths.isNotEmpty() -> nav.selectedPaths = emptySet()
+            nav.selectedGroupKeys.isNotEmpty() -> nav.selectedGroupKeys = emptySet()
+            nav.levelStack.isNotEmpty() -> nav.popLevel()
+            nav.selectedGroupKey != null -> {
+                nav.selectedGroupModeName = null
+                nav.selectedGroupKey = null
+                nav.folderFilter = null
+                nav.dateFilter = null
+                nav.eventFilterName = null
+                nav.facetFilterModeName = null
+                nav.facetFilterKey = null
+                nav.placeOnly = false
+                nav.kindFilter = MediaKind.All
             }
 
-            returnToCalendarOnBack -> {
-                folderFilter = null
-                dateFilter = null
-                eventFilterName = null
-                facetFilterModeName = null
-                facetFilterKey = null
-                placeOnly = false
-                kindFilter = MediaKind.All
-                returnToCalendarOnBack = false
-                pageName = Page.Calendar.name
+            nav.returnToCalendarOnBack -> {
+                nav.folderFilter = null
+                nav.dateFilter = null
+                nav.eventFilterName = null
+                nav.facetFilterModeName = null
+                nav.facetFilterKey = null
+                nav.placeOnly = false
+                nav.kindFilter = MediaKind.All
+                nav.returnToCalendarOnBack = false
+                nav.pageName = Page.Calendar.name
             }
 
-            else -> pageName = Page.Photos.name
+            else -> nav.pageName = Page.Photos.name
         }
     }
 
@@ -427,69 +347,7 @@ fun GalleryApp() {
     }
     val startScanInternal: () -> Unit = { scanController.start() }
 
-    val notificationPermissionLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.RequestMultiplePermissions(),
-    ) {
-        pendingNotificationScan = false
-        startScanInternal()
-    }
-
-    val startScan: () -> Unit = {
-        val permissions = mutableListOf<String>()
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            if (ContextCompat.checkSelfPermission(
-                    context,
-                    Manifest.permission.POST_NOTIFICATIONS,
-                ) != PackageManager.PERMISSION_GRANTED
-            ) {
-                permissions += Manifest.permission.POST_NOTIFICATIONS
-            }
-            if (ContextCompat.checkSelfPermission(
-                    context,
-                    Manifest.permission.READ_MEDIA_IMAGES,
-                ) != PackageManager.PERMISSION_GRANTED
-            ) {
-                permissions += Manifest.permission.READ_MEDIA_IMAGES
-            }
-            if (ContextCompat.checkSelfPermission(
-                    context,
-                    Manifest.permission.READ_MEDIA_VIDEO,
-                ) != PackageManager.PERMISSION_GRANTED
-            ) {
-                permissions += Manifest.permission.READ_MEDIA_VIDEO
-            }
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q &&
-                ContextCompat.checkSelfPermission(
-                    context,
-                    Manifest.permission.ACCESS_MEDIA_LOCATION,
-                ) != PackageManager.PERMISSION_GRANTED
-            ) {
-                permissions += Manifest.permission.ACCESS_MEDIA_LOCATION
-            }
-        } else {
-            if (ContextCompat.checkSelfPermission(
-                    context,
-                    Manifest.permission.READ_EXTERNAL_STORAGE,
-                ) != PackageManager.PERMISSION_GRANTED
-            ) {
-                permissions += Manifest.permission.READ_EXTERNAL_STORAGE
-            }
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q &&
-                ContextCompat.checkSelfPermission(
-                    context,
-                    Manifest.permission.ACCESS_MEDIA_LOCATION,
-                ) != PackageManager.PERMISSION_GRANTED
-            ) {
-                permissions += Manifest.permission.ACCESS_MEDIA_LOCATION
-            }
-        }
-        if (permissions.isEmpty()) {
-            startScanInternal()
-        } else {
-            pendingNotificationScan = true
-            notificationPermissionLauncher.launch(permissions.toTypedArray())
-        }
-    }
+    val startScan = rememberLibraryScanStarter(context, scanController::start)
 
     val ftsSearch: suspend (String) -> List<ScannedPhoto> = { raw ->
         withContext(Dispatchers.IO) {
@@ -528,7 +386,7 @@ fun GalleryApp() {
             navConfig = navConfig.copy(gridColumns = it.coerceIn(2, 6)).normalized()
         }
         mobile.sortFacet?.let { facet ->
-            sortIndex = when (facet) {
+            nav.sortIndex = when (facet) {
                 "name" -> 0
                 "captured" -> 1
                 "size" -> 2
@@ -537,7 +395,7 @@ fun GalleryApp() {
                 "format" -> 5
                 "place" -> 6
                 "added" -> 7
-                else -> sortIndex
+                else -> nav.sortIndex
             }
         }
         mobile.groupColumns?.let {
@@ -550,7 +408,7 @@ fun GalleryApp() {
             }
         }
         mobile.groupFacet?.let { facet ->
-            groupIndex = when (facet) {
+            nav.groupIndex = when (facet) {
                 "" -> 0
                 "date" -> 1
                 "folder" -> 2
@@ -560,7 +418,7 @@ fun GalleryApp() {
                 "place" -> 6
                 "region" -> 7
                 "event" -> 8
-                else -> groupIndex
+                else -> nav.groupIndex
             }
         }
     }
@@ -579,8 +437,8 @@ fun GalleryApp() {
         navConfig.searchAllLibrary,
         navConfig.groupLayouts,
         navConfig.sortDirections,
-        sortIndex,
-        groupIndex,
+        nav.sortIndex,
+        nav.groupIndex,
         probe?.ok,
     ) {
         if (libraryUri.isNotBlank() && probe?.ok == true) {
@@ -591,11 +449,11 @@ fun GalleryApp() {
                     treeUri = Uri.parse(libraryUri),
                     columns = navConfig.gridColumns,
                     groupColumns = navConfig.groupColumns,
-                    sortDescending = navConfig.sortDescendingFor(GroupMode.entries[groupIndex]),
+                    sortDescending = navConfig.sortDescendingFor(GroupMode.entries[nav.groupIndex]),
                     sortDirections = navConfig.sortDirections.entries.joinToString(";") {
                         (mode, descending) -> "$mode=$descending"
                     },
-                    sortFacet = when (PhotoSort.entries[sortIndex]) {
+                    sortFacet = when (PhotoSort.entries[nav.sortIndex]) {
                         PhotoSort.Name -> "name"
                         PhotoSort.Date -> "captured"
                         PhotoSort.Size -> "size"
@@ -605,7 +463,7 @@ fun GalleryApp() {
                         PhotoSort.Place -> "place"
                         PhotoSort.Added -> "added"
                     },
-                    groupFacet = when (GroupMode.entries[groupIndex]) {
+                    groupFacet = when (GroupMode.entries[nav.groupIndex]) {
                         GroupMode.None -> ""
                         GroupMode.Date -> "date"
                         GroupMode.Folder -> "folder"
@@ -618,7 +476,7 @@ fun GalleryApp() {
                     },
                     searchScope = if (navConfig.searchAllLibrary) "library" else "level",
                     groupLayout = if (
-                        navConfig.groupLayoutFor(GroupMode.entries[groupIndex]) == GroupLayout.Groups
+                        navConfig.groupLayoutFor(GroupMode.entries[nav.groupIndex]) == GroupLayout.Groups
                     ) {
                         "groups"
                     } else {
@@ -773,116 +631,29 @@ fun GalleryApp() {
     }
 
     fun clearGroupFilter() {
-        selectedGroupModeName = null
-        selectedGroupKey = null
-        selectedGroupKeys = emptySet()
-        folderFilter = null
-        dateFilter = null
-        eventFilterName = null
-        facetFilterModeName = null
-        facetFilterKey = null
-        placeOnly = false
-        kindFilter = MediaKind.All
-        returnToCalendarOnBack = false
+        nav.selectedGroupModeName = null
+        nav.selectedGroupKey = null
+        nav.selectedGroupKeys = emptySet()
+        nav.folderFilter = null
+        nav.dateFilter = null
+        nav.eventFilterName = null
+        nav.facetFilterModeName = null
+        nav.facetFilterKey = null
+        nav.placeOnly = false
+        nav.kindFilter = MediaKind.All
+        nav.returnToCalendarOnBack = false
     }
 
-    fun selectNavItem(item: NavItem) {
-        levelStack = emptyList()
-        when (item.page) {
-            Page.Calendar -> {
-                returnToCalendarOnBack = false
-                pageName = Page.Calendar.name
-            }
-
-            Page.Photos -> {
-                pageName = Page.Photos.name
-                selectedPaths = emptySet()
-                favoriteOnly = false
-                clearGroupFilter()
-                item.group?.let { groupIndex = it.ordinal }
-                kindFilter = MediaKind.All
-                placeOnly = false
-                folderFilter = null
-                dateFilter = null
-            }
-
-            else -> Unit
-        }
-    }
-
-    // 设置里把当前模式从底栏移除后，自动落到第一项，避免页面不属于任何 tab。
-    LaunchedEffect(navItems, page, groupIndex, navConfigLoaded) {
-        // 只修“当前模式已从底栏移除”的普通照片页。日历某天会故意用 None 分组 + 日期筛选，
-        // 它不是底栏模式；这里若回落就会 clearGroupFilter，把日期筛选清掉并跳回相册。
-        val temporaryLevel = selectedGroupKey != null ||
-            dateFilter != null ||
-            folderFilter != null ||
-            facetFilterModeName != null ||
-            returnToCalendarOnBack
-        if (navConfigLoaded && page == Page.Photos && navItems.isNotEmpty() && !temporaryLevel) {
-            val current = GroupMode.entries[groupIndex]
+    // 只在配置首次加载完成时校正一次。之后用户可能故意从抽屉打开“所有媒体/图像/视频”，
+    // 这些视图的分组模式不一定在底栏里，不能每次状态变化都把用户拽回第一个 tab。
+    LaunchedEffect(navConfigLoaded) {
+        if (!navConfigLoaded) return@LaunchedEffect
+        if (page == Page.Photos && navItems.isNotEmpty() && !nav.temporaryLevel) {
+            val current = GroupMode.entries[nav.groupIndex]
             if (navItems.none { it.group == current }) {
-                selectNavItem(navItems.first())
+                nav.selectNavItem(navItems.first())
             }
         }
-    }
-
-    fun clearFiltersOrPop() {
-        if (!popLevel()) clearGroupFilter()
-    }
-
-    fun openCalendarDay(day: LocalDate) {
-        clearGroupFilter()
-        pushLevel()
-        favoriteOnly = false
-        selectedPaths = emptySet()
-        sortIndex = PhotoSort.Date.ordinal
-        groupIndex = GroupMode.None.ordinal
-        drawerEntry = DrawerEntry.AllMedia
-        dateFilter = day
-        returnToCalendarOnBack = true
-        pageName = Page.Photos.name
-    }
-
-    fun openGroup(mode: GroupMode, key: String) {
-        if (selectedGroupModeName == mode.name && selectedGroupKey == key) return
-        pushLevel()
-        selectedGroupModeName = mode.name
-        selectedGroupKey = key
-        selectedGroupKeys = emptySet()
-        folderFilter = null
-        dateFilter = null
-        eventFilterName = null
-        facetFilterModeName = null
-        facetFilterKey = null
-        placeOnly = false
-        kindFilter = MediaKind.All
-        when (mode) {
-            GroupMode.Folder -> folderFilter = key
-            GroupMode.Date -> dateFilter = runCatching { LocalDate.parse(key) }.getOrNull()
-            GroupMode.Event -> eventFilterName = key
-            GroupMode.None -> Unit
-            else -> {
-                facetFilterModeName = mode.name
-                facetFilterKey = key
-            }
-        }
-    }
-
-    fun toggleGroupLayout() {
-        val mode = GroupMode.entries[groupIndex]
-        clearGroupFilter()
-        if (mode == GroupMode.None) {
-            groupIndex = GroupMode.Folder.ordinal
-            navConfig = navConfig.withGroupLayout(GroupMode.Folder, GroupLayout.Groups)
-            return
-        }
-        val next = if (navConfig.groupLayoutFor(mode) == GroupLayout.Sections) {
-            GroupLayout.Groups
-        } else {
-            GroupLayout.Sections
-        }
-        navConfig = navConfig.withGroupLayout(mode, next)
     }
 
     fun eventNameForGroup(mode: GroupMode, key: String): String {
@@ -933,9 +704,9 @@ fun GalleryApp() {
         probe = null
         photos = emptyList()
         folderCount = 0
-        folderFilter = null
-        dateFilter = null
-        favoriteOnly = false
+        nav.folderFilter = null
+        nav.dateFilter = null
+        nav.favoriteOnly = false
         lastScanAt = 0L
         scope.launch {
             photoDao.clear()
@@ -955,93 +726,20 @@ fun GalleryApp() {
 
     fun handleDrawerAction(action: GalleryDrawerAction) {
         when (action) {
-            GalleryDrawerAction.ToggleGroupLayout -> toggleGroupLayout()
+            GalleryDrawerAction.ToggleGroupLayout -> navConfig = nav.toggledGroupLayout(navConfig)
             GalleryDrawerAction.Sort -> showSortDialog = true
             GalleryDrawerAction.GridColumns -> showGridDialog = true
-            GalleryDrawerAction.ClearFilters -> clearFiltersOrPop()
+            GalleryDrawerAction.ClearFilters -> nav.clearFiltersOrPop()
             GalleryDrawerAction.Rescan -> startScan()
             GalleryDrawerAction.Pick -> picker.launch(null)
             GalleryDrawerAction.ClearLibrary -> clearLibrary()
             GalleryDrawerAction.Settings -> showSettings = true
-            GalleryDrawerAction.AllMedia -> {
-                pageName = Page.Photos.name
-                folderFilter = null
-                dateFilter = null
-                eventFilterName = null
-                facetFilterModeName = null
-                facetFilterKey = null
-                favoriteOnly = false
-                sortIndex = PhotoSort.Date.ordinal
-                groupIndex = GroupMode.Date.ordinal
-                levelStack = emptyList()
-                drawerEntry = DrawerEntry.AllMedia
-                returnToCalendarOnBack = false
-            }
-            GalleryDrawerAction.Recent -> {
-                pageName = Page.Photos.name
-                folderFilter = null
-                dateFilter = null
-                eventFilterName = null
-                facetFilterModeName = null
-                facetFilterKey = null
-                favoriteOnly = false
-                sortIndex = PhotoSort.Added.ordinal
-                groupIndex = GroupMode.Date.ordinal
-                levelStack = emptyList()
-                drawerEntry = DrawerEntry.Recent
-                returnToCalendarOnBack = false
-            }
-            GalleryDrawerAction.Images -> {
-                pageName = Page.Photos.name
-                folderFilter = null
-                dateFilter = null
-                eventFilterName = null
-                facetFilterModeName = null
-                facetFilterKey = null
-                favoriteOnly = false
-                kindFilter = MediaKind.Images
-                sortIndex = PhotoSort.Date.ordinal
-                groupIndex = GroupMode.None.ordinal
-                levelStack = emptyList()
-                drawerEntry = DrawerEntry.Images
-                returnToCalendarOnBack = false
-            }
-            GalleryDrawerAction.Videos -> {
-                pageName = Page.Photos.name
-                folderFilter = null
-                dateFilter = null
-                eventFilterName = null
-                facetFilterModeName = null
-                facetFilterKey = null
-                favoriteOnly = false
-                kindFilter = MediaKind.Videos
-                sortIndex = PhotoSort.Date.ordinal
-                groupIndex = GroupMode.None.ordinal
-                levelStack = emptyList()
-                drawerEntry = DrawerEntry.Videos
-                returnToCalendarOnBack = false
-            }
-            GalleryDrawerAction.Search -> {
-                pageName = Page.Search.name
-                levelStack = emptyList()
-                drawerEntry = DrawerEntry.Search
-                returnToCalendarOnBack = false
-            }
-            GalleryDrawerAction.Favorites -> {
-                pageName = Page.Photos.name
-                favoriteOnly = true
-                folderFilter = null
-                dateFilter = null
-                kindFilter = MediaKind.All
-                eventFilterName = null
-                facetFilterModeName = null
-                facetFilterKey = null
-                sortIndex = PhotoSort.Date.ordinal
-                groupIndex = GroupMode.Date.ordinal
-                levelStack = emptyList()
-                drawerEntry = DrawerEntry.Favorites
-                returnToCalendarOnBack = false
-            }
+            GalleryDrawerAction.AllMedia -> nav.openAllMedia()
+            GalleryDrawerAction.Recent -> nav.openRecent()
+            GalleryDrawerAction.Images -> nav.openImages()
+            GalleryDrawerAction.Videos -> nav.openVideos()
+            GalleryDrawerAction.Search -> nav.openSearch()
+            GalleryDrawerAction.Favorites -> nav.openFavorites()
             GalleryDrawerAction.NewEvent -> {
                 eventNamePrefill = ""
                 pendingEventGroup = null
@@ -1054,7 +752,7 @@ fun GalleryApp() {
     val drawerContent: @Composable () -> Unit = {
         GalleryDrawerHost(
             model = GalleryDrawerModel(
-                selected = drawerEntry,
+                selected = nav.drawerEntry,
                 libraryName = probe?.displayName.orEmpty(),
                 photoCount = photos.size,
                 imageCount = photos.count { !it.isVideo },
@@ -1062,52 +760,19 @@ fun GalleryApp() {
                 albumCount = folderCount,
                 eventCount = events.size,
                 favoriteCount = photos.count { it.favorite },
-                groupLayout = navConfig.groupLayoutFor(GroupMode.entries[groupIndex]),
+                groupLayout = navConfig.groupLayoutFor(GroupMode.entries[nav.groupIndex]),
             ),
             onClose = { closeDrawer() },
             onAction = ::handleDrawerAction,
         )
     }
 
-    ModalNavigationDrawer(
+    GalleryShell(
         drawerState = drawerState,
-        gesturesEnabled = drawerState.isOpen,
-        drawerContent = { drawerContent() },
-    ) {
-    Scaffold(
-        bottomBar = {
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 24.dp, vertical = 12.dp),
-            ) {
-                val navBarInset = WindowInsets.navigationBars
-                    .asPaddingValues()
-                    .calculateBottomPadding()
-                Box(
-                    modifier = Modifier
-                        .matchParentSize()
-                        .padding(bottom = navBarInset + 8.dp)
-                        .clip(RoundedCornerShape(28.dp))
-                        .background(MaterialTheme.colorScheme.surfaceContainer),
-                )
-                NavigationBar(
-                    modifier = Modifier.fillMaxWidth(),
-                    containerColor = Color.Transparent,
-                    tonalElevation = 0.dp,
-                ) {
-                    navItems.forEach { item ->
-                        val label = stringResource(item.label)
-                        NavigationBarItem(
-                            selected = selectedNavKey == item.key,
-                            onClick = { selectNavItem(item) },
-                            icon = { Icon(item.icon, contentDescription = label) },
-                            label = { Text(label) },
-                        )
-                    }
-                }
-            }
-        },
+        drawerContent = drawerContent,
+        navItems = navItems,
+        selectedNavKey = selectedNavKey,
+        onSelectNav = { nav.selectNavItem(it) },
     ) { padding ->
         GalleryPageRouter(
             state = GalleryPageState(
@@ -1116,27 +781,27 @@ fun GalleryApp() {
                 probe = probe,
                 photos = photos,
                 events = events,
-                selected = selectedPaths,
-                selectedGroups = selectedGroupKeys,
-                folderFilter = folderFilter,
-                dateFilter = dateFilter,
-                kindFilter = kindFilter,
-                placeOnly = placeOnly,
-                favoriteOnly = favoriteOnly,
-                eventFilterName = eventFilterName,
-                facetFilterMode = facetFilterModeName?.let { GroupMode.valueOf(it) },
-                facetFilterKey = facetFilterKey,
-                sortMode = PhotoSort.entries[sortIndex],
-                sortDescending = navConfig.sortDescendingFor(GroupMode.entries[groupIndex]),
+                selected = nav.selectedPaths,
+                selectedGroups = nav.selectedGroupKeys,
+                folderFilter = nav.folderFilter,
+                dateFilter = nav.dateFilter,
+                kindFilter = nav.kindFilter,
+                placeOnly = nav.placeOnly,
+                favoriteOnly = nav.favoriteOnly,
+                eventFilterName = nav.eventFilterName,
+                facetFilterMode = nav.facetFilterModeName?.let { GroupMode.valueOf(it) },
+                facetFilterKey = nav.facetFilterKey,
+                sortMode = PhotoSort.entries[nav.sortIndex],
+                sortDescending = navConfig.sortDescendingFor(GroupMode.entries[nav.groupIndex]),
                 groupColumns = navConfig.groupColumns,
-                groupMode = GroupMode.entries[groupIndex],
-                groupLayout = navConfig.groupLayoutFor(GroupMode.entries[groupIndex]),
-                selectedGroupMode = selectedGroupModeName?.let { GroupMode.valueOf(it) },
-                selectedGroupKey = selectedGroupKey,
+                groupMode = GroupMode.entries[nav.groupIndex],
+                groupLayout = navConfig.groupLayoutFor(GroupMode.entries[nav.groupIndex]),
+                selectedGroupMode = nav.selectedGroupModeName?.let { GroupMode.valueOf(it) },
+                selectedGroupKey = nav.selectedGroupKey,
                 gridColumns = navConfig.gridColumns,
                 gridState = photosGridState,
                 groupGridState = groupGridState,
-                pendingScroll = pendingScroll,
+                pendingScroll = nav.pendingScroll,
                 scanning = scanning,
                 scanError = scanError,
                 imageLoader = imageLoader,
@@ -1145,38 +810,38 @@ fun GalleryApp() {
                 ftsSearch = ftsSearch,
             ),
             actions = GalleryPageActions(
-                onSelectedChange = { selectedPaths = it },
-                onSelectedGroupsChange = { selectedGroupKeys = it },
-                onSelectSort = { sortIndex = PhotoSort.entries.indexOf(it) },
+                onSelectedChange = { nav.selectedPaths = it },
+                onSelectedGroupsChange = { nav.selectedGroupKeys = it },
+                onSelectSort = { nav.sortIndex = PhotoSort.entries.indexOf(it) },
                 onSortDescendingChange = {
-                    navConfig = navConfig.withSortDescending(GroupMode.entries[groupIndex], it)
+                    navConfig = navConfig.withSortDescending(GroupMode.entries[nav.groupIndex], it)
                 },
                 onGroupColumnsChange = {
                     navConfig = navConfig.copy(groupColumns = it).normalized()
                 },
-                onSelectGroup = { groupIndex = GroupMode.entries.indexOf(it) },
-                onToggleGroupLayout = { toggleGroupLayout() },
+                onSelectGroup = { nav.groupIndex = GroupMode.entries.indexOf(it) },
+                onToggleGroupLayout = { navConfig = nav.toggledGroupLayout(navConfig) },
                 onGridColumnsChange = {
                     navConfig = navConfig.copy(gridColumns = it).normalized()
                 },
-                onPendingScrollConsumed = { pendingScroll = null },
+                onPendingScrollConsumed = { nav.pendingScroll = null },
                 onOpenDrawer = { openDrawer() },
                 onOpenSearch = {
-                    pushLevel()
-                    pageName = Page.Search.name
+                    pushCurrentLevel()
+                    nav.pageName = Page.Search.name
                 },
                 onPick = { picker.launch(null) },
-                onClearFilters = { clearFiltersOrPop() },
-                onOpenGroup = { mode, key -> openGroup(mode, key) },
+                onClearFilters = { nav.clearFiltersOrPop() },
+                onOpenGroup = { mode, key -> nav.openGroup(mode, key) { pushCurrentLevel() } },
                 onEditEventGroup = { mode, key -> editEventForGroup(mode, key) },
                 onSetEventCoverGroup = { mode, key -> setCoverForGroup(mode, key) },
                 onEditEventGroups = { mode, keys -> editEventForGroups(mode, keys) },
                 onSetEventCover = { event, uri -> eventActions.setCover(event, uri) },
                 onBackToGroups = {
-                    if (!popLevel()) clearGroupFilter()
+                    if (!nav.popLevel()) nav.clearGroupFilter()
                 },
                 onOpenPhoto = { list, index ->
-                    selectedPaths = emptySet()
+                    nav.selectedPaths = emptySet()
                     viewerPhotos = list
                     viewerIndex = index
                     viewerInitialInfo = false
@@ -1194,27 +859,26 @@ fun GalleryApp() {
                 onMoveMany = { items, folder -> moveManyToAlbum(items, folder) },
                 onScan = startScan,
                 onOpenFolder = { folder ->
-                    pushLevel()
-                    folderFilter = folder
-                    dateFilter = null
-                    pageName = Page.Photos.name
+                    pushCurrentLevel()
+                    nav.folderFilter = folder
+                    nav.dateFilter = null
+                    nav.pageName = Page.Photos.name
                 },
-                onOpenDay = { day -> openCalendarDay(day) },
+                onOpenDay = { day -> nav.openCalendarDay(day) { pushCurrentLevel() } },
                 onExitCalendar = {
-                    levelStack = emptyList()
-                    pageName = Page.Photos.name
+                    nav.levelStack = emptyList()
+                    nav.pageName = Page.Photos.name
                 },
             ),
             contentPadding = padding,
         )
     }
-    }
     if (showSortDialog) {
         SortDialog(
-            sortMode = PhotoSort.entries[sortIndex],
-            descending = navConfig.sortDescendingFor(GroupMode.entries[groupIndex]),
-            onSelectSort = { sortIndex = it.ordinal },
-            onDescendingChange = { navConfig = navConfig.withSortDescending(GroupMode.entries[groupIndex], it) },
+            sortMode = PhotoSort.entries[nav.sortIndex],
+            descending = navConfig.sortDescendingFor(GroupMode.entries[nav.groupIndex]),
+            onSelectSort = { nav.sortIndex = it.ordinal },
+            onDescendingChange = { navConfig = navConfig.withSortDescending(GroupMode.entries[nav.groupIndex], it) },
             onDismiss = { showSortDialog = false },
         )
     }

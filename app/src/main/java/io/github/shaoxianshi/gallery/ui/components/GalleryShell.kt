@@ -1,0 +1,80 @@
+package io.github.shaoxianshi.gallery.ui.components
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Text
+import androidx.compose.material3.DrawerState
+import androidx.compose.material3.ModalNavigationDrawer
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.dp
+import io.github.shaoxianshi.gallery.ui.gallery.NavItem
+
+/** 顶部导航容器：抽屉 + 底栏。页面内容由调用方通过 [content] 提供。 */
+@Composable
+internal fun GalleryShell(
+    drawerState: DrawerState,
+    drawerContent: @Composable () -> Unit,
+    navItems: List<NavItem>,
+    selectedNavKey: String?,
+    onSelectNav: (NavItem) -> Unit,
+    content: @Composable (PaddingValues) -> Unit,
+) {
+    ModalNavigationDrawer(
+        drawerState = drawerState,
+        gesturesEnabled = drawerState.isOpen,
+        drawerContent = { drawerContent() },
+    ) {
+        Scaffold(
+            bottomBar = {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 24.dp, vertical = 12.dp),
+                ) {
+                    val navBarInset = WindowInsets.navigationBars
+                        .asPaddingValues()
+                        .calculateBottomPadding()
+                    Box(
+                        modifier = Modifier
+                            .matchParentSize()
+                            .padding(bottom = navBarInset + 8.dp)
+                            .clip(RoundedCornerShape(28.dp))
+                            .background(MaterialTheme.colorScheme.surfaceContainer),
+                    )
+                    NavigationBar(
+                        modifier = Modifier.fillMaxWidth(),
+                        containerColor = Color.Transparent,
+                        tonalElevation = 0.dp,
+                    ) {
+                        navItems.forEach { item ->
+                            val label = stringResource(item.label)
+                            NavigationBarItem(
+                                selected = selectedNavKey == item.key,
+                                onClick = { onSelectNav(item) },
+                                icon = { Icon(item.icon, contentDescription = label) },
+                                label = { Text(label) },
+                            )
+                        }
+                    }
+                }
+            },
+            content = content,
+        )
+    }
+}
