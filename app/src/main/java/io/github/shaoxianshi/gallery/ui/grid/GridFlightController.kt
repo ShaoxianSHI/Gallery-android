@@ -5,6 +5,7 @@ import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -18,6 +19,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.flow.first
@@ -32,6 +34,8 @@ import kotlin.math.roundToInt
 @Stable
 class GridFlightController(
     private val gridState: LazyGridState,
+    /** 这一份模型就是这个控制器的全部内容边界；模型换了，控制器也必须换。 */
+    val model: GridModel,
     private val density: Density,
     private val scope: CoroutineScope,
 ) {
@@ -44,12 +48,15 @@ class GridFlightController(
 
     val progress = Animatable(1f)
 
+    /** 当前这趟过渡的任务；取消/落位时必须真的停掉，否则旧任务会把 overlay 又画回来。 */
+    private var job: Job? = null
+    private var generation = 0
+
     private val spacingPx = with(density) { 4.dp.toPx() }
     private val paddingPx = with(density) { 12.dp.toPx() }
     private val fallbackHeaderPx = with(density) { 36.dp.toPx() }
 
     private data class LayoutKey(
-        val entriesId: Int,
         val columns: Int,
         val cell: Int,
         val header: Int,
@@ -68,10 +75,8 @@ class GridFlightController(
     )
 
     private fun layoutFor(
-        entries: List<GridEntry>,
         columns: Int,
         viewportWidth: Int,
-        viewportHeight: Int,
     ): GridLayoutModel {
         val info = gridState.layoutInfo
         val cell = info.visibleItemsInfo
@@ -82,9 +87,8 @@ class GridFlightController(
         val header = info.visibleItemsInfo
             .firstOrNull { gridIsHeaderKey(it.key) }
             ?.size?.height?.toFloat()
-            ?: if (entries.any { it.photo == null }) fallbackHeaderPx else 0f
+            ?: if (model.entries.any { it.photo == null }) fallbackHeaderPx else 0f
         val key = LayoutKey(
-            entriesId = System.identityHashCode(entries),
             columns = columns,
             cell = cell.roundToInt(),
             header = header.roundToInt(),
@@ -94,7 +98,7 @@ class GridFlightController(
             layoutCache?.let { return it }
         }
         val layout = buildGridLayout(
-            entries = entries,
+            entries = model.entries,
             columns = columns,
             cell = cell,
             header = header,
@@ -108,12 +112,11 @@ class GridFlightController(
     }
 
     private fun snapshot(
-        entries: List<GridEntry>,
         columns: Int,
         viewportWidth: Int,
         viewportHeight: Int,
     ): Snapshot {
-        val layout = layoutFor(entries, columns, viewportWidth, viewportHeight)
+        val layout = layoutFor(columns, viewportWidth)
         val actual = gridState.layoutInfo.visibleItemsInfo.associate { item ->
             (item.key ?: item.index) to GridRect(
                 x = item.offset.x.toFloat(),
@@ -139,13 +142,12 @@ class GridFlightController(
     }
 
     private fun buildFlight(
-        entries: List<GridEntry>,
         old: Snapshot,
         new: Snapshot,
     ): GridFlight {
         val viewport = new.viewportHeight
         val margin = viewport
-        val items = entries.mapNotNull { entry ->
+        val items = model.entries.mapNotNull { entry ->
             val oldPosition = old.layout.positions[entry.key] ?: return@mapNotNull null
             val newPosition = new.layout.positions[entry.key] ?: return@mapNotNull null
             // LazyGrid 的 item offset 从内容区左上角算起，不含 contentPadding；
@@ -174,7 +176,6 @@ class GridFlightController(
     }
 
     fun start(
-        entries: List<GridEntry>,
         columns: Int,
         targetColumns: Int,
         onColumnsChange: (Int) -> Unit,
@@ -184,67 +185,74 @@ class GridFlightController(
         val info = gridState.layoutInfo
         if (info.visibleItemsInfo.isEmpty()) return
         val old = snapshot(
-            entries = entries,
             columns = columns,
             viewportWidth = info.viewportSize.width,
             viewportHeight = info.viewportSize.height,
         )
         // 先在旧布局上占住画面：列数还没改，overlay 已经盖住网格，第一帧不会闪到新位置。
+        // 先放 overlay 再隐藏网格：两者分两帧生效时也不会出现“网格没了、画面还没来”的空帧。
+        flight = buildFlight(old, old)
         hidden = true
         animating = true
-        flight = buildFlight(entries, old, old)
         onColumnsChange(targetColumns)
         val oldSignature = info.visibleItemsInfo.map {
             Triple(it.key, it.offset, it.size)
         }
-        scope.launch {
-            // 只等一帧不够：列数变化后的 layoutInfo 可能还是旧的一帧。等到可见项
-            // 的 key/offset/size 真的变了，再拿新几何；否则 overlay 会拿旧格子尺寸去算新位置。
-            val nextInfo = withTimeoutOrNull(600L) {
-                snapshotFlow {
-                    val current = gridState.layoutInfo
-                    current.visibleItemsInfo.map { Triple(it.key, it.offset, it.size) }
-                }.first { signature ->
-                    signature.isNotEmpty() && signature != oldSignature
+        val run = ++generation
+        job?.cancel()
+        job = scope.launch {
+            try {
+                // 只等一帧不够：列数变化后的 layoutInfo 可能还是旧的一帧。等到可见项
+                // 的 key/offset/size 真的变了，再拿新几何；否则 overlay 会拿旧格子尺寸去算新位置。
+                val nextInfo = withTimeoutOrNull(600L) {
+                    snapshotFlow {
+                        val current = gridState.layoutInfo
+                        current.visibleItemsInfo.map { Triple(it.key, it.offset, it.size) }
+                    }.first { signature ->
+                        signature.isNotEmpty() && signature != oldSignature
+                    }
+                    gridState.layoutInfo
+                } ?: gridState.layoutInfo
+                withFrameNanos { }
+                if (run != generation || nextInfo.visibleItemsInfo.isEmpty()) return@launch
+                val new = snapshot(
+                    columns = targetColumns,
+                    viewportWidth = nextInfo.viewportSize.width,
+                    viewportHeight = nextInfo.viewportSize.height,
+                )
+                val full = buildFlight(old, new)
+                progress.snapTo(0f)
+                flight = full
+                progress.animateTo(
+                    targetValue = 1f,
+                    animationSpec = tween(
+                        durationMillis = durationMs,
+                        easing = CubicBezierEasing(0.65f, 0f, 0.35f, 1f),
+                    ),
+                )
+            } finally {
+                // 只有仍然是这一趟时才落位；被 cancel/新过渡替代时不能碰新状态。
+                if (run == generation) {
+                    // 先恢复网格再撤 overlay：t=1 时两者位置一致，不会闪出中间帧。
+                    hidden = false
+                    flight = null
+                    animating = false
+                    job = null
                 }
-                gridState.layoutInfo
-            } ?: gridState.layoutInfo
-            withFrameNanos { }
-            if (nextInfo.visibleItemsInfo.isEmpty()) {
-                flight = null
-                hidden = false
-                animating = false
-                return@launch
             }
-            val new = snapshot(
-                entries = entries,
-                columns = targetColumns,
-                viewportWidth = nextInfo.viewportSize.width,
-                viewportHeight = nextInfo.viewportSize.height,
-            )
-            val full = buildFlight(entries, old, new)
-            progress.snapTo(0f)
-            flight = full
-            progress.animateTo(
-                targetValue = 1f,
-                animationSpec = tween(
-                    durationMillis = durationMs,
-                    easing = CubicBezierEasing(0.65f, 0f, 0.35f, 1f),
-                ),
-            )
-            flight = null
-            hidden = false
-            animating = false
         }
     }
 
     fun cancel() {
-        flight = null
+        generation++
+        job?.cancel()
+        job = null
         hidden = false
+        flight = null
         animating = false
     }
 
-    fun currentProgress(entries: List<GridEntry>, columns: Int): Float {
+    fun currentProgress(columns: Int): Float {
         val current = flight
         if (current != null) {
             val t = progress.value
@@ -253,14 +261,13 @@ class GridFlightController(
         val info = gridState.layoutInfo
         if (info.visibleItemsInfo.isEmpty()) return 0f
         return snapshot(
-            entries = entries,
             columns = columns,
             viewportWidth = info.viewportSize.width,
             viewportHeight = info.viewportSize.height,
         ).fraction
     }
 
-    fun currentContentHeight(entries: List<GridEntry>, columns: Int): Float {
+    fun currentContentHeight(columns: Int): Float {
         val current = flight
         if (current != null) {
             val t = progress.value
@@ -270,19 +277,24 @@ class GridFlightController(
         val info = gridState.layoutInfo
         if (info.visibleItemsInfo.isEmpty()) return 0f
         return layoutFor(
-            entries = entries,
             columns = columns,
             viewportWidth = info.viewportSize.width,
-            viewportHeight = info.viewportSize.height,
         ).contentHeight
     }
 }
 
 @Composable
-fun rememberGridFlightController(gridState: LazyGridState): GridFlightController {
+fun rememberGridFlightController(
+    gridState: LazyGridState,
+    model: GridModel,
+): GridFlightController {
     val density = LocalDensity.current
     val scope = rememberCoroutineScope()
-    return remember(gridState, density) {
-        GridFlightController(gridState, density, scope)
+    val controller = remember(gridState, density, model) {
+        GridFlightController(gridState, model, density, scope)
     }
+    DisposableEffect(controller) {
+        onDispose { controller.cancel() }
+    }
+    return controller
 }

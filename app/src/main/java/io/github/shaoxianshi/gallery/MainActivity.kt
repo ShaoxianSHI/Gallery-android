@@ -234,6 +234,7 @@ import io.github.shaoxianshi.gallery.ui.grid.GridFastScroller
 import io.github.shaoxianshi.gallery.ui.grid.GridFlightOverlay
 import io.github.shaoxianshi.gallery.ui.grid.GridHeaderKind
 import io.github.shaoxianshi.gallery.ui.grid.GridHeaderText
+import io.github.shaoxianshi.gallery.ui.grid.GridModel
 import io.github.shaoxianshi.gallery.ui.grid.rememberGridFlightController
 import io.github.shaoxianshi.gallery.core.data.settings.AppSettings
 import io.github.shaoxianshi.gallery.core.data.settings.NavigationConfig
@@ -2582,25 +2583,28 @@ private fun PhotosScreen(
         }
         labels
     }
-    val gridHeaderKind = when (groupMode) {
-        GroupMode.Date -> GridHeaderKind.Date
-        GroupMode.Folder -> GridHeaderKind.Folder
-        GroupMode.Event -> GridHeaderKind.Event
-        else -> GridHeaderKind.Other
-    }
-    val gridEntries = remember(visiblePhotos, groups, groupMode, gridHeaderKind) {
-        if (groupMode == GroupMode.None) {
+    // 网格的全部内容只由这一份不可变模型描述。分组/筛选一变就产生新实例，
+    // 过渡控制器以它为 key 随之重建，旧层的标题和照片不可能再画到新层上。
+    val gridModel = remember(visiblePhotos, groups, groupMode) {
+        val headerKind = when (groupMode) {
+            GroupMode.Date -> GridHeaderKind.Date
+            GroupMode.Folder -> GridHeaderKind.Folder
+            GroupMode.Event -> GridHeaderKind.Event
+            else -> GridHeaderKind.Other
+        }
+        val entries = if (groupMode == GroupMode.None) {
             visiblePhotos.map { GridEntry(it.uri.toString(), it) }
         } else {
             buildList {
                 groups.forEach { (title, items) ->
-                    add(GridEntry("header:$title", null, title, gridHeaderKind))
+                    add(GridEntry("header:$title", null, title, headerKind))
                     items.forEach { add(GridEntry(it.uri.toString(), it)) }
                 }
             }
         }
+        GridModel(entries = entries, headerKind = headerKind)
     }
-    val gridFlight = rememberGridFlightController(gridState)
+    val gridFlight = rememberGridFlightController(gridState, gridModel)
     val hasFilter = folderFilter != null || dateFilter != null || placeOnly ||
         eventFilterName != null || facetFilterMode != null
     val openedGroup = if (selectedGroupMode != null && selectedGroupKey != null) {
@@ -3171,6 +3175,7 @@ private fun PhotosScreen(
 
             else -> {
                 val currentColumns by rememberUpdatedState(gridColumns)
+                val currentOnColumnsChange by rememberUpdatedState(onGridColumnsChange)
                 var pinchAccumulator by remember { mutableFloatStateOf(1f) }
                 var lastGridStepAt by remember { mutableLongStateOf(0L) }
                 var stepsInGesture by remember { mutableIntStateOf(0) }
@@ -3178,7 +3183,7 @@ private fun PhotosScreen(
                     modifier = Modifier
                         .fillMaxSize()
                         .weight(1f)
-                        .pointerInput(Unit) {
+                        .pointerInput(gridModel) {
                             awaitEachGesture {
                                 awaitFirstDown(requireUnconsumed = false)
                                 pinchAccumulator = 1f
@@ -3210,10 +3215,9 @@ private fun PhotosScreen(
                                                 stepsInGesture++
                                                 pinchAccumulator = 1f
                                                 gridFlight.start(
-                                                    entries = gridEntries,
                                                     columns = currentColumns,
                                                     targetColumns = next,
-                                                    onColumnsChange = onGridColumnsChange,
+                                                    onColumnsChange = currentOnColumnsChange,
                                                 )
                                             }
                                             event.changes.forEach { change ->
@@ -3294,7 +3298,7 @@ private fun PhotosScreen(
                                 ) {
                                     GridHeaderText(
                                         title = groupTitle,
-                                        kind = gridHeaderKind,
+                                        kind = gridModel.headerKind,
                                     )
                                 }
                                 itemsIndexed(
@@ -3347,10 +3351,10 @@ private fun PhotosScreen(
                         labels = scrubberLabels,
                         state = gridState,
                         progressProvider = {
-                            gridFlight.currentProgress(gridEntries, gridColumns)
+                            gridFlight.currentProgress(gridColumns)
                         },
                         contentHeightProvider = {
-                            gridFlight.currentContentHeight(gridEntries, gridColumns)
+                            gridFlight.currentContentHeight(gridColumns)
                         },
                         modifier = Modifier
                             .align(Alignment.CenterEnd)

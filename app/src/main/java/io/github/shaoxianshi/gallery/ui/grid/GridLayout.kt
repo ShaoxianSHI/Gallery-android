@@ -12,6 +12,15 @@ data class GridEntry(
 
 enum class GridHeaderKind { Date, Folder, Event, Other }
 
+/**
+ * 当前网格的一份不可变快照：条目顺序、分区标题类型都由它一处说了算。
+ * 分组/筛选/扫描一变就换新实例；过渡控制器以它为 key，旧过渡不会跨层残留。
+ */
+class GridModel(
+    val entries: List<GridEntry>,
+    val headerKind: GridHeaderKind,
+)
+
 /** 内容坐标里的一块矩形（像素）。 */
 data class GridRect(
     val x: Float,
