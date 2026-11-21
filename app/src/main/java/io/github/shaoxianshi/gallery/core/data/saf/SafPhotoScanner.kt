@@ -38,6 +38,8 @@ data class ScannedPhoto(
     val durationMs: Long? = null,
     val namePinyin: String? = null,
     val favorite: Boolean = false,
+    val eventId: Long? = null,
+    val eventName: String? = null,
 )
 
 /** 有 EXIF 拍摄时间就用它；没有就退回文件修改时间。 */

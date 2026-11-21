@@ -44,6 +44,15 @@ data class PhotoEntity(
     val durationMs: Long? = null,
     val namePinyin: String? = null,
     val favorite: Boolean = false,
+    val eventId: Long? = null,
+    val eventName: String? = null,
+)
+
+@Entity(tableName = "events")
+data class EventEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val name: String,
+    val coverUri: String? = null,
 )
 
 fun PhotoEntity.toScannedPhoto(): ScannedPhoto {
@@ -68,6 +77,8 @@ fun PhotoEntity.toScannedPhoto(): ScannedPhoto {
         durationMs = durationMs,
         namePinyin = namePinyin,
         favorite = favorite,
+        eventId = eventId,
+        eventName = eventName,
     )
 }
 
@@ -93,6 +104,8 @@ fun ScannedPhoto.toEntity(): PhotoEntity {
         durationMs = durationMs,
         namePinyin = namePinyin,
         favorite = favorite,
+        eventId = eventId,
+        eventName = eventName,
     )
 }
 
@@ -106,6 +119,27 @@ abstract class PhotoDao {
 
     @Query("UPDATE photos SET favorite = :favorite WHERE uri = :uri")
     abstract suspend fun setFavorite(uri: String, favorite: Boolean)
+
+    @Query("SELECT * FROM events ORDER BY name")
+    abstract suspend fun events(): List<EventEntity>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    abstract suspend fun upsertEvent(event: EventEntity): Long
+
+    @Query("DELETE FROM events WHERE id = :id")
+    abstract suspend fun deleteEventById(id: Long)
+
+    @Query("UPDATE photos SET eventId = :id, eventName = :name WHERE uri IN (:uris)")
+    abstract suspend fun assignEvent(uris: List<String>, id: Long, name: String)
+
+    @Query("UPDATE photos SET eventName = :name WHERE eventId = :id")
+    abstract suspend fun renameEventPhotos(id: Long, name: String)
+
+    @Query("UPDATE photos SET eventId = NULL, eventName = NULL WHERE eventId = :id")
+    abstract suspend fun clearEventPhotos(id: Long)
+
+    @Query("UPDATE events SET coverUri = :coverUri WHERE id = :id")
+    abstract suspend fun setEventCover(id: Long, coverUri: String?)
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     abstract suspend fun upsertAll(items: List<PhotoEntity>)
@@ -142,9 +176,14 @@ abstract class PhotoDao {
             clearFts()
             return
         }
-        val favorites = favoriteUris().toSet()
+        val existing = all().associateBy { it.uri }
         val merged = items.map { item ->
-            if (item.favorite || item.uri !in favorites) item else item.copy(favorite = true)
+            val old = existing[item.uri]
+            item.copy(
+                favorite = item.favorite || old?.favorite == true,
+                eventId = old?.eventId ?: item.eventId,
+                eventName = old?.eventName ?: item.eventName,
+            )
         }
         upsertAll(merged)
         deleteNotIn(merged.map { it.uri })
@@ -155,9 +194,14 @@ abstract class PhotoDao {
     /** 第二阶段补全时同步更新 FTS。收藏是本地状态，不被扫描结果覆盖。 */
     @Transaction
     open suspend fun upsertEnriched(items: List<PhotoEntity>) {
-        val favorites = favoriteUris().toSet()
+        val existing = all().associateBy { it.uri }
         val merged = items.map { item ->
-            if (item.favorite || item.uri !in favorites) item else item.copy(favorite = true)
+            val old = existing[item.uri]
+            item.copy(
+                favorite = item.favorite || old?.favorite == true,
+                eventId = old?.eventId ?: item.eventId,
+                eventName = old?.eventName ?: item.eventName,
+            )
         }
         upsertAll(merged)
         upsertFts(merged.map { it.toFts() })
@@ -227,7 +271,24 @@ private val MIGRATION_5_6 = object : Migration(5, 6) {
     }
 }
 
-@Database(entities = [PhotoEntity::class, PhotoFtsEntity::class], version = 6, exportSchema = false)
+private val MIGRATION_6_7 = object : Migration(6, 7) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("ALTER TABLE photos ADD COLUMN eventId INTEGER")
+        db.execSQL("ALTER TABLE photos ADD COLUMN eventName TEXT")
+        db.execSQL(
+            "CREATE TABLE IF NOT EXISTS events (" +
+                "id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, " +
+                "name TEXT NOT NULL, " +
+                "coverUri TEXT)",
+        )
+    }
+}
+
+@Database(
+    entities = [PhotoEntity::class, PhotoFtsEntity::class, EventEntity::class],
+    version = 7,
+    exportSchema = false,
+)
 abstract class GalleryDatabase : RoomDatabase() {
     abstract fun photoDao(): PhotoDao
 
@@ -247,6 +308,7 @@ abstract class GalleryDatabase : RoomDatabase() {
                     MIGRATION_3_4,
                     MIGRATION_4_5,
                     MIGRATION_5_6,
+                    MIGRATION_6_7,
                 ).build().also { instance = it }
             }
         }

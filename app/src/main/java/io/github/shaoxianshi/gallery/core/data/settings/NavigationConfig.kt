@@ -39,6 +39,7 @@ data class NavigationConfig(
         const val FORMAT = "format"
         const val PLACE = "place"
         const val REGION = "region"
+        const val EVENT = "event"
         const val CALENDAR = "calendar"
 
         val ALL_TABS = listOf(
@@ -50,6 +51,7 @@ data class NavigationConfig(
             FORMAT,
             PLACE,
             REGION,
+            EVENT,
             CALENDAR,
         )
         val DEFAULT_TABS = listOf(ALL, FOLDER, CALENDAR, PLACE)

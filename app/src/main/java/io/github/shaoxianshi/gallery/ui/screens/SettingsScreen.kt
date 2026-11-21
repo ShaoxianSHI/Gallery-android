@@ -160,21 +160,6 @@ fun SettingsScreen(
                     valueRange = 2f..6f,
                     steps = 3,
                 )
-                HorizontalDivider()
-                Text(
-                    text = stringResource(R.string.settings_photo_actions),
-                    style = MaterialTheme.typography.titleSmall,
-                )
-                SettingSwitch(
-                    label = stringResource(R.string.settings_sort),
-                    checked = config.photoSort,
-                    onChange = { onConfigChange(config.copy(photoSort = it)) },
-                )
-                SettingSwitch(
-                    label = stringResource(R.string.settings_group),
-                    checked = config.photoGroup,
-                    onChange = { onConfigChange(config.copy(photoGroup = it)) },
-                )
             }
         }
 
@@ -234,6 +219,7 @@ private fun navLabel(key: String): String {
         NavigationConfig.FORMAT -> stringResource(R.string.nav_format)
         NavigationConfig.PLACE -> stringResource(R.string.nav_place)
         NavigationConfig.REGION -> stringResource(R.string.nav_region)
+        NavigationConfig.EVENT -> stringResource(R.string.nav_event)
         NavigationConfig.CALENDAR -> stringResource(R.string.tab_calendar)
         else -> key
     }
