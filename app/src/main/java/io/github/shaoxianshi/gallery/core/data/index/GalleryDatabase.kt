@@ -53,6 +53,11 @@ data class EventEntity(
     @PrimaryKey(autoGenerate = true) val id: Long = 0,
     val name: String,
     val coverUri: String? = null,
+    val kind: String = "trip",
+    val startedOn: String? = null,
+    val endedOn: String? = null,
+    val note: String? = null,
+    val fieldsJson: String = "{}",
 )
 
 fun PhotoEntity.toScannedPhoto(): ScannedPhoto {
@@ -320,6 +325,16 @@ private val MIGRATION_5_6 = object : Migration(5, 6) {
     }
 }
 
+private val MIGRATION_7_8 = object : Migration(7, 8) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("ALTER TABLE events ADD COLUMN kind TEXT NOT NULL DEFAULT 'trip'")
+        db.execSQL("ALTER TABLE events ADD COLUMN startedOn TEXT")
+        db.execSQL("ALTER TABLE events ADD COLUMN endedOn TEXT")
+        db.execSQL("ALTER TABLE events ADD COLUMN note TEXT")
+        db.execSQL("ALTER TABLE events ADD COLUMN fieldsJson TEXT NOT NULL DEFAULT '{}'")
+    }
+}
+
 private val MIGRATION_6_7 = object : Migration(6, 7) {
     override fun migrate(db: SupportSQLiteDatabase) {
         db.execSQL("ALTER TABLE photos ADD COLUMN eventId INTEGER")
@@ -335,7 +350,7 @@ private val MIGRATION_6_7 = object : Migration(6, 7) {
 
 @Database(
     entities = [PhotoEntity::class, PhotoFtsEntity::class, EventEntity::class],
-    version = 7,
+    version = 8,
     exportSchema = false,
 )
 abstract class GalleryDatabase : RoomDatabase() {
@@ -358,6 +373,7 @@ abstract class GalleryDatabase : RoomDatabase() {
                     MIGRATION_4_5,
                     MIGRATION_5_6,
                     MIGRATION_6_7,
+                    MIGRATION_7_8,
                 ).build().also { instance = it }
             }
         }

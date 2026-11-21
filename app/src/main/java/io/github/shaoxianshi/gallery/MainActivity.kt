@@ -225,6 +225,10 @@ import io.github.shaoxianshi.gallery.core.data.index.toEntity
 import io.github.shaoxianshi.gallery.core.data.index.toScannedPhoto
 import io.github.shaoxianshi.gallery.core.data.index.withFallback
 import io.github.shaoxianshi.gallery.core.data.index.withStored
+import io.github.shaoxianshi.gallery.core.data.events.EventDraft
+import io.github.shaoxianshi.gallery.core.data.events.EventKind
+import io.github.shaoxianshi.gallery.core.data.events.prefillEventDraft
+import io.github.shaoxianshi.gallery.ui.dialogs.EventEditorDialog
 import io.github.shaoxianshi.gallery.core.data.settings.AppSettings
 import io.github.shaoxianshi.gallery.core.data.settings.NavigationConfig
 import io.github.shaoxianshi.gallery.ui.components.PhotoTile
@@ -1136,25 +1140,35 @@ fun GalleryApp() {
         }
     }
 
-    fun createEvent(rawName: String) {
-        val name = rawName.trim()
-        if (name.isBlank()) return
-        val targets = when {
-            assignEventRequest != null -> assignEventRequest.orEmpty()
-            pendingEventGroups.isNotEmpty() -> pendingEventGroups.flatMap { (mode, key) ->
-                photos.filter { photoMatchesGroup(it, mode, key) }
-            }
-
-            pendingEventGroup != null -> {
-                val (mode, key) = pendingEventGroup!!
-                photos.filter { photoMatchesGroup(it, mode, key) }
-            }
-
-            else -> emptyList()
+    fun currentEventTargets(): List<ScannedPhoto> = when {
+        assignEventRequest != null -> assignEventRequest.orEmpty()
+        pendingEventGroups.isNotEmpty() -> pendingEventGroups.flatMap { (mode, key) ->
+            photos.filter { photoMatchesGroup(it, mode, key) }
         }
+
+        pendingEventGroup != null -> {
+            val (mode, key) = pendingEventGroup!!
+            photos.filter { photoMatchesGroup(it, mode, key) }
+        }
+
+        else -> emptyList()
+    }
+
+    fun createEvent(draft: EventDraft, targets: List<ScannedPhoto>) {
+        val name = draft.title.trim()
+        if (name.isBlank()) return
         scope.launch {
             val id = withContext(Dispatchers.IO) {
-                photoDao.upsertEvent(EventEntity(name = name))
+                photoDao.upsertEvent(
+                    EventEntity(
+                        name = name,
+                        kind = draft.kind.id,
+                        startedOn = draft.startedOn.ifBlank { null },
+                        endedOn = draft.endedOn.ifBlank { null },
+                        note = draft.note.ifBlank { null },
+                        fieldsJson = draft.toFieldsJson(),
+                    ),
+                )
             }
             if (targets.isNotEmpty()) {
                 val uris = targets.map { it.uri.toString() }
@@ -1185,19 +1199,31 @@ fun GalleryApp() {
         }
     }
 
-    fun renameEvent(event: EventEntity, rawName: String) {
-        val name = rawName.trim()
-        if (name.isBlank() || name == event.name) return
+    fun updateEvent(event: EventEntity, draft: EventDraft) {
+        val name = draft.title.trim()
+        if (name.isBlank()) return
+        val updated = event.copy(
+            name = name,
+            kind = draft.kind.id,
+            startedOn = draft.startedOn.ifBlank { null },
+            endedOn = draft.endedOn.ifBlank { null },
+            note = draft.note.ifBlank { null },
+            fieldsJson = draft.toFieldsJson(),
+        )
         scope.launch {
             withContext(Dispatchers.IO) {
-                photoDao.upsertEvent(event.copy(name = name))
-                photoDao.renameEventPhotos(event.id, name)
+                photoDao.upsertEvent(updated)
+                if (name != event.name) {
+                    photoDao.renameEventPhotos(event.id, name)
+                }
             }
-            photos = photos.map {
-                if (it.eventId == event.id) it.copy(eventName = name) else it
-            }
-            viewerPhotos = viewerPhotos.map {
-                if (it.eventId == event.id) it.copy(eventName = name) else it
+            if (name != event.name) {
+                photos = photos.map {
+                    if (it.eventId == event.id) it.copy(eventName = name) else it
+                }
+                viewerPhotos = viewerPhotos.map {
+                    if (it.eventId == event.id) it.copy(eventName = name) else it
+                }
             }
             events = withContext(Dispatchers.IO) { photoDao.events() }
             toast(R.string.event_saved)
@@ -1832,45 +1858,23 @@ fun GalleryApp() {
     }
 
     if (showNewEvent) {
-        var input by remember(showNewEvent, eventNamePrefill) {
-            mutableStateOf(eventNamePrefill)
+        val targets = remember(showNewEvent) { currentEventTargets() }
+        val initial = remember(showNewEvent, eventNamePrefill, targets) {
+            prefillEventDraft(EventKind.Trip, targets, eventNamePrefill)
         }
-        AlertDialog(
-            onDismissRequest = {
+        EventEditorDialog(
+            initial = initial,
+            photoCount = targets.size,
+            isNew = true,
+            onDismiss = {
                 showNewEvent = false
                 pendingEventGroup = null
+                pendingEventGroups = emptyList()
                 assignEventRequest = null
             },
-            title = { Text(stringResource(R.string.event_new_title)) },
-            text = {
-                OutlinedTextField(
-                    value = input,
-                    onValueChange = { input = it },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth(),
-                    label = { Text(stringResource(R.string.event_name)) },
-                )
-            },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        showNewEvent = false
-                        createEvent(input)
-                    },
-                ) {
-                    Text(stringResource(R.string.event_create))
-                }
-            },
-            dismissButton = {
-                TextButton(
-                    onClick = {
-                        showNewEvent = false
-                        pendingEventGroup = null
-                        assignEventRequest = null
-                    },
-                ) {
-                    Text(stringResource(R.string.cancel))
-                }
+            onSave = { draft ->
+                showNewEvent = false
+                createEvent(draft, targets)
             },
         )
     }
@@ -1900,7 +1904,20 @@ fun GalleryApp() {
                                 },
                                 modifier = Modifier.weight(1f),
                             ) {
-                                Text(event.name)
+                                Column(horizontalAlignment = Alignment.Start) {
+                                    Text(event.name)
+                                    val meta = listOfNotNull(
+                                        stringResource(EventKind.fromId(event.kind).label),
+                                        listOfNotNull(event.startedOn, event.endedOn)
+                                            .joinToString(" – ")
+                                            .takeIf { it.isNotBlank() },
+                                    ).joinToString(" · ")
+                                    Text(
+                                        text = meta,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
                             }
                             IconButton(onClick = { deleteEvent(event) }) {
                                 Icon(
@@ -1921,33 +1938,25 @@ fun GalleryApp() {
     }
 
     editingEvent?.let { event ->
-        var input by remember(event.id) { mutableStateOf(event.name) }
-        AlertDialog(
-            onDismissRequest = { editingEvent = null },
-            title = { Text(stringResource(R.string.event_edit_title)) },
-            text = {
-                OutlinedTextField(
-                    value = input,
-                    onValueChange = { input = it },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth(),
-                    label = { Text(stringResource(R.string.event_name)) },
-                )
-            },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        editingEvent = null
-                        renameEvent(event, input)
-                    },
-                ) {
-                    Text(stringResource(R.string.event_save))
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { editingEvent = null }) {
-                    Text(stringResource(R.string.cancel))
-                }
+        val initial = remember(
+            event.id,
+            event.name,
+            event.kind,
+            event.startedOn,
+            event.endedOn,
+            event.note,
+            event.fieldsJson,
+        ) {
+            EventDraft.fromEntity(event)
+        }
+        EventEditorDialog(
+            initial = initial,
+            photoCount = 0,
+            isNew = false,
+            onDismiss = { editingEvent = null },
+            onSave = { draft ->
+                editingEvent = null
+                updateEvent(event, draft)
             },
         )
     }
@@ -1999,6 +2008,7 @@ fun GalleryApp() {
     if (openIndex != null && viewerPhotos.isNotEmpty()) {
         PhotoViewer(
             photos = viewerPhotos,
+            events = events,
             initialIndex = openIndex,
             imageLoader = imageLoader,
             initialInfo = viewerInitialInfo,
@@ -3084,13 +3094,13 @@ private fun PhotosScreen(
                                                     animate(
                                                         initialValue = 1f,
                                                         targetValue = 0f,
-                                                        animationSpec = tween<Float>(90),
+                                                        animationSpec = tween<Float>(280),
                                                     ) { value, _ -> gridAlpha = value }
                                                     currentOnColumnsChange(next)
                                                     animate(
                                                         initialValue = 0f,
                                                         targetValue = 1f,
-                                                        animationSpec = tween<Float>(160),
+                                                        animationSpec = tween<Float>(280),
                                                     ) { value, _ -> gridAlpha = value }
                                                     gridAnimating = false
                                                 }
@@ -3630,6 +3640,7 @@ private fun openInMap(context: Context, latitude: Double, longitude: Double): Bo
 @Composable
 private fun PhotoViewer(
     photos: List<ScannedPhoto>,
+    events: List<EventEntity>,
     initialIndex: Int,
     imageLoader: ImageLoader,
     initialInfo: Boolean,
@@ -3864,6 +3875,7 @@ private fun PhotoViewer(
                 ) {
                     PhotoInfoScreen(
                         photo = current,
+                        event = events.firstOrNull { it.id == current.eventId },
                         modifier = Modifier.fillMaxWidth(),
                     )
                 }
@@ -4243,6 +4255,7 @@ private fun formatPlayerTime(milliseconds: Long): String {
 @Composable
 private fun PhotoInfoScreen(
     photo: ScannedPhoto,
+    event: EventEntity? = null,
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
@@ -4290,6 +4303,22 @@ private fun PhotoInfoScreen(
             stringResource(R.string.info_owner),
             owner ?: stringResource(R.string.info_owner_camera),
         )
+        event?.let {
+            InfoRow(stringResource(R.string.info_event), it.name)
+            InfoRow(
+                stringResource(R.string.info_event_kind),
+                stringResource(EventKind.fromId(it.kind).label),
+            )
+            it.startedOn?.takeIf { value -> value.isNotBlank() }?.let { value ->
+                InfoRow(stringResource(R.string.event_started_on), value)
+            }
+            it.endedOn?.takeIf { value -> value.isNotBlank() }?.let { value ->
+                InfoRow(stringResource(R.string.event_ended_on), value)
+            }
+            it.note?.takeIf { value -> value.isNotBlank() }?.let { value ->
+                InfoRow(stringResource(R.string.event_note), value)
+            }
+        }
 
         Row(
             modifier = Modifier.horizontalScroll(rememberScrollState()),
