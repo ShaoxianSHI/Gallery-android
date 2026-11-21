@@ -840,6 +840,13 @@ fun GalleryApp() {
         }
     }
 
+    // 配置变化先落到内存，再合并写盘；避免拖动排序时多个并发写把旧顺序最后写回去。
+    LaunchedEffect(navConfig, navConfigLoaded) {
+        if (!navConfigLoaded) return@LaunchedEffect
+        delay(250)
+        AppSettings.saveNavigation(context, navConfig)
+    }
+
     LaunchedEffect(
         libraryUri,
         navConfig.gridColumns,
@@ -1746,9 +1753,7 @@ fun GalleryApp() {
                 events = events,
                 gridColumns = navConfig.gridColumns,
                 onGridColumnsChange = { columns ->
-                    val next = navConfig.copy(gridColumns = columns).normalized()
-                    navConfig = next
-                    scope.launch { AppSettings.saveNavigation(context, next) }
+                    navConfig = navConfig.copy(gridColumns = columns).normalized()
                 },
                 scanning = scanning,
                 scanError = scanError,
@@ -1900,11 +1905,9 @@ fun GalleryApp() {
                     Slider(
                         value = navConfig.gridColumns.toFloat(),
                         onValueChange = { value ->
-                            val next = navConfig.copy(
+                            navConfig = navConfig.copy(
                                 gridColumns = value.roundToInt(),
                             ).normalized()
-                            navConfig = next
-                            scope.launch { AppSettings.saveNavigation(context, next) }
                         },
                         valueRange = 2f..6f,
                         steps = 3,
@@ -1932,10 +1935,7 @@ fun GalleryApp() {
                     libraryUri = libraryUri,
                     libraryName = probe?.displayName.orEmpty(),
                     config = navConfig,
-                    onConfigChange = { next ->
-                        navConfig = next
-                        scope.launch { AppSettings.saveNavigation(context, next) }
-                    },
+                    onConfigChange = { next -> navConfig = next },
                     onPick = {
                         showSettings = false
                         picker.launch(null)

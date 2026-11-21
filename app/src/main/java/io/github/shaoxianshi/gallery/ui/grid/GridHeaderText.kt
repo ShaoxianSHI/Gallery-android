@@ -41,11 +41,8 @@ fun GridHeaderText(
     }
     Text(
         text = text,
-        style = if (kind == GridHeaderKind.Date) {
-            MaterialTheme.typography.titleLarge
-        } else {
-            MaterialTheme.typography.titleSmall
-        },
+        // 日期分组和其它分组保持同一字号，避免日期标题比周围分组更抢眼。
+        style = MaterialTheme.typography.titleSmall,
         modifier = modifier
             .fillMaxWidth()
             .padding(top = 12.dp, bottom = 4.dp),

@@ -111,7 +111,7 @@
     <string name="group_lens">By lens</string>
     <string name="group_format">By format</string>
     <string name="group_place">By place</string>
-    <string name="date_header">%3$s, %2$d/%1$d</string>
+    <string name="date_header">%3$s · %2$d/%1$d</string>
 
     <string name="drawer_open">Open menu</string>
     <string name="drawer_all_media">All media</string>

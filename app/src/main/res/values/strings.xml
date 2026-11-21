@@ -111,7 +111,7 @@
     <string name="group_lens">按镜头</string>
     <string name="group_format">按格式</string>
     <string name="group_place">按地点</string>
-    <string name="date_header">%1$d月%2$d日（%3$s）</string>
+    <string name="date_header">%1$d月%2$d日 · %3$s</string>
 
     <string name="drawer_open">打开菜单</string>
     <string name="drawer_all_media">所有媒体</string>
