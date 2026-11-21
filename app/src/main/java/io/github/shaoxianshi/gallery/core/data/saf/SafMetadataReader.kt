@@ -34,7 +34,9 @@ object SafMetadataReader {
         if (!mimeType.startsWith("image/")) return Metadata()
         return runCatching {
             context.contentResolver.openInputStream(uri)?.use { stream ->
-                val exif = ExifInterface(stream)
+                val bytes = readHeader(stream)
+                val parsedGps = GpsExif.read(bytes)
+                val exif = ExifInterface(java.io.ByteArrayInputStream(bytes))
                 val captured = (exif.getAttribute(ExifInterface.TAG_DATETIME_ORIGINAL)
                     ?: exif.getAttribute(ExifInterface.TAG_DATETIME))
                     ?.let { raw -> runCatching { DATE_FORMAT.parse(raw)?.time }.getOrNull() }
@@ -46,7 +48,7 @@ object SafMetadataReader {
                     exif.getAttributeInt(ExifInterface.TAG_IMAGE_LENGTH, 0),
                     exif.getAttributeInt(ExifInterface.TAG_PIXEL_Y_DIMENSION, 0),
                 )
-                val latLong = exif.latLong
+                val latLong = parsedGps ?: exif.latLong
                 Metadata(
                     capturedAt = captured,
                     camera = exif.getAttribute(ExifInterface.TAG_MODEL)
@@ -63,6 +65,18 @@ object SafMetadataReader {
                 )
             } ?: Metadata()
         }.getOrDefault(Metadata())
+    }
+
+    /** 只读文件头；EXIF/GPS 都在 JPEG 前部，避免为每张照片读整个文件。 */
+    private fun readHeader(stream: java.io.InputStream): ByteArray {
+        val bytes = ByteArray(512 * 1024)
+        var total = 0
+        while (total < bytes.size) {
+            val read = stream.read(bytes, total, bytes.size - total)
+            if (read <= 0) break
+            total += read
+        }
+        return bytes.copyOf(total)
     }
 
     private fun firstPositive(vararg values: Int): Int? {

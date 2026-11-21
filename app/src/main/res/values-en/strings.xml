@@ -86,7 +86,10 @@
     <string name="sort_place">Place</string>
     <string name="scrubber_month">%1$d / %2$d</string>
     <string name="photos_title">Photos</string>
-    <string name="photos_subtitle">%1$d photos · %2$d folders</string>
+    <plurals name="photos_subtitle">
+        <item quantity="one">%1$d photo · %2$d folders</item>
+        <item quantity="other">%1$d photos · %2$d folders</item>
+    </plurals>
     <string name="group_none">No grouping</string>
     <string name="group_date">By date</string>
     <string name="group_folder">By folder</string>
@@ -98,4 +101,33 @@
     <string name="viewer_play">Slideshow</string>
     <string name="viewer_pause">Pause slideshow</string>
     <string name="viewer_info">%1$s · %2$s</string>
+
+    <string name="drawer_open">Open menu</string>
+    <string name="drawer_all_media">All media</string>
+    <string name="drawer_recent">Recently added</string>
+    <string name="drawer_images">Images</string>
+    <string name="drawer_videos">Videos</string>
+    <string name="drawer_albums">Albums</string>
+    <string name="drawer_places">Places</string>
+    <string name="drawer_regions">Regions</string>
+    <string name="drawer_search">Search</string>
+    <string name="drawer_about">About</string>
+    <string name="about_text">Gallery Android %1$s\nLocal-first. No network, no uploads.</string>
+    <string name="sort_added">Recently added</string>
+    <string name="group_region">By region</string>
+    <string name="info_title">Info</string>
+    <string name="info_title_row">Title</string>
+    <string name="info_date">Date</string>
+    <string name="info_resolution">Resolution</string>
+    <string name="info_size">Size</string>
+    <string name="info_duration">Duration</string>
+    <string name="info_uri">URI</string>
+    <string name="info_path">Path</string>
+    <string name="info_owner">Owner</string>
+    <string name="info_unknown">Unknown</string>
+    <string name="info_owner_camera">Camera</string>
+    <string name="info_megapixels">%1$s MP</string>
+    <string name="info_open_map">Open in Maps</string>
+    <string name="info_no_location">No location data</string>
+    <string name="map_unavailable">No map app available</string>
 </resources>

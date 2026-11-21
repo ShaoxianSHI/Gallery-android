@@ -17,11 +17,16 @@ Gallery 的 Android 客户端：**照片留在你自己的文件夹里，软件�
 **M1–M3 主体 + M5 单张/批量删除已跑通。** 当前仓库有一个可构建、可安装的 Compose 应用：
 
 - 底部 4 个 tab：照片 / 文件夹 / 日历 / 搜索；可在设置里关掉除照片外的任意 tab
+- 左上角抽屉：所有媒体 / 最近添加 / 图像 / 视频 / 相册 / 地点 / 地区 / 搜索，带数量
+- 大图向上滑（或点 ⓘ）打开信息页：标题、日期、分辨率、大小、URI、路径、所有者、格式/日期 chip
+- 信息页地点卡：离线城市库显示城市/省/国家 + 十进制度分秒坐标；「在地图中打开」通过 `geo:` 调外部地图 App
 - 照片页：SAF 选库、Room 持久索引、缩略图、按名称/日期/大小/相机/镜头/格式/地点排序、按日期/文件夹/相机/镜头/格式/地点分组
 - 顶栏：排序/分组点开是带勾选的文字菜单；换库用文件夹图标；筛选条件是可一键关闭的 chip
 - 名称排序：中文按拼音（TinyPinyin 写入 `namePinyin`），非中文原样保留
 - 快速滚动：右侧拖动条，拖动时显示当前月份气泡
 - EXIF：读取拍摄时间、相机、镜头、GPS/离线城市、宽高；日历/排序/搜索用拍摄时间，缺失时退回文件修改时间
+  - Android 10+ 读取 GPS 需要 `ACCESS_MEDIA_LOCATION`，否则系统会把 EXIF 位置脱敏成 0；首次扫描会请求
+  - 自有 JPEG GPS 解析器（`GpsExif`），不依赖 `ExifInterface.latLong`；离线城市库在 `assets/places.tsv`
 - 持久化：重启后直接显示上次扫描；超过 5 分钟自动重扫，扫描时增量同步（更新/插入/删除）
 - 两阶段扫描：先用结构扫描出网格，再分批补 EXIF / GPS 地点 / 视频时长，界面立即可用
 - 扫描加速：库在 primary 存储且已授予媒体权限时，结构扫描走 MediaStore（1 万文件约 1 秒）；否则退回 SAF
@@ -36,7 +41,8 @@ Gallery 的 Android 客户端：**照片留在你自己的文件夹里，软件�
 - 多选：长按进入、全选、返回键退出；批量分享/删除
 - 刷新：照片页下拉刷新（增量重扫）；设置里也可手动重扫
 - 操作：分享、`ACTION_EDIT` 调起系统编辑器、单张/批量删除；确认文案区分系统回收站与永久删除，并写 `.gallery/journal/android/`
-- 权限：扫描/首次删除会请求媒体读取权限，用于 MediaStore 快速扫描与系统回收站；拒绝时退回 SAF 与永久删除
+- 权限：扫描/首次删除会请求媒体读取权限（含 `ACCESS_MEDIA_LOCATION`），用于 MediaStore 快速扫描、系统回收站与 GPS；拒绝时退回 SAF、永久删除、无位置
+- 地图：应用本身仍不申请 `INTERNET`。Aves 的 Play 版内嵌 Google Maps（API key + 联网），F-Droid 版用 OSM 瓦片（也联网）；这里改为离线城市 + 外部地图 App，不改变“不联网”的边界
 - 设置：库管理、网格列数、底部导航、照片页排序/分组按钮、大图按钮开关
 - 配置：只读 `.gallery/config.toml`；读写 `.gallery/config-mobile.toml`；上次库/导航存 DataStore；不申请 `INTERNET`
 - 上次打开的库保存在 DataStore；`config.toml` 只读，应用不申请 `INTERNET`
@@ -62,6 +68,10 @@ Gallery 的 Android 客户端：**照片留在你自己的文件夹里，软件�
 | 文件夹 | 搜索 | 设置 |
 |---|---|---|
 | ![文件夹](docs/screenshots/folders.png) | ![搜索](docs/screenshots/search.png) | ![设置](docs/screenshots/settings.png) |
+
+| 抽屉 | 信息页 | 外部地图 |
+|---|---|---|
+| ![抽屉](docs/screenshots/drawer.png) | ![信息](docs/screenshots/info.png) | ![地图](docs/screenshots/info-map.png) |
 
 > 截图来自 API 37.0 arm64 模拟器，测试库为 `Documents/GalleryTest`。
 

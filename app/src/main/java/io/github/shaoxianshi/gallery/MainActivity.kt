@@ -2,6 +2,7 @@ package io.github.shaoxianshi.gallery
 
 import android.Manifest
 import android.app.Activity
+import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
 import android.content.IntentSender
@@ -22,9 +23,12 @@ import androidx.annotation.StringRes
 import androidx.core.content.ContextCompat
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -40,6 +44,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
@@ -50,11 +55,11 @@ import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
-import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.Sort
 import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.Category
@@ -64,28 +69,46 @@ import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.FolderOpen
+import androidx.compose.material.icons.filled.Image
+import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.Map
+import androidx.compose.material.icons.filled.Menu
+import androidx.compose.material.icons.filled.Movie
 import androidx.compose.material.icons.filled.Pause
+import androidx.compose.material.icons.filled.PhotoAlbum
+import androidx.compose.material.icons.filled.PhotoCamera
 import androidx.compose.material.icons.filled.PhotoLibrary
+import androidx.compose.material.icons.filled.Place
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Public
+import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.DrawerValue
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.InputChip
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalDrawerSheet
+import androidx.compose.material3.ModalNavigationDrawer
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.NavigationDrawerItem
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
+import androidx.compose.material3.rememberDrawerState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
@@ -112,8 +135,10 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLocale
 import androidx.compose.ui.platform.LocalResources
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
@@ -153,7 +178,11 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.util.Locale
+import java.time.Instant
 import java.time.LocalDate
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
 import java.time.format.TextStyle
 import kotlin.math.roundToInt
 
@@ -196,6 +225,7 @@ private enum class PhotoSort(@param:StringRes val label: Int) {
     Lens(R.string.sort_lens),
     Format(R.string.sort_format),
     Place(R.string.sort_place),
+    Added(R.string.sort_added),
 }
 
 private enum class GroupMode(@param:StringRes val label: Int) {
@@ -206,6 +236,20 @@ private enum class GroupMode(@param:StringRes val label: Int) {
     Lens(R.string.group_lens),
     Format(R.string.group_format),
     Place(R.string.group_place),
+    Region(R.string.group_region),
+}
+
+private enum class MediaKind { All, Images, Videos }
+
+private enum class DrawerEntry(@param:StringRes val label: Int, val icon: ImageVector) {
+    AllMedia(R.string.drawer_all_media, Icons.Default.PhotoLibrary),
+    Recent(R.string.drawer_recent, Icons.Default.Schedule),
+    Images(R.string.drawer_images, Icons.Default.Image),
+    Videos(R.string.drawer_videos, Icons.Default.Movie),
+    Albums(R.string.drawer_albums, Icons.Default.PhotoAlbum),
+    Places(R.string.drawer_places, Icons.Default.Place),
+    Regions(R.string.drawer_regions, Icons.Default.Public),
+    Search(R.string.drawer_search, Icons.Default.Search),
 }
 
 private data class DeleteRequest(
@@ -233,6 +277,10 @@ fun GalleryApp() {
     var viewerIndex by remember { mutableStateOf<Int?>(null) }
     var deleteRequest by remember { mutableStateOf<DeleteRequest?>(null) }
     var pendingTrash by remember { mutableStateOf<List<ScannedPhoto>>(emptyList()) }
+    var kindFilter by remember { mutableStateOf(MediaKind.All) }
+    var placeOnly by remember { mutableStateOf(false) }
+    var drawerEntry by remember { mutableStateOf(DrawerEntry.AllMedia) }
+    val drawerState = rememberDrawerState(DrawerValue.Closed)
     var pendingPermissionDelete by remember { mutableStateOf<List<ScannedPhoto>>(emptyList()) }
     var lastScanAt by remember { mutableStateOf(0L) }
 
@@ -380,12 +428,30 @@ fun GalleryApp() {
             ) {
                 permissions += Manifest.permission.READ_MEDIA_VIDEO
             }
-        } else if (ContextCompat.checkSelfPermission(
-                context,
-                Manifest.permission.READ_EXTERNAL_STORAGE,
-            ) != PackageManager.PERMISSION_GRANTED
-        ) {
-            permissions += Manifest.permission.READ_EXTERNAL_STORAGE
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q &&
+                ContextCompat.checkSelfPermission(
+                    context,
+                    Manifest.permission.ACCESS_MEDIA_LOCATION,
+                ) != PackageManager.PERMISSION_GRANTED
+            ) {
+                permissions += Manifest.permission.ACCESS_MEDIA_LOCATION
+            }
+        } else {
+            if (ContextCompat.checkSelfPermission(
+                    context,
+                    Manifest.permission.READ_EXTERNAL_STORAGE,
+                ) != PackageManager.PERMISSION_GRANTED
+            ) {
+                permissions += Manifest.permission.READ_EXTERNAL_STORAGE
+            }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q &&
+                ContextCompat.checkSelfPermission(
+                    context,
+                    Manifest.permission.ACCESS_MEDIA_LOCATION,
+                ) != PackageManager.PERMISSION_GRANTED
+            ) {
+                permissions += Manifest.permission.ACCESS_MEDIA_LOCATION
+            }
         }
         if (permissions.isEmpty()) {
             startScanInternal()
@@ -440,6 +506,7 @@ fun GalleryApp() {
                 "lens" -> 4
                 "format" -> 5
                 "place" -> 6
+                "added" -> 7
                 else -> sortIndex
             }
         }
@@ -452,6 +519,7 @@ fun GalleryApp() {
                 "lens" -> 4
                 "format" -> 5
                 "place" -> 6
+                "region" -> 7
                 else -> groupIndex
             }
         }
@@ -473,6 +541,7 @@ fun GalleryApp() {
                         PhotoSort.Lens -> "lens"
                         PhotoSort.Format -> "format"
                         PhotoSort.Place -> "place"
+                        PhotoSort.Added -> "added"
                     },
                     groupFacet = when (GroupMode.entries[groupIndex]) {
                         GroupMode.None -> ""
@@ -482,6 +551,7 @@ fun GalleryApp() {
                         GroupMode.Lens -> "lens"
                         GroupMode.Format -> "format"
                         GroupMode.Place -> "place"
+                        GroupMode.Region -> "region"
                     },
                 )
             }
@@ -624,6 +694,95 @@ fun GalleryApp() {
         sharePhotos(context, items)
     }
 
+    ModalNavigationDrawer(
+        drawerState = drawerState,
+        drawerContent = {
+            GalleryDrawer(
+                selected = drawerEntry,
+                photoCount = photos.size,
+                imageCount = photos.count { !it.isVideo },
+                videoCount = photos.count { it.isVideo },
+                albumCount = folderCount,
+                placeCount = photos
+                    .mapNotNull { it.city?.takeIf { city -> city.isNotBlank() } }
+                    .distinct()
+                    .size,
+                regionCount = photos
+                    .mapNotNull {
+                        (it.region ?: it.country)?.takeIf { region -> region.isNotBlank() }
+                    }
+                    .distinct()
+                    .size,
+                onSettings = {
+                    scope.launch { drawerState.close() }
+                    showSettings = true
+                },
+                onSelect = { entry ->
+                    drawerEntry = entry
+                    kindFilter = MediaKind.All
+                    placeOnly = false
+                    when (entry) {
+                        DrawerEntry.AllMedia -> {
+                            selectedKey = NavigationConfig.PHOTOS
+                            folderFilter = null
+                            dateFilter = null
+                            sortIndex = PhotoSort.Date.ordinal
+                            groupIndex = GroupMode.Date.ordinal
+                        }
+
+                        DrawerEntry.Recent -> {
+                            selectedKey = NavigationConfig.PHOTOS
+                            folderFilter = null
+                            dateFilter = null
+                            sortIndex = PhotoSort.Added.ordinal
+                            groupIndex = GroupMode.Date.ordinal
+                        }
+
+                        DrawerEntry.Images -> {
+                            selectedKey = NavigationConfig.PHOTOS
+                            folderFilter = null
+                            dateFilter = null
+                            kindFilter = MediaKind.Images
+                            sortIndex = PhotoSort.Date.ordinal
+                            groupIndex = GroupMode.None.ordinal
+                        }
+
+                        DrawerEntry.Videos -> {
+                            selectedKey = NavigationConfig.PHOTOS
+                            folderFilter = null
+                            dateFilter = null
+                            kindFilter = MediaKind.Videos
+                            sortIndex = PhotoSort.Date.ordinal
+                            groupIndex = GroupMode.None.ordinal
+                        }
+
+                        DrawerEntry.Albums -> selectedKey = NavigationConfig.FOLDERS
+
+                        DrawerEntry.Places -> {
+                            selectedKey = NavigationConfig.PHOTOS
+                            folderFilter = null
+                            dateFilter = null
+                            placeOnly = true
+                            sortIndex = PhotoSort.Date.ordinal
+                            groupIndex = GroupMode.Place.ordinal
+                        }
+
+                        DrawerEntry.Regions -> {
+                            selectedKey = NavigationConfig.PHOTOS
+                            folderFilter = null
+                            dateFilter = null
+                            placeOnly = true
+                            sortIndex = PhotoSort.Date.ordinal
+                            groupIndex = GroupMode.Region.ordinal
+                        }
+
+                        DrawerEntry.Search -> selectedKey = NavigationConfig.SEARCH
+                    }
+                    scope.launch { drawerState.close() }
+                },
+            )
+        },
+    ) {
     Scaffold(
         bottomBar = {
             Box(
@@ -655,6 +814,8 @@ fun GalleryApp() {
                 folderCount = folderCount,
                 folderFilter = folderFilter,
                 dateFilter = dateFilter,
+                kindFilter = kindFilter,
+                placeOnly = placeOnly,
                 sortMode = PhotoSort.entries[sortIndex],
                 onSelectSort = { mode ->
                     sortIndex = PhotoSort.entries.indexOf(mode)
@@ -669,6 +830,7 @@ fun GalleryApp() {
                 scanning = scanning,
                 scanError = scanError,
                 imageLoader = imageLoader,
+                onOpenDrawer = { scope.launch { drawerState.open() } },
                 onPick = { picker.launch(null) },
                 onClearFilters = {
                     folderFilter = null
@@ -739,6 +901,7 @@ fun GalleryApp() {
                     .padding(padding),
             )
         }
+    }
     }
 
     if (showSettings) {
@@ -874,6 +1037,126 @@ private fun persistPermission(context: android.content.Context, uri: Uri) {
     }
 }
 
+
+@Composable
+private fun GalleryDrawer(
+    selected: DrawerEntry,
+    photoCount: Int,
+    imageCount: Int,
+    videoCount: Int,
+    albumCount: Int,
+    placeCount: Int,
+    regionCount: Int,
+    onSettings: () -> Unit,
+    onSelect: (DrawerEntry) -> Unit,
+) {
+    val context = LocalContext.current
+    var showAbout by remember { mutableStateOf(false) }
+    val version = remember(context) {
+        runCatching {
+            context.packageManager.getPackageInfo(context.packageName, 0).versionName
+        }.getOrNull().orEmpty()
+    }
+
+    ModalDrawerSheet {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(MaterialTheme.colorScheme.primaryContainer)
+                .padding(horizontal = 20.dp, vertical = 24.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp),
+        ) {
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(16.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Icon(
+                    imageVector = Icons.Default.PhotoLibrary,
+                    contentDescription = null,
+                    modifier = Modifier.size(44.dp),
+                    tint = MaterialTheme.colorScheme.primary,
+                )
+                Text(
+                    text = stringResource(R.string.app_name),
+                    style = MaterialTheme.typography.headlineMedium,
+                )
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedButton(onClick = { showAbout = true }) {
+                    Icon(
+                        imageVector = Icons.Default.Info,
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp),
+                    )
+                    Spacer(Modifier.width(6.dp))
+                    Text(stringResource(R.string.drawer_about))
+                }
+                OutlinedButton(onClick = onSettings) {
+                    Icon(
+                        imageVector = Icons.Default.Settings,
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp),
+                    )
+                    Spacer(Modifier.width(6.dp))
+                    Text(stringResource(R.string.tab_settings))
+                }
+            }
+        }
+
+        Column(
+            modifier = Modifier
+                .weight(1f)
+                .verticalScroll(rememberScrollState())
+                .padding(vertical = 8.dp),
+        ) {
+            DrawerItem(DrawerEntry.AllMedia, selected, photoCount, onSelect)
+            DrawerItem(DrawerEntry.Recent, selected, null, onSelect)
+            DrawerItem(DrawerEntry.Images, selected, imageCount, onSelect)
+            DrawerItem(DrawerEntry.Videos, selected, videoCount, onSelect)
+            HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
+            DrawerItem(DrawerEntry.Albums, selected, albumCount, onSelect)
+            DrawerItem(DrawerEntry.Places, selected, placeCount, onSelect)
+            DrawerItem(DrawerEntry.Regions, selected, regionCount, onSelect)
+            HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
+            DrawerItem(DrawerEntry.Search, selected, null, onSelect)
+        }
+    }
+
+    if (showAbout) {
+        AlertDialog(
+            onDismissRequest = { showAbout = false },
+            title = { Text(stringResource(R.string.drawer_about)) },
+            text = { Text(stringResource(R.string.about_text, version)) },
+            confirmButton = {
+                TextButton(onClick = { showAbout = false }) {
+                    Text(stringResource(R.string.settings_close))
+                }
+            },
+        )
+    }
+}
+
+@Composable
+private fun DrawerItem(
+    entry: DrawerEntry,
+    selected: DrawerEntry,
+    count: Int?,
+    onSelect: (DrawerEntry) -> Unit,
+) {
+    NavigationDrawerItem(
+        label = { Text(stringResource(entry.label)) },
+        icon = { Icon(entry.icon, contentDescription = null) },
+        badge = if (count != null) {
+            { Text(count.toString()) }
+        } else {
+            null
+        },
+        selected = entry == selected,
+        onClick = { onSelect(entry) },
+        modifier = Modifier.padding(horizontal = 12.dp),
+    )
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun PhotosScreen(
@@ -883,6 +1166,8 @@ private fun PhotosScreen(
     folderCount: Int,
     folderFilter: String?,
     dateFilter: LocalDate?,
+    kindFilter: MediaKind,
+    placeOnly: Boolean,
     sortMode: PhotoSort,
     onSelectSort: (PhotoSort) -> Unit,
     groupMode: GroupMode,
@@ -893,6 +1178,7 @@ private fun PhotosScreen(
     scanning: Boolean,
     scanError: String?,
     imageLoader: ImageLoader,
+    onOpenDrawer: () -> Unit,
     onPick: () -> Unit,
     onClearFilters: () -> Unit,
     onOpenPhoto: (List<ScannedPhoto>, Int) -> Unit,
@@ -908,9 +1194,12 @@ private fun PhotosScreen(
     BackHandler(enabled = selected.isNotEmpty()) {
         selected = emptySet()
     }
-    val visiblePhotos = remember(photos, folderFilter, dateFilter, sortMode) {
+    val visiblePhotos = remember(photos, folderFilter, dateFilter, sortMode, kindFilter, placeOnly) {
         val filtered = photos.filter { photo ->
-            (folderFilter == null || photo.folder == folderFilter) &&
+            (kindFilter == MediaKind.All ||
+                (kindFilter == MediaKind.Videos) == photo.isVideo) &&
+                (!placeOnly || !photo.city.isNullOrBlank()) &&
+                (folderFilter == null || photo.folder == folderFilter) &&
                 (dateFilter == null || photo.localDate() == dateFilter)
         }
         when (sortMode) {
@@ -925,6 +1214,7 @@ private fun PhotosScreen(
                 it.name.substringAfterLast('.', "").lowercase()
             }
             PhotoSort.Place -> filtered.sortedBy { it.city.orEmpty().lowercase() }
+            PhotoSort.Added -> filtered.sortedByDescending { it.lastModified }
         }
     }
     val selectedPhotos = remember(visiblePhotos, selected) {
@@ -960,6 +1250,15 @@ private fun PhotosScreen(
 
             GroupMode.Place -> visiblePhotos
                 .groupBy { it.city?.takeIf { c -> c.isNotBlank() } ?: "未知地点" }
+                .toList()
+                .sortedBy { it.first }
+
+            GroupMode.Region -> visiblePhotos
+                .groupBy {
+                    it.region?.takeIf { r -> r.isNotBlank() }
+                        ?: it.country?.takeIf { c -> c.isNotBlank() }
+                        ?: "未知地区"
+                }
                 .toList()
                 .sortedBy { it.first }
 
@@ -1014,25 +1313,37 @@ private fun PhotosScreen(
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 16.dp, vertical = 12.dp),
+                            .padding(horizontal = 8.dp, vertical = 12.dp),
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Column {
-                            Text(
-                                text = probe?.displayName
-                                    ?: stringResource(R.string.photos_title),
-                                style = MaterialTheme.typography.titleLarge,
-                            )
-                            if (libraryUri.isNotBlank()) {
-                                Text(
-                                    text = stringResource(
-                                        R.string.photos_subtitle,
-                                        photos.size,
-                                        folderCount,
-                                    ),
-                                    style = MaterialTheme.typography.bodySmall,
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            IconButton(onClick = onOpenDrawer) {
+                                Icon(
+                                    imageVector = Icons.Default.Menu,
+                                    contentDescription = stringResource(R.string.drawer_open),
                                 )
+                            }
+                            Column {
+                                Text(
+                                    text = probe?.displayName
+                                        ?: stringResource(R.string.photos_title),
+                                    style = MaterialTheme.typography.titleLarge,
+                                )
+                                if (libraryUri.isNotBlank()) {
+                                    Text(
+                                        text = pluralStringResource(
+                                            R.plurals.photos_subtitle,
+                                            visiblePhotos.size,
+                                            visiblePhotos.size,
+                                            folderCount,
+                                        ),
+                                        style = MaterialTheme.typography.bodySmall,
+                                    )
+                                }
                             }
                         }
                         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -1516,6 +1827,7 @@ private fun PhotoViewer(
         pageCount = { photos.size },
     )
     var slideshow by remember { mutableStateOf(false) }
+    var showInfo by remember { mutableStateOf(false) }
     val current = photos[pagerState.currentPage]
 
     LaunchedEffect(slideshow, pagerState.currentPage) {
@@ -1556,6 +1868,7 @@ private fun PhotoViewer(
                         photo = photo,
                         imageLoader = imageLoader,
                         onDismiss = onDismiss,
+                        onInfo = { showInfo = true },
                     )
                 }
             }
@@ -1586,6 +1899,13 @@ private fun PhotoViewer(
                     style = MaterialTheme.typography.bodyMedium,
                 )
                 Row {
+                    IconButton(onClick = { showInfo = true }) {
+                        Icon(
+                            imageVector = Icons.Default.Info,
+                            contentDescription = stringResource(R.string.info_title),
+                            tint = Color.White,
+                        )
+                    }
                     IconButton(onClick = { slideshow = !slideshow }) {
                         Icon(
                             imageVector = if (slideshow) {
@@ -1674,8 +1994,258 @@ private fun PhotoViewer(
                         .padding(bottom = 16.dp),
                 )
             }
+            if (showInfo) {
+                PhotoInfoScreen(photo = current, onClose = { showInfo = false })
+            }
         }
     }
+}
+
+
+@Composable
+private fun PhotoInfoScreen(photo: ScannedPhoto, onClose: () -> Unit) {
+    val context = LocalContext.current
+    val locale = LocalLocale.current.platformLocale
+    val date = Instant.ofEpochMilli(photo.displayTime).atZone(ZoneId.systemDefault())
+    val title = photo.name.substringBeforeLast('.', photo.name)
+    val format = photo.name.substringAfterLast('.', "").uppercase(Locale.US)
+    val resolution = if (photo.width != null && photo.height != null) {
+        val megapixels = (photo.width.toLong() * photo.height) / 1_000_000.0
+        "${photo.width} × ${photo.height} · ${String.format(Locale.US, "%.0f", megapixels)} MP"
+    } else {
+        null
+    }
+    val dateText = date.format(DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm"))
+    val size = android.text.format.Formatter.formatShortFileSize(context, photo.size)
+    val weekday = date.dayOfWeek.getDisplayName(TextStyle.FULL, locale)
+    val owner = photo.camera?.takeIf { it.isNotBlank() }
+    val address = listOfNotNull(
+        photo.city?.takeIf { it.isNotBlank() },
+        photo.region?.takeIf { it.isNotBlank() },
+        photo.country?.takeIf { it.isNotBlank() },
+    ).distinct().joinToString(", ")
+    val latitude = photo.latitude
+    val longitude = photo.longitude
+
+    BackHandler { onClose() }
+
+    Surface(
+        modifier = Modifier.fillMaxSize(),
+        color = MaterialTheme.colorScheme.background,
+    ) {
+        Column(modifier = Modifier.fillMaxSize().safeDrawingPadding()) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 8.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                IconButton(onClick = onClose) {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                        contentDescription = stringResource(R.string.viewer_close),
+                    )
+                }
+                Text(
+                    text = stringResource(R.string.info_title),
+                    style = MaterialTheme.typography.titleLarge,
+                )
+            }
+            Column(
+                modifier = Modifier
+                    .weight(1f)
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = 24.dp, vertical = 8.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp),
+            ) {
+                InfoRow(stringResource(R.string.info_title_row), title)
+                InfoRow(stringResource(R.string.info_date), dateText)
+                resolution?.let { InfoRow(stringResource(R.string.info_resolution), it) }
+                photo.durationMs?.takeIf { it > 0 }?.let {
+                    InfoRow(stringResource(R.string.info_duration), formatVideoDuration(it))
+                }
+                InfoRow(stringResource(R.string.info_size), size)
+                InfoRow(stringResource(R.string.info_uri), photo.uri.toString(), maxLines = 2)
+                InfoRow(stringResource(R.string.info_path), photo.relPath)
+                InfoRow(
+                    stringResource(R.string.info_owner),
+                    owner ?: stringResource(R.string.info_owner_camera),
+                )
+
+                Row(
+                    modifier = Modifier.horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    if (format.isNotBlank()) InfoChip(format)
+                    owner?.let { InfoChip(it, Icons.Default.PhotoCamera) }
+                    photo.lens?.takeIf { it.isNotBlank() }?.let {
+                        InfoChip(it, Icons.Default.PhotoCamera)
+                    }
+                    InfoChip(dateText.substringBefore(' '), Icons.Default.CalendarMonth)
+                    InfoChip(weekday, Icons.Default.CalendarMonth)
+                }
+
+                if (latitude != null && longitude != null) {
+                    HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
+                    Text(
+                        text = stringResource(R.string.drawer_places),
+                        style = MaterialTheme.typography.titleMedium,
+                    )
+                    LocationCard(
+                        latitude = latitude,
+                        longitude = longitude,
+                        address = address,
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun InfoRow(label: String, value: String, maxLines: Int = Int.MAX_VALUE) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        verticalAlignment = Alignment.Top,
+    ) {
+        Text(
+            text = label,
+            modifier = Modifier.width(84.dp),
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Text(
+            text = value,
+            modifier = Modifier.weight(1f),
+            style = MaterialTheme.typography.bodyMedium,
+            maxLines = maxLines,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
+}
+
+@Composable
+private fun InfoChip(text: String, icon: ImageVector? = null) {
+    Surface(
+        shape = RoundedCornerShape(50),
+        color = MaterialTheme.colorScheme.surfaceVariant,
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            icon?.let {
+                Icon(
+                    imageVector = it,
+                    contentDescription = null,
+                    modifier = Modifier.size(16.dp),
+                )
+            }
+            Text(
+                text = text,
+                style = MaterialTheme.typography.labelLarge,
+                maxLines = 1,
+            )
+        }
+    }
+}
+
+@Composable
+private fun LocationCard(
+    latitude: Double,
+    longitude: Double,
+    address: String,
+) {
+    val context = LocalContext.current
+    val mapUnavailable = stringResource(R.string.map_unavailable)
+    val coordinates = formatCoordinates(latitude, longitude)
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(20.dp),
+        colors = CardDefaults.cardColors(
+            containerColor = MaterialTheme.colorScheme.surfaceVariant,
+        ),
+    ) {
+        Column(
+            modifier = Modifier.padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Icon(
+                    imageVector = Icons.Default.Place,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(32.dp),
+                )
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                ) {
+                    Text(
+                        text = address.ifBlank { coordinates },
+                        style = MaterialTheme.typography.titleSmall,
+                    )
+                    if (address.isNotBlank()) {
+                        Text(
+                            text = coordinates,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+            }
+            FilledTonalButton(
+                onClick = {
+                    val uri = Uri.parse("geo:$latitude,$longitude?q=$latitude,$longitude")
+                    try {
+                        context.startActivity(Intent(Intent.ACTION_VIEW, uri))
+                    } catch (error: ActivityNotFoundException) {
+                        Toast.makeText(context, mapUnavailable, Toast.LENGTH_SHORT).show()
+                    }
+                },
+            ) {
+                Icon(
+                    imageVector = Icons.Default.Map,
+                    contentDescription = null,
+                    modifier = Modifier.size(18.dp),
+                )
+                Spacer(Modifier.width(8.dp))
+                Text(stringResource(R.string.info_open_map))
+            }
+        }
+    }
+}
+
+private fun formatCoordinates(latitude: Double, longitude: Double): String {
+    fun dms(value: Double, positive: String, negative: String): String {
+        val absolute = kotlin.math.abs(value)
+        val degrees = absolute.toInt()
+        val minutesFull = (absolute - degrees) * 60
+        val minutes = minutesFull.toInt()
+        val seconds = (minutesFull - minutes) * 60
+        val direction = if (value >= 0) positive else negative
+        return String.format(
+            Locale.US,
+            "%d°%02d'%05.2f\"%s",
+            degrees,
+            minutes,
+            seconds,
+            direction,
+        )
+    }
+    return "${dms(latitude, "N", "S")} ${dms(longitude, "E", "W")}"
+}
+
+private fun formatVideoDuration(milliseconds: Long): String {
+    val totalSeconds = milliseconds / 1000
+    val minutes = totalSeconds / 60
+    val seconds = totalSeconds % 60
+    return String.format(Locale.US, "%d:%02d", minutes, seconds)
 }
 
 @Composable
@@ -1707,10 +2277,12 @@ private fun ZoomableImage(
     photo: ScannedPhoto,
     imageLoader: ImageLoader,
     onDismiss: (() -> Unit)? = null,
+    onInfo: (() -> Unit)? = null,
 ) {
     var scale by remember(photo.uri) { mutableFloatStateOf(1f) }
     var offset by remember(photo.uri) { mutableStateOf(Offset.Zero) }
     var dragY by remember(photo.uri) { mutableFloatStateOf(0f) }
+    var dragUp by remember(photo.uri) { mutableFloatStateOf(0f) }
     Box(
         modifier = Modifier
             .fillMaxSize()
@@ -1720,11 +2292,17 @@ private fun ZoomableImage(
                     if (scale > 1f) {
                         offset += pan
                         dragY = 0f
-                    } else {
+                    } else if (pan.y >= 0f) {
                         dragY = (dragY + pan.y).coerceAtLeast(0f)
                         if (dragY > 140f) {
                             dragY = 0f
                             onDismiss?.invoke()
+                        }
+                    } else {
+                        dragUp = (dragUp - pan.y).coerceAtLeast(0f)
+                        if (dragUp > 160f) {
+                            dragUp = 0f
+                            onInfo?.invoke()
                         }
                     }
                 }

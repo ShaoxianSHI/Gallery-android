@@ -41,13 +41,19 @@ object PlaceCatalog {
 
     private fun load(context: Context): Index? {
         return runCatching {
-            context.assets.open("places.tsv.gz").use { raw ->
-                GZIPInputStream(raw).use { gz ->
-                    BufferedReader(InputStreamReader(gz, Charsets.UTF_8)).use { reader ->
-                        Index.parse(reader.readText())
+            // AGP 会在打包时把 .gz 资产解压成同名去后缀文件，两种都兼容。
+            val text = runCatching {
+                context.assets.open("places.tsv").use { raw ->
+                    BufferedReader(InputStreamReader(raw, Charsets.UTF_8)).use { it.readText() }
+                }
+            }.getOrElse {
+                context.assets.open("places.tsv.gz").use { raw ->
+                    GZIPInputStream(raw).use { gz ->
+                        BufferedReader(InputStreamReader(gz, Charsets.UTF_8)).use { it.readText() }
                     }
                 }
             }
+            Index.parse(text)
         }.getOrNull()
     }
 
