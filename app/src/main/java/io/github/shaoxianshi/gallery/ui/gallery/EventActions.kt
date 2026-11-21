@@ -33,6 +33,7 @@ internal class EventActions(
         targets: List<ScannedPhoto>,
         onSuccess: () -> Unit = {},
     ) {
+        if (draft.title.isBlank()) return
         write(
             operation = {
                 DesktopEventSync.create(
@@ -49,6 +50,7 @@ internal class EventActions(
     }
 
     fun update(event: EventEntity, draft: EventDraft) {
+        if (draft.title.isBlank()) return
         write(
             operation = {
                 DesktopEventSync.update(

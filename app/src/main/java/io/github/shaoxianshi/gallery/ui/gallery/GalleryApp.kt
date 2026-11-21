@@ -873,6 +873,8 @@ fun GalleryApp() {
         // 它不是底栏模式；这里若回落就会 clearGroupFilter，把日期筛选清掉并跳回相册。
         val temporaryLevel = selectedGroupKey != null ||
             dateFilter != null ||
+            folderFilter != null ||
+            facetFilterModeName != null ||
             returnToCalendarOnBack
         if (navConfigLoaded && page == Page.Photos && navItems.isNotEmpty() && !temporaryLevel) {
             val current = GroupMode.entries[groupIndex]

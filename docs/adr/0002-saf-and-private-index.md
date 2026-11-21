@@ -20,6 +20,10 @@ Android 10+ 是 scoped storage。产品要求“库是一个普通文件夹”�
 - `MANAGE_EXTERNAL_STORAGE` 权限过大，商店限制，系统升级后也容易出问题。
 - 桌面 `index.db` 是缓存且 schema 会变；跨端读取只会增加耦合。
 
+## 后续调整（2026-11-22）
+
+`index.db` 仍然不当作 Android 的索引；只在用户显式同步桌面库时**只读补缺**相机/镜头/地点/拍摄时间，不覆盖 Android 自己读到的 EXIF，也不写回。
+
 ## 后果
 
 - SAF 遍历/读文件比直接文件路径慢；必须两阶段扫描、批量 cursor、可取消。
