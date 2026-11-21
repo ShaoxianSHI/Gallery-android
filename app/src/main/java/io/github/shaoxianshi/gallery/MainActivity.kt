@@ -3,6 +3,8 @@ package io.github.shaoxianshi.gallery
 import android.Manifest
 import android.app.Activity
 import android.content.ActivityNotFoundException
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.content.IntentSender
@@ -62,10 +64,14 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.Sort
 import androidx.compose.material.icons.filled.CalendarMonth
+import androidx.compose.material.icons.filled.CalendarToday
+import androidx.compose.material.icons.filled.CameraAlt
 import androidx.compose.material.icons.filled.Category
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Description
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.FolderOpen
@@ -73,6 +79,7 @@ import androidx.compose.material.icons.filled.Image
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Map
 import androidx.compose.material.icons.filled.Menu
+import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Movie
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PhotoAlbum
@@ -81,7 +88,9 @@ import androidx.compose.material.icons.filled.PhotoLibrary
 import androidx.compose.material.icons.filled.Place
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Public
+import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Schedule
+import androidx.compose.material.icons.filled.SelectAll
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Share
@@ -107,6 +116,7 @@ import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.NavigationDrawerItem
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.rememberDrawerState
 import androidx.compose.material3.Text
@@ -130,17 +140,20 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLocale
 import androidx.compose.ui.platform.LocalResources
-import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.window.Dialog
@@ -198,24 +211,36 @@ class MainActivity : ComponentActivity() {
     }
 }
 
-private enum class GalleryTab(
+private enum class Page {
+    Photos,
+    Folders,
+    Calendar,
+    Search,
+}
+
+/** 底部导航项：桌面端能用来“分组”的字段都可以放到这里。 */
+private enum class NavItem(
     @param:StringRes val label: Int,
     val icon: ImageVector,
     val key: String,
+    val page: Page,
+    val group: GroupMode?,
 ) {
-    Photos(R.string.tab_photos, Icons.Default.PhotoLibrary, NavigationConfig.PHOTOS),
-    Folders(R.string.tab_folders, Icons.Default.Folder, NavigationConfig.FOLDERS),
-    Calendar(R.string.tab_calendar, Icons.Default.CalendarMonth, NavigationConfig.CALENDAR),
-    Search(R.string.tab_search, Icons.Default.Search, NavigationConfig.SEARCH),
-    Settings(R.string.tab_settings, Icons.Default.Settings, "settings"),
-}
+    All(R.string.nav_all, Icons.Default.PhotoLibrary, NavigationConfig.ALL, Page.Photos, GroupMode.None),
+    Date(R.string.nav_date, Icons.Default.CalendarToday, NavigationConfig.DATE, Page.Photos, GroupMode.Date),
+    Folder(R.string.nav_folder, Icons.Default.Folder, NavigationConfig.FOLDER, Page.Photos, GroupMode.Folder),
+    Camera(R.string.nav_camera, Icons.Default.PhotoCamera, NavigationConfig.CAMERA, Page.Photos, GroupMode.Camera),
+    Lens(R.string.nav_lens, Icons.Default.CameraAlt, NavigationConfig.LENS, Page.Photos, GroupMode.Lens),
+    Format(R.string.nav_format, Icons.Default.Description, NavigationConfig.FORMAT, Page.Photos, GroupMode.Format),
+    Place(R.string.nav_place, Icons.Default.Place, NavigationConfig.PLACE, Page.Photos, GroupMode.Place),
+    Region(R.string.nav_region, Icons.Default.Public, NavigationConfig.REGION, Page.Photos, GroupMode.Region),
+    Calendar(R.string.tab_calendar, Icons.Default.CalendarMonth, NavigationConfig.CALENDAR, Page.Calendar, null),
+    ;
 
-private val defaultTabs = listOf(
-    GalleryTab.Photos,
-    GalleryTab.Folders,
-    GalleryTab.Calendar,
-    GalleryTab.Search,
-)
+    companion object {
+        fun byKey(key: String): NavItem? = entries.firstOrNull { it.key == key }
+    }
+}
 
 private enum class PhotoSort(@param:StringRes val label: Int) {
     Name(R.string.sort_name),
@@ -259,9 +284,9 @@ private data class DeleteRequest(
 
 @Composable
 fun GalleryApp() {
-    var selectedKey by rememberSaveable { mutableStateOf(NavigationConfig.PHOTOS) }
+    var pageName by rememberSaveable { mutableStateOf(Page.Photos.name) }
     var sortIndex by rememberSaveable { mutableIntStateOf(1) }
-    var groupIndex by rememberSaveable { mutableIntStateOf(1) }
+    var groupIndex by rememberSaveable { mutableIntStateOf(0) }
     var libraryUri by remember { mutableStateOf("") }
     var navConfig by remember { mutableStateOf(NavigationConfig()) }
     var showSettings by remember { mutableStateOf(false) }
@@ -283,6 +308,8 @@ fun GalleryApp() {
     val drawerState = rememberDrawerState(DrawerValue.Closed)
     var pendingPermissionDelete by remember { mutableStateOf<List<ScannedPhoto>>(emptyList()) }
     var lastScanAt by remember { mutableStateOf(0L) }
+    var viewerInitialInfo by remember { mutableStateOf(false) }
+    val page = Page.valueOf(pageName)
 
     val context = LocalContext.current
     val resources = LocalResources.current
@@ -333,11 +360,20 @@ fun GalleryApp() {
         }
     }
 
-    val visibleTabs = defaultTabs.filter { it.key in navConfig.tabs }
-        .ifEmpty { listOf(defaultTabs.first()) }
-    val selected = visibleTabs.firstOrNull { it.key == selectedKey } ?: visibleTabs.first()
-    LaunchedEffect(selected.key) {
-        if (selectedKey != selected.key) selectedKey = selected.key
+    val navItems = remember(navConfig.tabs) {
+        navConfig.tabs.mapNotNull(NavItem::byKey)
+            .ifEmpty { listOf(NavItem.All) }
+    }
+    val selectedNavKey = when (page) {
+        Page.Calendar -> NavigationConfig.CALENDAR
+        Page.Photos -> NavItem.entries.firstOrNull {
+            it.group == GroupMode.entries[groupIndex] && it.key in navConfig.tabs
+        }?.key
+
+        else -> null
+    }
+    BackHandler(enabled = page != Page.Photos) {
+        pageName = Page.Photos.name
     }
 
     val startScanInternal: () -> Unit = {
@@ -723,7 +759,7 @@ fun GalleryApp() {
                     placeOnly = false
                     when (entry) {
                         DrawerEntry.AllMedia -> {
-                            selectedKey = NavigationConfig.PHOTOS
+                            pageName = Page.Photos.name
                             folderFilter = null
                             dateFilter = null
                             sortIndex = PhotoSort.Date.ordinal
@@ -731,7 +767,7 @@ fun GalleryApp() {
                         }
 
                         DrawerEntry.Recent -> {
-                            selectedKey = NavigationConfig.PHOTOS
+                            pageName = Page.Photos.name
                             folderFilter = null
                             dateFilter = null
                             sortIndex = PhotoSort.Added.ordinal
@@ -739,7 +775,7 @@ fun GalleryApp() {
                         }
 
                         DrawerEntry.Images -> {
-                            selectedKey = NavigationConfig.PHOTOS
+                            pageName = Page.Photos.name
                             folderFilter = null
                             dateFilter = null
                             kindFilter = MediaKind.Images
@@ -748,7 +784,7 @@ fun GalleryApp() {
                         }
 
                         DrawerEntry.Videos -> {
-                            selectedKey = NavigationConfig.PHOTOS
+                            pageName = Page.Photos.name
                             folderFilter = null
                             dateFilter = null
                             kindFilter = MediaKind.Videos
@@ -756,10 +792,10 @@ fun GalleryApp() {
                             groupIndex = GroupMode.None.ordinal
                         }
 
-                        DrawerEntry.Albums -> selectedKey = NavigationConfig.FOLDERS
+                        DrawerEntry.Albums -> pageName = Page.Folders.name
 
                         DrawerEntry.Places -> {
-                            selectedKey = NavigationConfig.PHOTOS
+                            pageName = Page.Photos.name
                             folderFilter = null
                             dateFilter = null
                             placeOnly = true
@@ -768,7 +804,7 @@ fun GalleryApp() {
                         }
 
                         DrawerEntry.Regions -> {
-                            selectedKey = NavigationConfig.PHOTOS
+                            pageName = Page.Photos.name
                             folderFilter = null
                             dateFilter = null
                             placeOnly = true
@@ -776,7 +812,7 @@ fun GalleryApp() {
                             groupIndex = GroupMode.Region.ordinal
                         }
 
-                        DrawerEntry.Search -> selectedKey = NavigationConfig.SEARCH
+                        DrawerEntry.Search -> pageName = Page.Search.name
                     }
                     scope.launch { drawerState.close() }
                 },
@@ -793,12 +829,26 @@ fun GalleryApp() {
                 NavigationBar(
                     modifier = Modifier.clip(RoundedCornerShape(28.dp)),
                 ) {
-                    visibleTabs.forEach { tab ->
-                        val label = stringResource(tab.label)
+                    navItems.forEach { item ->
+                        val label = stringResource(item.label)
                         NavigationBarItem(
-                            selected = selected.key == tab.key,
-                            onClick = { selectedKey = tab.key },
-                            icon = { Icon(tab.icon, contentDescription = label) },
+                            selected = selectedNavKey == item.key,
+                            onClick = {
+                                when (item.page) {
+                                    Page.Calendar -> pageName = Page.Calendar.name
+                                    Page.Photos -> {
+                                        pageName = Page.Photos.name
+                                        item.group?.let { groupIndex = it.ordinal }
+                                        kindFilter = MediaKind.All
+                                        placeOnly = false
+                                        folderFilter = null
+                                        dateFilter = null
+                                    }
+
+                                    else -> Unit
+                                }
+                            },
+                            icon = { Icon(item.icon, contentDescription = label) },
                             label = { Text(label) },
                         )
                     }
@@ -806,12 +856,11 @@ fun GalleryApp() {
             }
         },
     ) { padding ->
-        when (selected.key) {
-            NavigationConfig.PHOTOS -> PhotosScreen(
+        when (page) {
+            Page.Photos -> PhotosScreen(
                 libraryUri = libraryUri,
                 probe = probe,
                 photos = photos,
-                folderCount = folderCount,
                 folderFilter = folderFilter,
                 dateFilter = dateFilter,
                 kindFilter = kindFilter,
@@ -827,56 +876,70 @@ fun GalleryApp() {
                 showSort = navConfig.photoSort,
                 showGroup = navConfig.photoGroup,
                 gridColumns = navConfig.gridColumns,
+                onGridColumnsChange = { columns ->
+                    val next = navConfig.copy(gridColumns = columns).normalized()
+                    navConfig = next
+                    scope.launch { AppSettings.saveNavigation(context, next) }
+                },
                 scanning = scanning,
                 scanError = scanError,
                 imageLoader = imageLoader,
                 onOpenDrawer = { scope.launch { drawerState.open() } },
+                onOpenSearch = { pageName = Page.Search.name },
                 onPick = { picker.launch(null) },
                 onClearFilters = {
                     folderFilter = null
                     dateFilter = null
+                    placeOnly = false
+                    kindFilter = MediaKind.All
+                    groupIndex = GroupMode.None.ordinal
                 },
                 onOpenPhoto = { list, index ->
                     viewerPhotos = list
                     viewerIndex = index
+                    viewerInitialInfo = false
+                },
+                onShowInfo = { photo ->
+                    viewerPhotos = listOf(photo) + photos.filterNot { it.relPath == photo.relPath }
+                    viewerIndex = 0
+                    viewerInitialInfo = true
                 },
                 onShareMany = shareMany,
                 onDeleteMany = { items -> requestDelete(items) },
-                onSettings = { showSettings = true },
                 onScan = startScan,
                 modifier = Modifier
                     .fillMaxSize()
                     .padding(padding),
             )
 
-            NavigationConfig.FOLDERS -> FoldersScreen(
+            Page.Folders -> FoldersScreen(
                 photos = photos,
                 imageLoader = imageLoader,
                 albumCovers = probe?.sharedConfig?.albumCovers.orEmpty(),
                 onOpenFolder = { folder ->
                     folderFilter = folder
                     dateFilter = null
-                    selectedKey = NavigationConfig.PHOTOS
+                    pageName = Page.Photos.name
                 },
                 modifier = Modifier
                     .fillMaxSize()
                     .padding(padding),
             )
 
-            NavigationConfig.CALENDAR -> CalendarScreen(
+            Page.Calendar -> CalendarScreen(
                 photos = photos,
                 imageLoader = imageLoader,
                 onOpenDay = { day ->
                     dateFilter = day
                     folderFilter = null
-                    selectedKey = NavigationConfig.PHOTOS
+                    pageName = Page.Photos.name
                 },
                 modifier = Modifier
                     .fillMaxSize()
                     .padding(padding),
             )
 
-            NavigationConfig.SEARCH -> SearchScreen(
+            Page.Search -> SearchScreen(
                 photos = photos,
                 levelPhotos = photos.filter { photo ->
                     (folderFilter == null || photo.folder == folderFilter) &&
@@ -894,12 +957,6 @@ fun GalleryApp() {
                     .padding(padding),
             )
 
-            else -> PlaceholderScreen(
-                tab = selected,
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(padding),
-            )
         }
     }
     }
@@ -1009,10 +1066,14 @@ fun GalleryApp() {
             photos = viewerPhotos,
             initialIndex = openIndex,
             imageLoader = imageLoader,
+            initialInfo = viewerInitialInfo,
             showShare = navConfig.viewerShare,
             showEdit = navConfig.viewerEdit,
             showDelete = navConfig.viewerDelete,
-            onDismiss = { viewerIndex = null },
+            onDismiss = {
+                viewerIndex = null
+                viewerInitialInfo = false
+            },
             onShare = { photo -> sharePhoto(context, photo) },
             onEdit = editPhoto,
             onDelete = { photo -> requestDelete(listOf(photo)) },
@@ -1163,7 +1224,6 @@ private fun PhotosScreen(
     libraryUri: String,
     probe: LibraryProbe?,
     photos: List<ScannedPhoto>,
-    folderCount: Int,
     folderFilter: String?,
     dateFilter: LocalDate?,
     kindFilter: MediaKind,
@@ -1175,22 +1235,28 @@ private fun PhotosScreen(
     showSort: Boolean,
     showGroup: Boolean,
     gridColumns: Int,
+    onGridColumnsChange: (Int) -> Unit,
     scanning: Boolean,
     scanError: String?,
     imageLoader: ImageLoader,
     onOpenDrawer: () -> Unit,
+    onOpenSearch: () -> Unit,
     onPick: () -> Unit,
     onClearFilters: () -> Unit,
     onOpenPhoto: (List<ScannedPhoto>, Int) -> Unit,
+    onShowInfo: (ScannedPhoto) -> Unit,
     onShareMany: (List<ScannedPhoto>) -> Unit,
     onDeleteMany: (List<ScannedPhoto>) -> Unit,
-    onSettings: () -> Unit,
     onScan: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val context = LocalContext.current
+    val copiedLabel = stringResource(R.string.copied)
     var selected by remember { mutableStateOf<Set<String>>(emptySet()) }
     var sortMenuOpen by remember { mutableStateOf(false) }
     var groupMenuOpen by remember { mutableStateOf(false) }
+    var overflowOpen by remember { mutableStateOf(false) }
+    var gridDialogOpen by remember { mutableStateOf(false) }
     BackHandler(enabled = selected.isNotEmpty()) {
         selected = emptySet()
     }
@@ -1290,378 +1356,570 @@ private fun PhotosScreen(
         }
         labels
     }
-    Box(modifier = modifier.fillMaxSize()) {
-        PullToRefreshBox(
-            isRefreshing = scanning,
-            onRefresh = onScan,
-            modifier = Modifier.fillMaxSize(),
+    val hasContext = folderFilter != null || dateFilter != null || placeOnly ||
+        groupMode != GroupMode.None
+    val title = if (selected.isNotEmpty()) {
+        stringResource(R.string.selected_count, selected.size)
+    } else {
+        probe?.displayName ?: stringResource(R.string.photos_title)
+    }
+    val filterText = buildString {
+        if (groupMode != GroupMode.None) {
+            append("group:").append(
+                when (groupMode) {
+                    GroupMode.Date -> "date"
+                    GroupMode.Folder -> "folder"
+                    GroupMode.Camera -> "camera"
+                    GroupMode.Lens -> "lens"
+                    GroupMode.Format -> "format"
+                    GroupMode.Place -> "place"
+                    GroupMode.Region -> "region"
+                    GroupMode.None -> ""
+                },
+            )
+        }
+        folderFilter?.let {
+            if (isNotEmpty()) append("; ")
+            append("folder:").append(it.ifBlank { "/" })
+        }
+        dateFilter?.let {
+            if (isNotEmpty()) append("; ")
+            append("date:").append(it)
+        }
+        if (placeOnly) {
+            if (isNotEmpty()) append("; ")
+            append("group:").append(
+                when (groupMode) {
+                    GroupMode.Place -> "place"
+                    GroupMode.Region -> "region"
+                    else -> "place"
+                },
+            )
+        }
+    }
+    fun copy(text: String) {
+        val manager = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+        manager.setPrimaryClip(ClipData.newPlainText("Gallery", text))
+        Toast.makeText(context, copiedLabel, Toast.LENGTH_SHORT).show()
+    }
+
+    Column(modifier = modifier.fillMaxSize()) {
+        Card(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp, vertical = 8.dp),
+            shape = RoundedCornerShape(20.dp),
         ) {
-            LazyVerticalGrid(
-                columns = GridCells.Fixed(gridColumns),
-                state = gridState,
-                modifier = Modifier.fillMaxSize(),
-                contentPadding = PaddingValues(12.dp),
-                horizontalArrangement = Arrangement.spacedBy(4.dp),
-                verticalArrangement = Arrangement.spacedBy(4.dp),
-        ) {
-        item(span = { GridItemSpan(maxLineSpan) }) {
-            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Card(
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(20.dp),
-                ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 8.dp, vertical = 12.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically,
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 4.dp, vertical = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                IconButton(onClick = onOpenDrawer) {
+                    Icon(
+                        imageVector = Icons.Default.Menu,
+                        contentDescription = stringResource(R.string.drawer_open),
+                    )
+                }
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.titleLarge,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier
+                        .weight(1f)
+                        .padding(horizontal = 4.dp),
+                )
+                IconButton(onClick = onOpenSearch) {
+                    Icon(
+                        imageVector = Icons.Default.Search,
+                        contentDescription = stringResource(R.string.tab_search),
+                    )
+                }
+                if (selected.isNotEmpty()) {
+                    IconButton(onClick = { onShareMany(selectedPhotos) }) {
+                        Icon(
+                            imageVector = Icons.Default.Share,
+                            contentDescription = stringResource(R.string.selection_share),
+                        )
+                    }
+                    IconButton(
+                        onClick = {
+                            onDeleteMany(selectedPhotos)
+                            selected = emptySet()
+                        },
                     ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(4.dp),
-                        ) {
-                            IconButton(onClick = onOpenDrawer) {
+                        Icon(
+                            imageVector = Icons.Default.Delete,
+                            contentDescription = stringResource(R.string.selection_delete),
+                        )
+                    }
+                } else if (hasContext) {
+                    IconButton(onClick = { onShareMany(visiblePhotos) }) {
+                        Icon(
+                            imageVector = Icons.Default.Share,
+                            contentDescription = stringResource(R.string.selection_share),
+                        )
+                    }
+                    IconButton(
+                        onClick = {
+                            selected = visiblePhotos.map { it.relPath }.toSet()
+                        },
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.SelectAll,
+                            contentDescription = stringResource(R.string.selection_all),
+                        )
+                    }
+                } else {
+                    if (showGroup) {
+                        Box {
+                            IconButton(onClick = { groupMenuOpen = true }) {
                                 Icon(
-                                    imageVector = Icons.Default.Menu,
-                                    contentDescription = stringResource(R.string.drawer_open),
+                                    imageVector = Icons.Default.Category,
+                                    contentDescription = stringResource(R.string.settings_group),
                                 )
                             }
-                            Column {
-                                Text(
-                                    text = probe?.displayName
-                                        ?: stringResource(R.string.photos_title),
-                                    style = MaterialTheme.typography.titleLarge,
-                                )
-                                if (libraryUri.isNotBlank()) {
-                                    Text(
-                                        text = pluralStringResource(
-                                            R.plurals.photos_subtitle,
-                                            visiblePhotos.size,
-                                            visiblePhotos.size,
-                                            folderCount,
-                                        ),
-                                        style = MaterialTheme.typography.bodySmall,
+                            DropdownMenu(
+                                expanded = groupMenuOpen,
+                                onDismissRequest = { groupMenuOpen = false },
+                            ) {
+                                GroupMode.entries.forEach { mode ->
+                                    DropdownMenuItem(
+                                        text = { Text(stringResource(mode.label)) },
+                                        leadingIcon = {
+                                            if (mode == groupMode) {
+                                                Icon(
+                                                    imageVector = Icons.Default.Check,
+                                                    contentDescription = null,
+                                                )
+                                            }
+                                        },
+                                        onClick = {
+                                            groupMenuOpen = false
+                                            onSelectGroup(mode)
+                                        },
                                     )
                                 }
                             }
                         }
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            if (libraryUri.isNotBlank()) {
-                                if (showSort) {
-                                Box {
-                                    IconButton(onClick = { sortMenuOpen = true }) {
-                                        Icon(
-                                            imageVector = Icons.AutoMirrored.Filled.Sort,
-                                            contentDescription = stringResource(
-                                                R.string.settings_sort,
-                                            ),
-                                        )
-                                    }
-                                    DropdownMenu(
-                                        expanded = sortMenuOpen,
-                                        onDismissRequest = { sortMenuOpen = false },
-                                    ) {
-                                        PhotoSort.entries.forEach { mode ->
-                                            DropdownMenuItem(
-                                                text = { Text(stringResource(mode.label)) },
-                                                leadingIcon = {
-                                                    if (mode == sortMode) {
-                                                        Icon(
-                                                            imageVector = Icons.Default.Check,
-                                                            contentDescription = null,
-                                                        )
-                                                    }
-                                                },
-                                                onClick = {
-                                                    sortMenuOpen = false
-                                                    onSelectSort(mode)
-                                                },
-                                            )
-                                        }
-                                    }
-                                }
-                            }
-                            if (showGroup) {
-                                Box {
-                                    IconButton(onClick = { groupMenuOpen = true }) {
-                                        Icon(
-                                            imageVector = Icons.Default.Category,
-                                            contentDescription = stringResource(
-                                                R.string.settings_group,
-                                            ),
-                                        )
-                                    }
-                                    DropdownMenu(
-                                        expanded = groupMenuOpen,
-                                        onDismissRequest = { groupMenuOpen = false },
-                                    ) {
-                                        GroupMode.entries.forEach { mode ->
-                                            DropdownMenuItem(
-                                                text = { Text(stringResource(mode.label)) },
-                                                leadingIcon = {
-                                                    if (mode == groupMode) {
-                                                        Icon(
-                                                            imageVector = Icons.Default.Check,
-                                                            contentDescription = null,
-                                                        )
-                                                    }
-                                                },
-                                                onClick = {
-                                                    groupMenuOpen = false
-                                                    onSelectGroup(mode)
-                                                },
-                                            )
-                                        }
-                                    }
-                                }
-                            }
-                            IconButton(onClick = onPick) {
-                                Icon(
-                                    imageVector = Icons.Default.FolderOpen,
-                                    contentDescription = stringResource(R.string.probe_change),
-                                )
-                                }
-                            }
-                            IconButton(onClick = onSettings) {
-                                Icon(
-                                    imageVector = Icons.Default.Settings,
-                                    contentDescription = stringResource(R.string.tab_settings),
-                                )
-                            }
-                        }
                     }
-                }
-
-                if (selected.isNotEmpty()) {
-                    Card(modifier = Modifier.fillMaxWidth()) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 12.dp, vertical = 4.dp),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Text(
-                                text = stringResource(
-                                    R.string.selected_count,
-                                    selectedPhotos.size,
-                                ),
-                                style = MaterialTheme.typography.titleSmall,
-                            )
-                            Row {
-                                TextButton(
-                                    onClick = {
-                                        selected = visiblePhotos.map { it.relPath }.toSet()
-                                    },
-                                ) {
-                                    Text(stringResource(R.string.selection_all))
-                                }
-                                TextButton(onClick = { onShareMany(selectedPhotos) }) {
-                                    Text(stringResource(R.string.selection_share))
-                                }
-                                TextButton(
-                                    onClick = {
-                                        onDeleteMany(selectedPhotos)
-                                        selected = emptySet()
-                                    },
-                                ) {
-                                    Text(stringResource(R.string.selection_delete))
-                                }
-                                TextButton(onClick = { selected = emptySet() }) {
-                                    Text(stringResource(R.string.selection_cancel))
+                    if (showSort) {
+                        Box {
+                            IconButton(onClick = { sortMenuOpen = true }) {
+                                Icon(
+                                    imageVector = Icons.AutoMirrored.Filled.Sort,
+                                    contentDescription = stringResource(R.string.settings_sort),
+                                )
+                            }
+                            DropdownMenu(
+                                expanded = sortMenuOpen,
+                                onDismissRequest = { sortMenuOpen = false },
+                            ) {
+                                PhotoSort.entries.forEach { mode ->
+                                    DropdownMenuItem(
+                                        text = { Text(stringResource(mode.label)) },
+                                        leadingIcon = {
+                                            if (mode == sortMode) {
+                                                Icon(
+                                                    imageVector = Icons.Default.Check,
+                                                    contentDescription = null,
+                                                )
+                                            }
+                                        },
+                                        onClick = {
+                                            sortMenuOpen = false
+                                            onSelectSort(mode)
+                                        },
+                                    )
                                 }
                             }
                         }
                     }
                 }
-
-                if (libraryUri.isBlank()) {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(vertical = 32.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(16.dp),
-                    ) {
+                Box {
+                    IconButton(onClick = { overflowOpen = true }) {
                         Icon(
-                            imageVector = Icons.Default.FolderOpen,
-                            contentDescription = null,
-                            modifier = Modifier.size(64.dp),
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            imageVector = Icons.Default.MoreVert,
+                            contentDescription = stringResource(R.string.action_more),
                         )
-                        Button(onClick = onPick) {
-                            Text(stringResource(R.string.probe_pick))
+                    }
+                    DropdownMenu(
+                        expanded = overflowOpen,
+                        onDismissRequest = { overflowOpen = false },
+                    ) {
+                        if (selected.isNotEmpty()) {
+                            DropdownMenuItem(
+                                text = { Text(stringResource(R.string.selection_all)) },
+                                leadingIcon = {
+                                    Icon(Icons.Default.SelectAll, contentDescription = null)
+                                },
+                                onClick = {
+                                    overflowOpen = false
+                                    selected = visiblePhotos.map { it.relPath }.toSet()
+                                },
+                            )
+                            if (selectedPhotos.size == 1) {
+                                DropdownMenuItem(
+                                    text = { Text(stringResource(R.string.action_show_info)) },
+                                    leadingIcon = {
+                                        Icon(Icons.Default.Info, contentDescription = null)
+                                    },
+                                    onClick = {
+                                        overflowOpen = false
+                                        onShowInfo(selectedPhotos.first())
+                                    },
+                                )
+                            }
+                            DropdownMenuItem(
+                                text = { Text(stringResource(R.string.action_copy_path)) },
+                                leadingIcon = {
+                                    Icon(Icons.Default.ContentCopy, contentDescription = null)
+                                },
+                                onClick = {
+                                    overflowOpen = false
+                                    copy(selectedPhotos.joinToString("\n") { it.relPath })
+                                },
+                            )
+                            DropdownMenuItem(
+                                text = { Text(stringResource(R.string.selection_cancel)) },
+                                leadingIcon = {
+                                    Icon(Icons.Default.Close, contentDescription = null)
+                                },
+                                onClick = {
+                                    overflowOpen = false
+                                    selected = emptySet()
+                                },
+                            )
+                        } else if (hasContext) {
+                            DropdownMenuItem(
+                                text = { Text(stringResource(R.string.action_copy_filter)) },
+                                leadingIcon = {
+                                    Icon(Icons.Default.ContentCopy, contentDescription = null)
+                                },
+                                onClick = {
+                                    overflowOpen = false
+                                    copy(filterText)
+                                },
+                            )
+                            DropdownMenuItem(
+                                text = { Text(stringResource(R.string.folder_clear)) },
+                                leadingIcon = {
+                                    Icon(Icons.Default.Close, contentDescription = null)
+                                },
+                                onClick = {
+                                    overflowOpen = false
+                                    onClearFilters()
+                                },
+                            )
+                            DropdownMenuItem(
+                                text = { Text(stringResource(R.string.settings_rescan)) },
+                                leadingIcon = {
+                                    Icon(Icons.Default.Refresh, contentDescription = null)
+                                },
+                                onClick = {
+                                    overflowOpen = false
+                                    onScan()
+                                },
+                            )
+                        } else {
+                            DropdownMenuItem(
+                                text = { Text(stringResource(R.string.selection_all)) },
+                                leadingIcon = {
+                                    Icon(Icons.Default.SelectAll, contentDescription = null)
+                                },
+                                onClick = {
+                                    overflowOpen = false
+                                    selected = visiblePhotos.map { it.relPath }.toSet()
+                                },
+                            )
+                            DropdownMenuItem(
+                                text = { Text(stringResource(R.string.action_grid_columns)) },
+                                leadingIcon = {
+                                    Icon(Icons.Default.Description, contentDescription = null)
+                                },
+                                onClick = {
+                                    overflowOpen = false
+                                    gridDialogOpen = true
+                                },
+                            )
+                            DropdownMenuItem(
+                                text = { Text(stringResource(R.string.settings_rescan)) },
+                                leadingIcon = {
+                                    Icon(Icons.Default.Refresh, contentDescription = null)
+                                },
+                                onClick = {
+                                    overflowOpen = false
+                                    onScan()
+                                },
+                            )
                         }
                     }
-                } else {
-                    if (photos.isEmpty()) {
-                        Button(onClick = onScan, enabled = !scanning) {
+                }
+            }
+        }
+
+        if (folderFilter != null || dateFilter != null || placeOnly) {
+            Row(
+                modifier = Modifier.padding(horizontal = 16.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                folderFilter?.let { folder ->
+                    InputChip(
+                        selected = true,
+                        onClick = onClearFilters,
+                        label = {
+                            Text(folder.ifBlank { stringResource(R.string.folders_root) })
+                        },
+                        trailingIcon = {
+                            Icon(
+                                imageVector = Icons.Default.Close,
+                                contentDescription = stringResource(R.string.folder_clear),
+                                modifier = Modifier.size(18.dp),
+                            )
+                        },
+                    )
+                }
+                dateFilter?.let { day ->
+                    InputChip(
+                        selected = true,
+                        onClick = onClearFilters,
+                        label = { Text(day.toString()) },
+                        trailingIcon = {
+                            Icon(
+                                imageVector = Icons.Default.Close,
+                                contentDescription = stringResource(R.string.folder_clear),
+                                modifier = Modifier.size(18.dp),
+                            )
+                        },
+                    )
+                }
+                if (placeOnly) {
+                    InputChip(
+                        selected = true,
+                        onClick = onClearFilters,
+                        label = {
                             Text(
                                 stringResource(
-                                    if (scanning) R.string.scan_working else R.string.scan_start,
+                                    if (groupMode == GroupMode.Region) {
+                                        R.string.nav_region
+                                    } else {
+                                        R.string.nav_place
+                                    },
                                 ),
                             )
-                        }
-                        scanError?.let {
-                            Text(
-                                text = stringResource(R.string.scan_error, it),
-                                color = MaterialTheme.colorScheme.error,
-                                style = MaterialTheme.typography.bodyMedium,
+                        },
+                        trailingIcon = {
+                            Icon(
+                                imageVector = Icons.Default.Close,
+                                contentDescription = stringResource(R.string.folder_clear),
+                                modifier = Modifier.size(18.dp),
                             )
-                        }
-                    }
-                    if (folderFilter != null || dateFilter != null) {
-                        Row(
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            folderFilter?.let { folder ->
-                                InputChip(
-                                    selected = true,
-                                    onClick = onClearFilters,
-                                    label = {
-                                        Text(
-                                            folder.ifBlank {
-                                                stringResource(R.string.folders_root)
-                                            },
-                                        )
-                                    },
-                                    trailingIcon = {
-                                        Icon(
-                                            imageVector = Icons.Default.Close,
-                                            contentDescription = stringResource(
-                                                R.string.folder_clear,
-                                            ),
-                                            modifier = Modifier.size(18.dp),
-                                        )
-                                    },
-                                )
-                            }
-                            dateFilter?.let { day ->
-                                InputChip(
-                                    selected = true,
-                                    onClick = onClearFilters,
-                                    label = { Text(day.toString()) },
-                                    trailingIcon = {
-                                        Icon(
-                                            imageVector = Icons.Default.Close,
-                                            contentDescription = stringResource(
-                                                R.string.folder_clear,
-                                            ),
-                                            modifier = Modifier.size(18.dp),
-                                        )
-                                    },
-                                )
-                            }
-                        }
-                    } else if (visiblePhotos.isEmpty()) {
-                        Text(
-                            text = stringResource(R.string.folder_filter_empty),
-                            style = MaterialTheme.typography.bodyMedium,
-                        )
-                    }
+                        },
+                    )
                 }
-                Spacer(Modifier.height(4.dp))
             }
         }
 
-        if (groupMode == GroupMode.None) {
-            itemsIndexed(visiblePhotos, key = { _, photo -> photo.uri.toString() }) { index, photo ->
-                PhotoTile(
-                    photo = photo,
-                    imageLoader = imageLoader,
-                    selected = photo.relPath in selected,
-                    onClick = {
-                        if (selected.isEmpty()) {
-                            onOpenPhoto(visiblePhotos, index)
-                        } else {
-                            selected = if (photo.relPath in selected) {
-                                selected - photo.relPath
-                            } else {
-                                selected + photo.relPath
-                            }
-                        }
-                    },
-                    onLongClick = {
-                        selected = if (photo.relPath in selected) {
-                            selected - photo.relPath
-                        } else {
-                            selected + photo.relPath
-                        }
-                    },
+        when {
+            libraryUri.isBlank() -> Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.Center,
+            ) {
+                Icon(
+                    imageVector = Icons.Default.FolderOpen,
+                    contentDescription = null,
+                    modifier = Modifier.size(64.dp),
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
+                Spacer(Modifier.height(16.dp))
+                Button(onClick = onPick) {
+                    Text(stringResource(R.string.probe_pick))
+                }
             }
-        } else {
-            groups.forEach { (title, items) ->
-                item(
-                    span = { GridItemSpan(maxLineSpan) },
-                    key = "header-$title",
-                ) {
+
+            photos.isEmpty() -> Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.Center,
+            ) {
+                Button(onClick = onScan, enabled = !scanning) {
                     Text(
-                        text = when {
-                            groupMode == GroupMode.Date -> {
-                                val day = LocalDate.parse(title)
-                                stringResource(
-                                    R.string.date_header,
-                                    day.monthValue,
-                                    day.dayOfMonth,
-                                    day.dayOfWeek.getDisplayName(TextStyle.SHORT, locale),
-                                )
-                            }
-
-                            groupMode == GroupMode.Folder && title.isBlank() ->
-                                stringResource(R.string.folders_root)
-
-                            else -> title
-                        },
-                        style = if (groupMode == GroupMode.Date) {
-                            MaterialTheme.typography.titleLarge
-                        } else {
-                            MaterialTheme.typography.titleSmall
-                        },
-                        modifier = Modifier.padding(top = 12.dp, bottom = 4.dp),
+                        stringResource(
+                            if (scanning) R.string.scan_working else R.string.scan_start,
+                        ),
                     )
                 }
-                itemsIndexed(items, key = { _, photo -> photo.uri.toString() }) { index, photo ->
-                    PhotoTile(
-                        photo = photo,
-                        imageLoader = imageLoader,
-                        selected = photo.relPath in selected,
-                        onClick = {
-                            if (selected.isEmpty()) {
-                                onOpenPhoto(items, index)
-                            } else {
-                                selected = if (photo.relPath in selected) {
-                                    selected - photo.relPath
-                                } else {
-                                    selected + photo.relPath
+                scanError?.let {
+                    Spacer(Modifier.height(8.dp))
+                    Text(
+                        text = stringResource(R.string.scan_error, it),
+                        color = MaterialTheme.colorScheme.error,
+                        style = MaterialTheme.typography.bodyMedium,
+                    )
+                }
+            }
+
+            else -> Box(modifier = Modifier.fillMaxSize().weight(1f)) {
+                PullToRefreshBox(
+                    isRefreshing = scanning,
+                    onRefresh = onScan,
+                    modifier = Modifier.fillMaxSize(),
+                ) {
+                    LazyVerticalGrid(
+                        columns = GridCells.Fixed(gridColumns),
+                        state = gridState,
+                        modifier = Modifier.fillMaxSize(),
+                        contentPadding = PaddingValues(12.dp),
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        if (visiblePhotos.isEmpty()) {
+                            item(span = { GridItemSpan(maxLineSpan) }) {
+                                Text(
+                                    text = stringResource(R.string.folder_filter_empty),
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    modifier = Modifier.padding(24.dp),
+                                )
+                            }
+                        }
+                        if (groupMode == GroupMode.None) {
+                            itemsIndexed(
+                                visiblePhotos,
+                                key = { _, photo -> photo.uri.toString() },
+                            ) { index, photo ->
+                                PhotoTile(
+                                    photo = photo,
+                                    imageLoader = imageLoader,
+                                    selected = photo.relPath in selected,
+                                    onClick = {
+                                        if (selected.isEmpty()) {
+                                            onOpenPhoto(visiblePhotos, index)
+                                        } else {
+                                            selected = if (photo.relPath in selected) {
+                                                selected - photo.relPath
+                                            } else {
+                                                selected + photo.relPath
+                                            }
+                                        }
+                                    },
+                                    onLongClick = {
+                                        selected = if (photo.relPath in selected) {
+                                            selected - photo.relPath
+                                        } else {
+                                            selected + photo.relPath
+                                        }
+                                    },
+                                )
+                            }
+                        } else {
+                            groups.forEach { (groupTitle, items) ->
+                                item(
+                                    key = "header:$groupTitle",
+                                    span = { GridItemSpan(maxLineSpan) },
+                                ) {
+                                    Text(
+                                        text = when {
+                                            groupMode == GroupMode.Date -> {
+                                                val day = LocalDate.parse(groupTitle)
+                                                stringResource(
+                                                    R.string.date_header,
+                                                    day.monthValue,
+                                                    day.dayOfMonth,
+                                                    day.dayOfWeek.getDisplayName(
+                                                        TextStyle.SHORT,
+                                                        locale,
+                                                    ),
+                                                )
+                                            }
+
+                                            groupMode == GroupMode.Folder && groupTitle.isBlank() ->
+                                                stringResource(R.string.folders_root)
+
+                                            else -> groupTitle
+                                        },
+                                        style = if (groupMode == GroupMode.Date) {
+                                            MaterialTheme.typography.titleLarge
+                                        } else {
+                                            MaterialTheme.typography.titleSmall
+                                        },
+                                        modifier = Modifier.padding(top = 12.dp, bottom = 4.dp),
+                                    )
+                                }
+                                itemsIndexed(
+                                    items,
+                                    key = { _, photo -> photo.uri.toString() },
+                                ) { index, photo ->
+                                    PhotoTile(
+                                        photo = photo,
+                                        imageLoader = imageLoader,
+                                        selected = photo.relPath in selected,
+                                        onClick = {
+                                            if (selected.isEmpty()) {
+                                                onOpenPhoto(items, index)
+                                            } else {
+                                                selected = if (photo.relPath in selected) {
+                                                    selected - photo.relPath
+                                                } else {
+                                                    selected + photo.relPath
+                                                }
+                                            }
+                                        },
+                                        onLongClick = {
+                                            selected = if (photo.relPath in selected) {
+                                                selected - photo.relPath
+                                            } else {
+                                                selected + photo.relPath
+                                            }
+                                        },
+                                    )
                                 }
                             }
-                        },
-                        onLongClick = {
-                            selected = if (photo.relPath in selected) {
-                                selected - photo.relPath
-                            } else {
-                                selected + photo.relPath
-                            }
-                        },
+                        }
+                    }
+                }
+                if (visiblePhotos.isNotEmpty()) {
+                    FastScroller(
+                        labels = scrubberLabels,
+                        state = gridState,
+                        modifier = Modifier
+                            .align(Alignment.CenterEnd)
+                            .fillMaxHeight()
+                            .width(96.dp),
                     )
                 }
             }
         }
-            }
-        }
-        if (visiblePhotos.isNotEmpty()) {
-            FastScroller(
-                labels = scrubberLabels,
-                state = gridState,
-                modifier = Modifier
-                    .align(Alignment.CenterEnd)
-                    .fillMaxHeight()
-                    .width(96.dp),
-            )
-        }
+    }
+
+    if (gridDialogOpen) {
+        AlertDialog(
+            onDismissRequest = { gridDialogOpen = false },
+            title = { Text(stringResource(R.string.action_grid_columns)) },
+            text = {
+                Column {
+                    Text(gridColumns.toString())
+                    Slider(
+                        value = gridColumns.toFloat(),
+                        onValueChange = { onGridColumnsChange(it.roundToInt()) },
+                        valueRange = 2f..6f,
+                        steps = 3,
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { gridDialogOpen = false }) {
+                    Text(stringResource(R.string.settings_close))
+                }
+            },
+        )
     }
 }
 
@@ -1813,6 +2071,7 @@ private fun PhotoViewer(
     photos: List<ScannedPhoto>,
     initialIndex: Int,
     imageLoader: ImageLoader,
+    initialInfo: Boolean,
     showShare: Boolean,
     showEdit: Boolean,
     showDelete: Boolean,
@@ -1827,7 +2086,7 @@ private fun PhotoViewer(
         pageCount = { photos.size },
     )
     var slideshow by remember { mutableStateOf(false) }
-    var showInfo by remember { mutableStateOf(false) }
+    var showInfo by remember { mutableStateOf(initialInfo) }
     val current = photos[pagerState.currentPage]
 
     LaunchedEffect(slideshow, pagerState.currentPage) {
@@ -1995,7 +2254,14 @@ private fun PhotoViewer(
                 )
             }
             if (showInfo) {
-                PhotoInfoScreen(photo = current, onClose = { showInfo = false })
+                PhotoInfoScreen(
+                    photo = current,
+                    onClose = { showInfo = false },
+                    onSwipeDown = {
+                        showInfo = false
+                        onDismiss()
+                    },
+                )
             }
         }
     }
@@ -2003,7 +2269,11 @@ private fun PhotoViewer(
 
 
 @Composable
-private fun PhotoInfoScreen(photo: ScannedPhoto, onClose: () -> Unit) {
+private fun PhotoInfoScreen(
+    photo: ScannedPhoto,
+    onClose: () -> Unit,
+    onSwipeDown: () -> Unit = onClose,
+) {
     val context = LocalContext.current
     val locale = LocalLocale.current.platformLocale
     val date = Instant.ofEpochMilli(photo.displayTime).atZone(ZoneId.systemDefault())
@@ -2026,11 +2296,44 @@ private fun PhotoInfoScreen(photo: ScannedPhoto, onClose: () -> Unit) {
     ).distinct().joinToString(", ")
     val latitude = photo.latitude
     val longitude = photo.longitude
+    val scrollState = rememberScrollState()
+    var dragY by remember { mutableFloatStateOf(0f) }
+    val dismissDrag = remember(onSwipeDown) {
+        object : NestedScrollConnection {
+            override fun onPostScroll(
+                consumed: Offset,
+                available: Offset,
+                source: NestedScrollSource,
+            ): Offset {
+                if (available.y > 0f && scrollState.value == 0) {
+                    dragY = (dragY + available.y * 0.8f).coerceAtLeast(0f)
+                    if (dragY > 180f) {
+                        dragY = 0f
+                        onSwipeDown()
+                    }
+                }
+                return Offset.Zero
+            }
+
+            override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
+                if (available.y < 0f && dragY > 0f) dragY = 0f
+                return Offset.Zero
+            }
+
+            override suspend fun onPostFling(consumed: Velocity, available: Velocity): Velocity {
+                if (dragY > 0f) dragY = 0f
+                return Velocity.Zero
+            }
+        }
+    }
 
     BackHandler { onClose() }
 
     Surface(
-        modifier = Modifier.fillMaxSize(),
+        modifier = Modifier
+            .fillMaxSize()
+            .offset { IntOffset(0, dragY.roundToInt()) }
+            .nestedScroll(dismissDrag),
         color = MaterialTheme.colorScheme.background,
     ) {
         Column(modifier = Modifier.fillMaxSize().safeDrawingPadding()) {
@@ -2054,7 +2357,7 @@ private fun PhotoInfoScreen(photo: ScannedPhoto, onClose: () -> Unit) {
             Column(
                 modifier = Modifier
                     .weight(1f)
-                    .verticalScroll(rememberScrollState())
+                    .verticalScroll(scrollState)
                     .padding(horizontal = 24.dp, vertical = 8.dp),
                 verticalArrangement = Arrangement.spacedBy(14.dp),
             ) {
@@ -2384,33 +2687,6 @@ private fun sharePhotos(context: Context, photos: List<ScannedPhoto>) {
         addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
     }
     context.startActivity(Intent.createChooser(intent, null))
-}
-
-@Composable
-private fun PlaceholderScreen(
-    tab: GalleryTab,
-    modifier: Modifier = Modifier,
-) {
-    val label = stringResource(tab.label)
-    Column(
-        modifier = modifier.padding(24.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.Center,
-    ) {
-        Icon(
-            imageVector = tab.icon,
-            contentDescription = null,
-            modifier = Modifier.size(64.dp),
-        )
-        Spacer(Modifier.height(16.dp))
-        Text(label, style = MaterialTheme.typography.headlineSmall)
-        Spacer(Modifier.height(8.dp))
-        Text(
-            text = stringResource(R.string.placeholder_m1, label),
-            textAlign = TextAlign.Center,
-            style = MaterialTheme.typography.bodyMedium,
-        )
-    }
 }
 
 @Preview(showBackground = true)

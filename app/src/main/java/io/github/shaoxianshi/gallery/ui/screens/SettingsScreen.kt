@@ -105,28 +105,41 @@ fun SettingsScreen(
                 modifier = Modifier.padding(16.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                Text(
-                    text = stringResource(R.string.settings_nav),
-                    style = MaterialTheme.typography.titleMedium,
-                )
-                for (tab in NavigationConfig.ALL_TABS) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = stringResource(R.string.settings_nav),
+                        style = MaterialTheme.typography.titleMedium,
+                    )
+                    Text(
+                        text = "${config.tabs.size}/${NavigationConfig.MAX_TABS}",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                val atLimit = config.tabs.size >= NavigationConfig.MAX_TABS
+                for (key in NavigationConfig.ALL_TABS) {
+                    val checked = key in config.tabs
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Checkbox(
-                            checked = tab in config.tabs,
-                            enabled = tab != NavigationConfig.PHOTOS,
-                            onCheckedChange = { checked ->
-                                val next = if (checked) {
-                                    config.tabs + tab
+                            checked = checked,
+                            enabled = checked || !atLimit,
+                            onCheckedChange = { value ->
+                                val next = if (value) {
+                                    config.tabs + key
                                 } else {
-                                    config.tabs - tab
+                                    config.tabs - key
                                 }
                                 onConfigChange(config.copy(tabs = next).normalized())
                             },
                         )
-                        Text(tabLabel(tab))
+                        Text(navLabel(key))
                     }
                 }
                 HorizontalDivider()
@@ -211,12 +224,17 @@ private fun SettingSwitch(
 }
 
 @Composable
-private fun tabLabel(key: String): String {
+private fun navLabel(key: String): String {
     return when (key) {
-        NavigationConfig.PHOTOS -> stringResource(R.string.tab_photos)
-        NavigationConfig.FOLDERS -> stringResource(R.string.tab_folders)
+        NavigationConfig.ALL -> stringResource(R.string.nav_all)
+        NavigationConfig.DATE -> stringResource(R.string.nav_date)
+        NavigationConfig.FOLDER -> stringResource(R.string.nav_folder)
+        NavigationConfig.CAMERA -> stringResource(R.string.nav_camera)
+        NavigationConfig.LENS -> stringResource(R.string.nav_lens)
+        NavigationConfig.FORMAT -> stringResource(R.string.nav_format)
+        NavigationConfig.PLACE -> stringResource(R.string.nav_place)
+        NavigationConfig.REGION -> stringResource(R.string.nav_region)
         NavigationConfig.CALENDAR -> stringResource(R.string.tab_calendar)
-        NavigationConfig.SEARCH -> stringResource(R.string.tab_search)
         else -> key
     }
 }

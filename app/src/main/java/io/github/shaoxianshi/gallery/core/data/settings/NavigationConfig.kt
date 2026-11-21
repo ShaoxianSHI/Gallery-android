@@ -3,8 +3,9 @@ package io.github.shaoxianshi.gallery.core.data.settings
 /**
  * 应用级导航与显示配置。**设备本地**，不写 `.gallery/`。
  *
- * 只放“界面怎么摆”，不放库的语义。`tabs` 是底部导航的 key 顺序；
- * `photos` 永远保留，见 [normalized]。
+ * `tabs` 是底部导航的 key 顺序。可选项不再只是页面，而是桌面端的“分组方式”：
+ * 所有媒体 / 日期 / 文件夹 / 相机 / 镜头 / 格式 / 地点 / 地区，外加日历页。
+ * 最多同时显示 [MAX_TABS] 个；搜索固定在照片页左上角，不占底栏。
  */
 data class NavigationConfig(
     val tabs: List<String> = DEFAULT_TABS,
@@ -16,20 +17,52 @@ data class NavigationConfig(
     val photoGroup: Boolean = true,
 ) {
     fun normalized(): NavigationConfig {
-        val cleaned = tabs.filter { it in ALL_TABS }.distinct()
-        val withPhotos = if ("photos" in cleaned) cleaned else listOf("photos") + cleaned
+        val cleaned = tabs
+            .mapNotNull(::migrateKey)
+            .filter { it in ALL_TABS }
+            .distinct()
+            .take(MAX_TABS)
         return copy(
-            tabs = withPhotos.ifEmpty { DEFAULT_TABS },
+            tabs = cleaned.ifEmpty { DEFAULT_TABS },
             gridColumns = gridColumns.coerceIn(2, 6),
         )
     }
 
     companion object {
-        const val PHOTOS = "photos"
-        const val FOLDERS = "folders"
+        const val MAX_TABS = 5
+
+        const val ALL = "all"
+        const val DATE = "date"
+        const val FOLDER = "folder"
+        const val CAMERA = "camera"
+        const val LENS = "lens"
+        const val FORMAT = "format"
+        const val PLACE = "place"
+        const val REGION = "region"
         const val CALENDAR = "calendar"
-        const val SEARCH = "search"
-        val ALL_TABS = listOf(PHOTOS, FOLDERS, CALENDAR, SEARCH)
-        val DEFAULT_TABS = listOf(PHOTOS, FOLDERS, CALENDAR, SEARCH)
+
+        val ALL_TABS = listOf(
+            ALL,
+            DATE,
+            FOLDER,
+            CAMERA,
+            LENS,
+            FORMAT,
+            PLACE,
+            REGION,
+            CALENDAR,
+        )
+        val DEFAULT_TABS = listOf(ALL, FOLDER, CALENDAR, PLACE)
+
+        /** 旧版本的 key（photos/folders/search）迁移到新模型。 */
+        private fun migrateKey(key: String): String? {
+            return when (key) {
+                "photos" -> ALL
+                "folders" -> FOLDER
+                "search" -> null
+                "calendar" -> CALENDAR
+                else -> key
+            }
+        }
     }
 }

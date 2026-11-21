@@ -1,15 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">Gallery</string>
-    <string name="tab_photos">Photos</string>
-    <string name="tab_folders">Folders</string>
     <string name="tab_calendar">Calendar</string>
     <string name="tab_search">Search</string>
     <string name="tab_settings">Settings</string>
-    <string name="placeholder_m1">M1 skeleton: this will become the %1$s page</string>
 
     <string name="probe_pick">Pick folder</string>
-    <string name="probe_change">Change folder</string>
     <string name="scan_start">Scan photos</string>
     <string name="scan_working">Scanning…</string>
     <string name="scan_error">Scan failed: %1$s</string>
@@ -86,10 +82,6 @@
     <string name="sort_place">Place</string>
     <string name="scrubber_month">%1$d / %2$d</string>
     <string name="photos_title">Photos</string>
-    <plurals name="photos_subtitle">
-        <item quantity="one">%1$d photo · %2$d folders</item>
-        <item quantity="other">%1$d photos · %2$d folders</item>
-    </plurals>
     <string name="group_none">No grouping</string>
     <string name="group_date">By date</string>
     <string name="group_folder">By folder</string>
@@ -124,10 +116,22 @@
     <string name="info_uri">URI</string>
     <string name="info_path">Path</string>
     <string name="info_owner">Owner</string>
-    <string name="info_unknown">Unknown</string>
     <string name="info_owner_camera">Camera</string>
-    <string name="info_megapixels">%1$s MP</string>
     <string name="info_open_map">Open in Maps</string>
-    <string name="info_no_location">No location data</string>
     <string name="map_unavailable">No map app available</string>
+
+    <string name="nav_all">All</string>
+    <string name="nav_date">Dates</string>
+    <string name="nav_folder">Folders</string>
+    <string name="nav_camera">Cameras</string>
+    <string name="nav_lens">Lenses</string>
+    <string name="nav_format">Formats</string>
+    <string name="nav_place">Places</string>
+    <string name="nav_region">Regions</string>
+    <string name="action_more">More</string>
+    <string name="action_copy_path">Copy path</string>
+    <string name="action_copy_filter">Copy filter</string>
+    <string name="action_show_info">Show info</string>
+    <string name="action_grid_columns">Grid columns</string>
+    <string name="copied">Copied</string>
 </resources>

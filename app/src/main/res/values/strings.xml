@@ -1,15 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">Gallery</string>
-    <string name="tab_photos">照片</string>
-    <string name="tab_folders">文件夹</string>
     <string name="tab_calendar">日历</string>
     <string name="tab_search">搜索</string>
     <string name="tab_settings">设置</string>
-    <string name="placeholder_m1">M1 骨架：这里以后是%1$s页</string>
 
     <string name="probe_pick">选择文件夹</string>
-    <string name="probe_change">更换文件夹</string>
     <string name="scan_start">扫描照片</string>
     <string name="scan_working">正在扫描…</string>
     <string name="scan_error">扫描失败：%1$s</string>
@@ -86,9 +82,6 @@
     <string name="sort_place">按地点</string>
     <string name="scrubber_month">%1$d/%2$d</string>
     <string name="photos_title">照片</string>
-    <plurals name="photos_subtitle">
-        <item quantity="other">%1$d 张照片 · %2$d 个文件夹</item>
-    </plurals>
     <string name="group_none">不分组</string>
     <string name="group_date">按日期</string>
     <string name="group_folder">按文件夹</string>
@@ -123,10 +116,22 @@
     <string name="info_uri">URI</string>
     <string name="info_path">路径</string>
     <string name="info_owner">所有者</string>
-    <string name="info_unknown">未知</string>
     <string name="info_owner_camera">相机</string>
-    <string name="info_megapixels">%1$s MP</string>
     <string name="info_open_map">在地图中打开</string>
-    <string name="info_no_location">无位置信息</string>
     <string name="map_unavailable">没有可用的地图应用</string>
+
+    <string name="nav_all">所有</string>
+    <string name="nav_date">日期</string>
+    <string name="nav_folder">文件夹</string>
+    <string name="nav_camera">相机</string>
+    <string name="nav_lens">镜头</string>
+    <string name="nav_format">格式</string>
+    <string name="nav_place">地点</string>
+    <string name="nav_region">地区</string>
+    <string name="action_more">更多</string>
+    <string name="action_copy_path">复制路径</string>
+    <string name="action_copy_filter">复制筛选条件</string>
+    <string name="action_show_info">显示信息</string>
+    <string name="action_grid_columns">网格列数</string>
+    <string name="copied">已复制</string>
 </resources>
