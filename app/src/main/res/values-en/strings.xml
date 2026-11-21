@@ -12,7 +12,7 @@
     <string name="scan_notification_title">Scanning library</string>
     <string name="scan_notification_text">Reading files and metadata…</string>
     <string name="scan_notification_channel">Library scan</string>
-    <string name="folders_title">Folders</string>
+    <string name="folders_title">Albums</string>
     <string name="folders_count">%1$d items</string>
     <string name="folders_root">Library root</string>
     <string name="folder_clear">Clear filter</string>
@@ -115,7 +115,7 @@
 
     <string name="nav_all">All</string>
     <string name="nav_date">Dates</string>
-    <string name="nav_folder">Folders</string>
+    <string name="nav_folder">Albums</string>
     <string name="nav_camera">Cameras</string>
     <string name="nav_lens">Lenses</string>
     <string name="nav_format">Formats</string>

@@ -27,9 +27,6 @@ import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.Orientation
-import androidx.compose.foundation.gestures.draggable
-import androidx.compose.foundation.gestures.rememberDraggableState
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -125,6 +122,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DrawerValue
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -134,13 +132,17 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.InputChip
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.ModalDrawerSheet
+import androidx.compose.material3.ModalNavigationDrawer
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.NavigationDrawerItem
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
+import androidx.compose.material3.rememberDrawerState
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
@@ -168,13 +170,10 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
-import androidx.compose.ui.input.nestedscroll.NestedScrollSource
-import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLocale
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
@@ -182,7 +181,6 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.IntOffset
-import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.window.Dialog
@@ -388,15 +386,7 @@ fun GalleryApp() {
     var kindFilter by remember { mutableStateOf(MediaKind.All) }
     var placeOnly by remember { mutableStateOf(false) }
     var drawerEntry by remember { mutableStateOf(DrawerEntry.AllMedia) }
-    var drawerOpen by rememberSaveable { mutableStateOf(false) }
-    val drawerDensity = LocalDensity.current
-    var drawerWidthPx by remember {
-        mutableFloatStateOf(with(drawerDensity) { 340.dp.toPx() })
-    }
-    var drawerOffset by remember { mutableFloatStateOf(0f) }
-    val drawerDragState = rememberDraggableState { delta ->
-        drawerOffset = (drawerOffset + delta).coerceIn(-drawerWidthPx, 0f)
-    }
+    val drawerState = rememberDrawerState(DrawerValue.Closed)
     var pendingPermissionDelete by remember { mutableStateOf<List<ScannedPhoto>>(emptyList()) }
     var lastScanAt by remember { mutableStateOf(0L) }
     var viewerInitialInfo by remember { mutableStateOf(false) }
@@ -1375,52 +1365,11 @@ fun GalleryApp() {
     val pageStateHolder = rememberSaveableStateHolder()
 
     fun openDrawer() {
-        if (drawerOpen) return
-        drawerOpen = true
-        drawerOffset = -drawerWidthPx
-        scope.launch {
-            animate(
-                initialValue = drawerOffset,
-                targetValue = 0f,
-                animationSpec = tween<Float>(220),
-            ) { value, _ -> drawerOffset = value }
-        }
+        scope.launch { drawerState.open() }
     }
 
     fun closeDrawer() {
-        if (!drawerOpen) return
-        scope.launch {
-            animate(
-                initialValue = drawerOffset,
-                targetValue = -drawerWidthPx,
-                animationSpec = tween<Float>(180),
-            ) { value, _ ->
-                drawerOffset = value
-            }
-            drawerOpen = false
-            drawerOffset = 0f
-        }
-    }
-
-    fun settleDrawer(velocity: Float) {
-        if (!drawerOpen) return
-        // 两种阈值：拉过 35% 一定收；快速左划也收。
-        val close = drawerOffset < -drawerWidthPx * 0.35f || velocity < -900f
-        scope.launch {
-            animate(
-                initialValue = drawerOffset,
-                targetValue = if (close) -drawerWidthPx else 0f,
-                animationSpec = tween<Float>(200),
-            ) { value, _ -> drawerOffset = value }
-            if (close) {
-                drawerOpen = false
-                drawerOffset = 0f
-            }
-        }
-    }
-
-    BackHandler(enabled = drawerOpen) {
-        closeDrawer()
+        scope.launch { drawerState.close() }
     }
 
     val drawerContent: @Composable () -> Unit = {
@@ -1534,7 +1483,11 @@ fun GalleryApp() {
             )
     }
 
-    Box(modifier = Modifier.fillMaxSize()) {
+    ModalNavigationDrawer(
+        drawerState = drawerState,
+        gesturesEnabled = drawerState.isOpen,
+        drawerContent = { drawerContent() },
+    ) {
     Scaffold(
         bottomBar = {
             Box(
@@ -1704,37 +1657,7 @@ fun GalleryApp() {
         }
     }
     }
-    if (drawerOpen) {
-        val openFraction = (1f - (-drawerOffset / drawerWidthPx)).coerceIn(0f, 1f)
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .background(Color.Black.copy(alpha = 0.35f * openFraction))
-                .pointerInput(Unit) {
-                    detectTapGestures { closeDrawer() }
-                }
-                .draggable(
-                    state = drawerDragState,
-                    orientation = Orientation.Horizontal,
-                    onDragStopped = { velocity -> settleDrawer(velocity) },
-                ),
-        )
-        Box(
-            modifier = Modifier
-                .fillMaxHeight()
-                .width(with(drawerDensity) { drawerWidthPx.toDp() })
-                .offset { IntOffset(drawerOffset.roundToInt(), 0) }
-                .draggable(
-                    state = drawerDragState,
-                    orientation = Orientation.Horizontal,
-                    onDragStopped = { velocity -> settleDrawer(velocity) },
-                ),
-        ) {
-            drawerContent()
-        }
     }
-    }
-
     if (showSortDialog) {
         AlertDialog(
             onDismissRequest = { showSortDialog = false },
@@ -2121,7 +2044,9 @@ private fun GalleryDrawer(
     }
 
     ModalDrawerSheet(
-        modifier = Modifier.fillMaxSize(),
+        modifier = Modifier
+            .fillMaxHeight()
+            .width(320.dp),
     ) {
         Column(
             modifier = Modifier
@@ -3548,6 +3473,44 @@ private fun FoldersScreen(
     }
 }
 
+private val mapPackages = listOf(
+    "com.google.android.apps.maps",
+    "com.autonavi.minimap",
+    "com.baidu.BaiduMap",
+    "com.tencent.map",
+    "com.here.app.maps",
+    "com.mapswithme.maps.pro",
+    "ru.yandex.yandexmaps",
+)
+
+/**
+ * 只打开已知地图应用。不要用裸 geo: Intent：设备上的 Aves 也注册了 geo:，
+ * 会被系统当成默认处理者，看起来像“地图”其实是相册。
+ */
+private fun openInMap(context: Context, latitude: Double, longitude: Double): Boolean {
+    val geo = Uri.parse("geo:$latitude,$longitude?q=$latitude,$longitude")
+    val pm = context.packageManager
+    val candidates = mapPackages.mapNotNull { pkg ->
+        Intent(Intent.ACTION_VIEW, geo).setPackage(pkg)
+            .takeIf { it.resolveActivity(pm) != null }
+    }
+    if (candidates.isEmpty()) return false
+    val intent = if (candidates.size == 1) {
+        candidates.first()
+    } else {
+        Intent.createChooser(candidates.first(), null).apply {
+            putExtra(Intent.EXTRA_INITIAL_INTENTS, candidates.drop(1).toTypedArray())
+        }
+    }
+    return try {
+        context.startActivity(intent)
+        true
+    } catch (error: ActivityNotFoundException) {
+        false
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun PhotoViewer(
     photos: List<ScannedPhoto>,
@@ -3572,27 +3535,12 @@ private fun PhotoViewer(
         initialPage = start,
         pageCount = { photos.size },
     )
-    var infoFraction by remember { mutableFloatStateOf(if (initialInfo) 1f else 0f) }
+    var showInfo by remember { mutableStateOf(initialInfo) }
+    val infoSheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     var renameOpen by remember { mutableStateOf(false) }
     var moreOpen by remember { mutableStateOf(false) }
     var albumAction by remember { mutableStateOf<AlbumAction?>(null) }
     val current = photos[pagerState.currentPage]
-    val scroller = rememberCoroutineScope()
-    var screenHeightPx by remember { mutableFloatStateOf(1f) }
-
-    fun settleInfo(open: Boolean) {
-        scroller.launch {
-            animate(
-                initialValue = infoFraction,
-                targetValue = if (open) 1f else 0f,
-                animationSpec = tween(180),
-            ) { value, _ -> infoFraction = value }
-        }
-    }
-
-    fun dragInfo(delta: Float) {
-        infoFraction = (infoFraction - delta / screenHeightPx).coerceIn(0f, 1f)
-    }
 
     val whenText = Instant.ofEpochMilli(current.displayTime)
         .atZone(ZoneId.systemDefault())
@@ -3610,12 +3558,11 @@ private fun PhotoViewer(
             decorFitsSystemWindows = false,
         ),
     ) {
-        BoxWithConstraints(
+        Box(
             modifier = Modifier
                 .fillMaxSize()
                 .background(Color.Black),
         ) {
-            screenHeightPx = constraints.maxHeight.toFloat().coerceAtLeast(1f)
             Column(modifier = Modifier.fillMaxSize()) {
                 Column(
                     modifier = Modifier
@@ -3651,8 +3598,7 @@ private fun PhotoViewer(
                     if (photo.isVideo) {
                         VideoPage(
                             photo = photo,
-                            onInfoDrag = { delta -> dragInfo(delta) },
-                            onInfoDragEnd = { settleInfo(infoFraction > 0.22f) },
+                            onInfo = { showInfo = true },
                             onDismiss = { onDismiss() },
                         )
                     } else if (isHuge(photo)) {
@@ -3662,8 +3608,7 @@ private fun PhotoViewer(
                             photo = photo,
                             imageLoader = imageLoader,
                             onDismiss = { onDismiss() },
-                            onInfoDrag = { delta -> dragInfo(delta) },
-                            onInfoDragEnd = { settleInfo(infoFraction > 0.22f) },
+                            onInfo = { showInfo = true },
                         )
                     }
                 }
@@ -3747,30 +3692,19 @@ private fun PhotoViewer(
                 }
             }
 
-            if (infoFraction > 0.001f) {
-                Surface(
-                    modifier = Modifier
-                        .align(Alignment.BottomCenter)
-                        .fillMaxWidth()
-                        .fillMaxHeight(0.94f)
-                        .offset {
-                            IntOffset(
-                                0,
-                                ((1f - infoFraction) * screenHeightPx).roundToInt(),
-                            )
-                        }
-                        .clip(
-                            RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
-                        ),
-                    color = MaterialTheme.colorScheme.background,
-                ) {
-                    PhotoInfoScreen(
-                        photo = current,
-                        onClose = { settleInfo(false) },
-                        onDragDelta = { delta -> dragInfo(delta) },
-                        onDragEnd = { settleInfo(infoFraction > 0.7f) },
-                    )
-                }
+        }
+
+        if (showInfo) {
+            ModalBottomSheet(
+                onDismissRequest = { showInfo = false },
+                sheetState = infoSheetState,
+                scrimColor = Color.Transparent,
+                containerColor = MaterialTheme.colorScheme.background,
+            ) {
+                PhotoInfoScreen(
+                    photo = current,
+                    modifier = Modifier.fillMaxHeight(0.94f),
+                )
             }
         }
     }
@@ -3891,8 +3825,7 @@ private fun ViewerAction(
 @Composable
 private fun VideoPage(
     photo: ScannedPhoto,
-    onInfoDrag: (Float) -> Unit,
-    onInfoDragEnd: () -> Unit,
+    onInfo: () -> Unit,
     onDismiss: () -> Unit,
 ) {
     val context = LocalContext.current
@@ -3944,15 +3877,14 @@ private fun VideoPage(
                 .pointerInput(photo.uri) {
                     detectVerticalDragGestures(
                         onDragEnd = {
-                            val wentUp = swipeY < 0f
-                            if (swipeY > 160f) onDismiss()
-                            if (wentUp) onInfoDragEnd()
+                            if (swipeY < -120f) {
+                                onInfo()
+                            } else if (swipeY > 160f) {
+                                onDismiss()
+                            }
                             swipeY = 0f
                         },
-                        onVerticalDrag = { _, delta ->
-                            swipeY += delta
-                            if (delta < 0f) onInfoDrag(delta)
-                        },
+                        onVerticalDrag = { _, delta -> swipeY += delta },
                     )
                 },
             contentAlignment = Alignment.Center,
@@ -4112,9 +4044,7 @@ private fun formatPlayerTime(milliseconds: Long): String {
 @Composable
 private fun PhotoInfoScreen(
     photo: ScannedPhoto,
-    onClose: () -> Unit,
-    onDragDelta: (Float) -> Unit,
-    onDragEnd: () -> Unit,
+    modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
     val locale = LocalLocale.current.platformLocale
@@ -4139,107 +4069,56 @@ private fun PhotoInfoScreen(
     val latitude = photo.latitude
     val longitude = photo.longitude
     val scrollState = rememberScrollState()
-    val dismissDrag = remember(onDragDelta, onDragEnd) {
-        object : NestedScrollConnection {
-            override fun onPostScroll(
-                consumed: Offset,
-                available: Offset,
-                source: NestedScrollSource,
-            ): Offset {
-                if (available.y > 0f && scrollState.value == 0) {
-                    onDragDelta(available.y)
-                }
-                return Offset.Zero
-            }
 
-            override suspend fun onPostFling(consumed: Velocity, available: Velocity): Velocity {
-                onDragEnd()
-                return Velocity.Zero
-            }
-        }
-    }
-
-    BackHandler { onClose() }
-
-    Surface(
-        modifier = Modifier
-            .fillMaxSize()
-            .nestedScroll(dismissDrag),
-        color = MaterialTheme.colorScheme.background,
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .verticalScroll(scrollState)
+            .padding(horizontal = 24.dp, vertical = 8.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
-        Column(modifier = Modifier.fillMaxSize().safeDrawingPadding()) {
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(28.dp)
-                    .pointerInput(Unit) {
-                        detectVerticalDragGestures(
-                            onDragEnd = { onDragEnd() },
-                            onVerticalDrag = { _, delta -> onDragDelta(delta) },
-                        )
-                    },
-                contentAlignment = Alignment.Center,
-            ) {
-                Box(
-                    modifier = Modifier
-                        .width(44.dp)
-                        .height(4.dp)
-                        .clip(RoundedCornerShape(2.dp))
-                        .background(MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.4f)),
-                )
+        Text(
+            text = stringResource(R.string.info_title),
+            style = MaterialTheme.typography.titleLarge,
+        )
+        InfoRow(stringResource(R.string.info_title_row), title)
+        InfoRow(stringResource(R.string.info_date), dateText)
+        resolution?.let { InfoRow(stringResource(R.string.info_resolution), it) }
+        photo.durationMs?.takeIf { it > 0 }?.let {
+            InfoRow(stringResource(R.string.info_duration), formatVideoDuration(it))
+        }
+        InfoRow(stringResource(R.string.info_size), size)
+        InfoRow(stringResource(R.string.info_uri), photo.uri.toString(), maxLines = 2)
+        InfoRow(stringResource(R.string.info_path), photo.relPath)
+        InfoRow(
+            stringResource(R.string.info_owner),
+            owner ?: stringResource(R.string.info_owner_camera),
+        )
+
+        Row(
+            modifier = Modifier.horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            if (format.isNotBlank()) InfoChip(format)
+            owner?.let { InfoChip(it, Icons.Default.PhotoCamera) }
+            photo.lens?.takeIf { it.isNotBlank() }?.let {
+                InfoChip(it, Icons.Default.PhotoCamera)
             }
+            InfoChip(dateText.substringBefore(' '), Icons.Default.CalendarMonth)
+            InfoChip(weekday, Icons.Default.CalendarMonth)
+        }
+
+        if (latitude != null && longitude != null) {
+            HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
             Text(
-                text = stringResource(R.string.info_title),
-                style = MaterialTheme.typography.titleLarge,
-                modifier = Modifier.padding(horizontal = 24.dp, vertical = 4.dp),
+                text = stringResource(R.string.drawer_places),
+                style = MaterialTheme.typography.titleMedium,
             )
-            Column(
-                modifier = Modifier
-                    .weight(1f)
-                    .verticalScroll(scrollState)
-                    .padding(horizontal = 24.dp, vertical = 8.dp),
-                verticalArrangement = Arrangement.spacedBy(14.dp),
-            ) {
-                InfoRow(stringResource(R.string.info_title_row), title)
-                InfoRow(stringResource(R.string.info_date), dateText)
-                resolution?.let { InfoRow(stringResource(R.string.info_resolution), it) }
-                photo.durationMs?.takeIf { it > 0 }?.let {
-                    InfoRow(stringResource(R.string.info_duration), formatVideoDuration(it))
-                }
-                InfoRow(stringResource(R.string.info_size), size)
-                InfoRow(stringResource(R.string.info_uri), photo.uri.toString(), maxLines = 2)
-                InfoRow(stringResource(R.string.info_path), photo.relPath)
-                InfoRow(
-                    stringResource(R.string.info_owner),
-                    owner ?: stringResource(R.string.info_owner_camera),
-                )
-
-                Row(
-                    modifier = Modifier.horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    if (format.isNotBlank()) InfoChip(format)
-                    owner?.let { InfoChip(it, Icons.Default.PhotoCamera) }
-                    photo.lens?.takeIf { it.isNotBlank() }?.let {
-                        InfoChip(it, Icons.Default.PhotoCamera)
-                    }
-                    InfoChip(dateText.substringBefore(' '), Icons.Default.CalendarMonth)
-                    InfoChip(weekday, Icons.Default.CalendarMonth)
-                }
-
-                if (latitude != null && longitude != null) {
-                    HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
-                    Text(
-                        text = stringResource(R.string.drawer_places),
-                        style = MaterialTheme.typography.titleMedium,
-                    )
-                    LocationCard(
-                        latitude = latitude,
-                        longitude = longitude,
-                        address = address,
-                    )
-                }
-            }
+            LocationCard(
+                latitude = latitude,
+                longitude = longitude,
+                address = address,
+            )
         }
     }
 }
@@ -4343,10 +4222,7 @@ private fun LocationCard(
             }
             FilledTonalButton(
                 onClick = {
-                    val uri = Uri.parse("geo:$latitude,$longitude?q=$latitude,$longitude")
-                    try {
-                        context.startActivity(Intent(Intent.ACTION_VIEW, uri))
-                    } catch (error: ActivityNotFoundException) {
+                    if (!openInMap(context, latitude, longitude)) {
                         Toast.makeText(context, mapUnavailable, Toast.LENGTH_SHORT).show()
                     }
                 },
@@ -4419,14 +4295,14 @@ private fun ZoomableImage(
     photo: ScannedPhoto,
     imageLoader: ImageLoader,
     onDismiss: (() -> Unit)? = null,
-    onInfoDrag: ((Float) -> Unit)? = null,
-    onInfoDragEnd: (() -> Unit)? = null,
+    onInfo: (() -> Unit)? = null,
 ) {
     val scope = rememberCoroutineScope()
-    var infoEndJob by remember(photo.uri) { mutableStateOf<Job?>(null) }
+    var dragSettleJob by remember(photo.uri) { mutableStateOf<Job?>(null) }
     var scale by remember(photo.uri) { mutableFloatStateOf(1f) }
     var offset by remember(photo.uri) { mutableStateOf(Offset.Zero) }
     var dragY by remember(photo.uri) { mutableFloatStateOf(0f) }
+    var dragUp by remember(photo.uri) { mutableFloatStateOf(0f) }
     Box(
         modifier = Modifier
             .fillMaxSize()
@@ -4436,18 +4312,40 @@ private fun ZoomableImage(
                     if (scale > 1f) {
                         offset += pan
                         dragY = 0f
+                        dragUp = 0f
                     } else if (pan.y >= 0f) {
+                        dragSettleJob?.cancel()
+                        dragUp = 0f
                         dragY = (dragY + pan.y).coerceAtLeast(0f)
-                        if (dragY > 140f) {
-                            dragY = 0f
-                            onDismiss?.invoke()
-                        }
                     } else {
-                        onInfoDrag?.invoke(pan.y)
-                        infoEndJob?.cancel()
-                        infoEndJob = scope.launch {
-                            delay(120)
-                            onInfoDragEnd?.invoke()
+                        dragUp = (dragUp - pan.y).coerceAtLeast(0f)
+                    }
+                }
+            }
+            .pointerInput(photo.uri) {
+                awaitPointerEventScope {
+                    while (true) {
+                        val event = awaitPointerEvent(PointerEventPass.Final)
+                        if (event.changes.isNotEmpty() && event.changes.none { it.pressed }) {
+                            if (dragY > 0f) {
+                                dragSettleJob?.cancel()
+                                dragSettleJob = scope.launch {
+                                    if (dragY > 140f) {
+                                        dragY = 0f
+                                        onDismiss?.invoke()
+                                    } else {
+                                        animate(
+                                            initialValue = dragY,
+                                            targetValue = 0f,
+                                            animationSpec = tween<Float>(180),
+                                        ) { value, _ -> dragY = value }
+                                    }
+                                }
+                            }
+                            if (dragUp > 120f) {
+                                dragUp = 0f
+                                onInfo?.invoke()
+                            }
                         }
                     }
                 }

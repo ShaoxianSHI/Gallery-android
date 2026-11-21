@@ -12,7 +12,7 @@
     <string name="scan_notification_title">正在扫描库</string>
     <string name="scan_notification_text">读取文件与元数据…</string>
     <string name="scan_notification_channel">库扫描</string>
-    <string name="folders_title">文件夹</string>
+    <string name="folders_title">相册</string>
     <string name="folders_count">%1$d 张</string>
     <string name="folders_root">库根目录</string>
     <string name="folder_clear">清除筛选</string>
@@ -115,7 +115,7 @@
 
     <string name="nav_all">所有</string>
     <string name="nav_date">日期</string>
-    <string name="nav_folder">文件夹</string>
+    <string name="nav_folder">相册</string>
     <string name="nav_camera">相机</string>
     <string name="nav_lens">镜头</string>
     <string name="nav_format">格式</string>

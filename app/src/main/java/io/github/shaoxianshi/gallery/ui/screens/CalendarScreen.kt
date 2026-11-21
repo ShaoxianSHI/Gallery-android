@@ -17,6 +17,8 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
@@ -237,40 +239,47 @@ private fun MonthView(
     locale: Locale,
     onOpenDay: (LocalDate) -> Unit,
 ) {
-    Row(modifier = Modifier.fillMaxWidth()) {
-        for (day in 0..6) {
-            Text(
-                text = LocalDate.of(2024, 1, 7 + day)
-                    .dayOfWeek
-                    .getDisplayName(TextStyle.SHORT, locale),
-                modifier = Modifier.weight(1f),
-                style = MaterialTheme.typography.labelSmall,
-            )
-        }
-    }
     val first = month.atDay(1)
     val leading = first.dayOfWeek.value % 7
     val total = leading + month.lengthOfMonth()
     val rows = (total + 6) / 7
-    for (row in 0 until rows) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(2.dp),
-        ) {
-            for (column in 0..6) {
-                val dayNumber = row * 7 + column - leading + 1
-                if (dayNumber in 1..month.lengthOfMonth()) {
-                    val date = month.atDay(dayNumber)
-                    DayCell(
-                        date = date,
-                        isToday = date == today,
-                        photos = byDate[date].orEmpty(),
-                        imageLoader = imageLoader,
-                        onClick = { onOpenDay(date) },
-                        modifier = Modifier.weight(1f),
-                    )
-                } else {
-                    Box(modifier = Modifier.weight(1f))
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState()),
+        verticalArrangement = Arrangement.spacedBy(2.dp),
+    ) {
+        Row(modifier = Modifier.fillMaxWidth()) {
+            for (day in 0..6) {
+                Text(
+                    text = LocalDate.of(2024, 1, 7 + day)
+                        .dayOfWeek
+                        .getDisplayName(TextStyle.SHORT, locale),
+                    modifier = Modifier.weight(1f),
+                    style = MaterialTheme.typography.labelSmall,
+                )
+            }
+        }
+        for (row in 0 until rows) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(2.dp),
+            ) {
+                for (column in 0..6) {
+                    val dayNumber = row * 7 + column - leading + 1
+                    if (dayNumber in 1..month.lengthOfMonth()) {
+                        val date = month.atDay(dayNumber)
+                        DayCell(
+                            date = date,
+                            isToday = date == today,
+                            photos = byDate[date].orEmpty(),
+                            imageLoader = imageLoader,
+                            onClick = { onOpenDay(date) },
+                            modifier = Modifier.weight(1f),
+                        )
+                    } else {
+                        Box(modifier = Modifier.weight(1f))
+                    }
                 }
             }
         }
