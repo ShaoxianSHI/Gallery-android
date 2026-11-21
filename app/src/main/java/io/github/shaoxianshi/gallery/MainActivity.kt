@@ -23,15 +23,13 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.result.IntentSenderRequest
 import androidx.annotation.StringRes
 import androidx.core.content.ContextCompat
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.tween
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.slideInHorizontally
-import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.Orientation
+import androidx.compose.foundation.gestures.draggable
+import androidx.compose.foundation.gestures.rememberDraggableState
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -176,6 +174,7 @@ import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLocale
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
@@ -390,6 +389,14 @@ fun GalleryApp() {
     var placeOnly by remember { mutableStateOf(false) }
     var drawerEntry by remember { mutableStateOf(DrawerEntry.AllMedia) }
     var drawerOpen by rememberSaveable { mutableStateOf(false) }
+    val drawerDensity = LocalDensity.current
+    var drawerWidthPx by remember {
+        mutableFloatStateOf(with(drawerDensity) { 340.dp.toPx() })
+    }
+    var drawerOffset by remember { mutableFloatStateOf(0f) }
+    val drawerDragState = rememberDraggableState { delta ->
+        drawerOffset = (drawerOffset + delta).coerceIn(-drawerWidthPx, 0f)
+    }
     var pendingPermissionDelete by remember { mutableStateOf<List<ScannedPhoto>>(emptyList()) }
     var lastScanAt by remember { mutableStateOf(0L) }
     var viewerInitialInfo by remember { mutableStateOf(false) }
@@ -1367,13 +1374,58 @@ fun GalleryApp() {
 
     val pageStateHolder = rememberSaveableStateHolder()
 
+    fun openDrawer() {
+        if (drawerOpen) return
+        drawerOpen = true
+        drawerOffset = -drawerWidthPx
+        scope.launch {
+            animate(
+                initialValue = drawerOffset,
+                targetValue = 0f,
+                animationSpec = tween<Float>(220),
+            ) { value, _ -> drawerOffset = value }
+        }
+    }
+
+    fun closeDrawer() {
+        if (!drawerOpen) return
+        scope.launch {
+            animate(
+                initialValue = drawerOffset,
+                targetValue = -drawerWidthPx,
+                animationSpec = tween<Float>(180),
+            ) { value, _ ->
+                drawerOffset = value
+            }
+            drawerOpen = false
+            drawerOffset = 0f
+        }
+    }
+
+    fun settleDrawer(velocity: Float) {
+        if (!drawerOpen) return
+        // 两种阈值：拉过 35% 一定收；快速左划也收。
+        val close = drawerOffset < -drawerWidthPx * 0.35f || velocity < -900f
+        scope.launch {
+            animate(
+                initialValue = drawerOffset,
+                targetValue = if (close) -drawerWidthPx else 0f,
+                animationSpec = tween<Float>(200),
+            ) { value, _ -> drawerOffset = value }
+            if (close) {
+                drawerOpen = false
+                drawerOffset = 0f
+            }
+        }
+    }
+
     BackHandler(enabled = drawerOpen) {
-        drawerOpen = false
+        closeDrawer()
     }
 
     val drawerContent: @Composable () -> Unit = {
             GalleryDrawer(
-                onClose = { drawerOpen = false },
+
                 selected = drawerEntry,
                 libraryName = probe?.displayName.orEmpty(),
                 photoCount = photos.size,
@@ -1384,36 +1436,36 @@ fun GalleryApp() {
                 favoriteCount = photos.count { it.favorite },
                 groupLayout = GroupLayout.valueOf(groupLayoutName),
                 onToggleGroupLayout = {
-                    drawerOpen = false
+                    closeDrawer()
                     toggleGroupLayout()
                 },
                 onSort = {
-                    drawerOpen = false
+                    closeDrawer()
                     showSortDialog = true
                 },
                 onGridColumns = {
-                    drawerOpen = false
+                    closeDrawer()
                     showGridDialog = true
                 },
                 onClearFilters = {
-                    drawerOpen = false
+                    closeDrawer()
                     favoriteOnly = false
                     clearGroupFilter()
                 },
                 onRescan = {
-                    drawerOpen = false
+                    closeDrawer()
                     startScan()
                 },
                 onPick = {
-                    drawerOpen = false
+                    closeDrawer()
                     picker.launch(null)
                 },
                 onClearLibrary = {
-                    drawerOpen = false
+                    closeDrawer()
                     clearLibrary()
                 },
                 onSettings = {
-                    drawerOpen = false
+                    closeDrawer()
                     showSettings = true
                 },
                 onSelect = { entry ->
@@ -1477,7 +1529,7 @@ fun GalleryApp() {
 
                         DrawerEntry.EditEvents -> showEditEvents = true
                     }
-                    drawerOpen = false
+                    closeDrawer()
                 },
             )
     }
@@ -1566,7 +1618,7 @@ fun GalleryApp() {
                 scanning = scanning,
                 scanError = scanError,
                 imageLoader = imageLoader,
-                onOpenDrawer = { drawerOpen = true },
+                onOpenDrawer = { openDrawer() },
                 onOpenSearch = { pageName = Page.Search.name },
                 onPick = { picker.launch(null) },
                 onClearFilters = { clearGroupFilter() },
@@ -1624,7 +1676,7 @@ fun GalleryApp() {
                     returnToCalendarOnBack = true
                     pageName = Page.Photos.name
                 },
-                onOpenDrawer = { drawerOpen = true },
+                onOpenDrawer = { openDrawer() },
                 onExit = { pageName = Page.Photos.name },
                 modifier = Modifier
                     .fillMaxSize()
@@ -1652,37 +1704,34 @@ fun GalleryApp() {
         }
     }
     }
-    AnimatedVisibility(
-        visible = drawerOpen,
-        enter = fadeIn(),
-        exit = fadeOut(),
-    ) {
+    if (drawerOpen) {
+        val openFraction = (1f - (-drawerOffset / drawerWidthPx)).coerceIn(0f, 1f)
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .background(Color.Black.copy(alpha = 0.35f))
+                .background(Color.Black.copy(alpha = 0.35f * openFraction))
                 .pointerInput(Unit) {
-                    detectTapGestures { drawerOpen = false }
+                    detectTapGestures { closeDrawer() }
                 }
-                .pointerInput(Unit) {
-                    var swipe = 0f
-                    detectHorizontalDragGestures(
-                        onDragStart = { swipe = 0f },
-                        onDragEnd = {
-                            if (swipe < -80f) drawerOpen = false
-                            swipe = 0f
-                        },
-                        onHorizontalDrag = { _, delta -> swipe += delta },
-                    )
-                },
+                .draggable(
+                    state = drawerDragState,
+                    orientation = Orientation.Horizontal,
+                    onDragStopped = { velocity -> settleDrawer(velocity) },
+                ),
         )
-    }
-    AnimatedVisibility(
-        visible = drawerOpen,
-        enter = slideInHorizontally { -it },
-        exit = slideOutHorizontally { -it },
-    ) {
-        drawerContent()
+        Box(
+            modifier = Modifier
+                .fillMaxHeight()
+                .width(with(drawerDensity) { drawerWidthPx.toDp() })
+                .offset { IntOffset(drawerOffset.roundToInt(), 0) }
+                .draggable(
+                    state = drawerDragState,
+                    orientation = Orientation.Horizontal,
+                    onDragStopped = { velocity -> settleDrawer(velocity) },
+                ),
+        ) {
+            drawerContent()
+        }
     }
     }
 
@@ -2044,7 +2093,6 @@ private fun persistPermission(context: android.content.Context, uri: Uri) {
 
 @Composable
 private fun GalleryDrawer(
-    onClose: () -> Unit,
     selected: DrawerEntry,
     libraryName: String,
     photoCount: Int,
@@ -2073,17 +2121,7 @@ private fun GalleryDrawer(
     }
 
     ModalDrawerSheet(
-        modifier = Modifier.pointerInput(Unit) {
-            var swipe = 0f
-            detectHorizontalDragGestures(
-                onDragStart = { swipe = 0f },
-                onDragEnd = {
-                    if (swipe < -80f) onClose()
-                    swipe = 0f
-                },
-                onHorizontalDrag = { _, delta -> swipe += delta },
-            )
-        },
+        modifier = Modifier.fillMaxSize(),
     ) {
         Column(
             modifier = Modifier
