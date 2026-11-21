@@ -309,6 +309,7 @@ fun GalleryApp() {
     var pendingPermissionDelete by remember { mutableStateOf<List<ScannedPhoto>>(emptyList()) }
     var lastScanAt by remember { mutableStateOf(0L) }
     var viewerInitialInfo by remember { mutableStateOf(false) }
+    var selectedPaths by remember { mutableStateOf<Set<String>>(emptySet()) }
     val page = Page.valueOf(pageName)
 
     val context = LocalContext.current
@@ -372,8 +373,14 @@ fun GalleryApp() {
 
         else -> null
     }
-    BackHandler(enabled = page != Page.Photos) {
-        pageName = Page.Photos.name
+    // 返回键：先退出多选，再退出非照片页。选中状态放在这一层，避免页面内 BackHandler
+    // 与弹出菜单的焦点竞争，保证“全选之后按返回”一定会先清掉选择。
+    BackHandler(enabled = selectedPaths.isNotEmpty() || page != Page.Photos) {
+        if (selectedPaths.isNotEmpty()) {
+            selectedPaths = emptySet()
+        } else {
+            pageName = Page.Photos.name
+        }
     }
 
     val startScanInternal: () -> Unit = {
@@ -755,6 +762,7 @@ fun GalleryApp() {
                 },
                 onSelect = { entry ->
                     drawerEntry = entry
+                    selectedPaths = emptySet()
                     kindFilter = MediaKind.All
                     placeOnly = false
                     when (entry) {
@@ -838,6 +846,7 @@ fun GalleryApp() {
                                     Page.Calendar -> pageName = Page.Calendar.name
                                     Page.Photos -> {
                                         pageName = Page.Photos.name
+                                        selectedPaths = emptySet()
                                         item.group?.let { groupIndex = it.ordinal }
                                         kindFilter = MediaKind.All
                                         placeOnly = false
@@ -861,6 +870,8 @@ fun GalleryApp() {
                 libraryUri = libraryUri,
                 probe = probe,
                 photos = photos,
+                selected = selectedPaths,
+                onSelectedChange = { selectedPaths = it },
                 folderFilter = folderFilter,
                 dateFilter = dateFilter,
                 kindFilter = kindFilter,
@@ -895,6 +906,7 @@ fun GalleryApp() {
                     groupIndex = GroupMode.None.ordinal
                 },
                 onOpenPhoto = { list, index ->
+                    selectedPaths = emptySet()
                     viewerPhotos = list
                     viewerIndex = index
                     viewerInitialInfo = false
@@ -1224,6 +1236,8 @@ private fun PhotosScreen(
     libraryUri: String,
     probe: LibraryProbe?,
     photos: List<ScannedPhoto>,
+    selected: Set<String>,
+    onSelectedChange: (Set<String>) -> Unit,
     folderFilter: String?,
     dateFilter: LocalDate?,
     kindFilter: MediaKind,
@@ -1252,14 +1266,10 @@ private fun PhotosScreen(
 ) {
     val context = LocalContext.current
     val copiedLabel = stringResource(R.string.copied)
-    var selected by remember { mutableStateOf<Set<String>>(emptySet()) }
     var sortMenuOpen by remember { mutableStateOf(false) }
     var groupMenuOpen by remember { mutableStateOf(false) }
     var overflowOpen by remember { mutableStateOf(false) }
     var gridDialogOpen by remember { mutableStateOf(false) }
-    BackHandler(enabled = selected.isNotEmpty()) {
-        selected = emptySet()
-    }
     val visiblePhotos = remember(photos, folderFilter, dateFilter, sortMode, kindFilter, placeOnly) {
         val filtered = photos.filter { photo ->
             (kindFilter == MediaKind.All ||
@@ -1447,7 +1457,7 @@ private fun PhotosScreen(
                     IconButton(
                         onClick = {
                             onDeleteMany(selectedPhotos)
-                            selected = emptySet()
+                            onSelectedChange(emptySet())
                         },
                     ) {
                         Icon(
@@ -1464,7 +1474,7 @@ private fun PhotosScreen(
                     }
                     IconButton(
                         onClick = {
-                            selected = visiblePhotos.map { it.relPath }.toSet()
+                            onSelectedChange(visiblePhotos.map { it.relPath }.toSet())
                         },
                     ) {
                         Icon(
@@ -1557,7 +1567,7 @@ private fun PhotosScreen(
                                 },
                                 onClick = {
                                     overflowOpen = false
-                                    selected = visiblePhotos.map { it.relPath }.toSet()
+                                    onSelectedChange(visiblePhotos.map { it.relPath }.toSet())
                                 },
                             )
                             if (selectedPhotos.size == 1) {
@@ -1589,7 +1599,7 @@ private fun PhotosScreen(
                                 },
                                 onClick = {
                                     overflowOpen = false
-                                    selected = emptySet()
+                                    onSelectedChange(emptySet())
                                 },
                             )
                         } else if (hasContext) {
@@ -1631,7 +1641,7 @@ private fun PhotosScreen(
                                 },
                                 onClick = {
                                     overflowOpen = false
-                                    selected = visiblePhotos.map { it.relPath }.toSet()
+                                    onSelectedChange(visiblePhotos.map { it.relPath }.toSet())
                                 },
                             )
                             DropdownMenuItem(
@@ -1803,19 +1813,23 @@ private fun PhotosScreen(
                                         if (selected.isEmpty()) {
                                             onOpenPhoto(visiblePhotos, index)
                                         } else {
-                                            selected = if (photo.relPath in selected) {
-                                                selected - photo.relPath
-                                            } else {
-                                                selected + photo.relPath
-                                            }
+                                            onSelectedChange(
+                                                if (photo.relPath in selected) {
+                                                    selected - photo.relPath
+                                                } else {
+                                                    selected + photo.relPath
+                                                },
+                                            )
                                         }
                                     },
                                     onLongClick = {
-                                        selected = if (photo.relPath in selected) {
-                                            selected - photo.relPath
-                                        } else {
-                                            selected + photo.relPath
-                                        }
+                                        onSelectedChange(
+                                            if (photo.relPath in selected) {
+                                                selected - photo.relPath
+                                            } else {
+                                                selected + photo.relPath
+                                            },
+                                        )
                                     },
                                 )
                             }
@@ -1865,19 +1879,23 @@ private fun PhotosScreen(
                                             if (selected.isEmpty()) {
                                                 onOpenPhoto(items, index)
                                             } else {
-                                                selected = if (photo.relPath in selected) {
-                                                    selected - photo.relPath
-                                                } else {
-                                                    selected + photo.relPath
-                                                }
+                                                onSelectedChange(
+                                                    if (photo.relPath in selected) {
+                                                        selected - photo.relPath
+                                                    } else {
+                                                        selected + photo.relPath
+                                                    },
+                                                )
                                             }
                                         },
                                         onLongClick = {
-                                            selected = if (photo.relPath in selected) {
-                                                selected - photo.relPath
-                                            } else {
-                                                selected + photo.relPath
-                                            }
+                                            onSelectedChange(
+                                                if (photo.relPath in selected) {
+                                                    selected - photo.relPath
+                                                } else {
+                                                    selected + photo.relPath
+                                                },
+                                            )
                                         },
                                     )
                                 }
