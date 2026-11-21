@@ -10,6 +10,7 @@ package io.github.shaoxianshi.gallery.core.data.settings
 data class NavigationConfig(
     val tabs: List<String> = DEFAULT_TABS,
     val gridColumns: Int = 3,
+    val searchAllLibrary: Boolean = true,
     val viewerShare: Boolean = true,
     val viewerEdit: Boolean = true,
     val viewerDelete: Boolean = true,

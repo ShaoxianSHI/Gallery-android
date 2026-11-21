@@ -51,6 +51,7 @@ object SafMobileConfig {
         columns: Int,
         sortFacet: String,
         groupFacet: String,
+        searchScope: String = "library",
     ): Boolean {
         return runCatching {
             val resolver = context.contentResolver
@@ -83,6 +84,7 @@ object SafMobileConfig {
                         columns = columns,
                         sortFacet = sortFacet,
                         groupFacet = groupFacet,
+                        searchScope = searchScope,
                     ),
                 )
             }
@@ -92,7 +94,12 @@ object SafMobileConfig {
         }.getOrDefault(false)
     }
 
-    private fun render(columns: Int, sortFacet: String, groupFacet: String): String {
+    private fun render(
+        columns: Int,
+        sortFacet: String,
+        groupFacet: String,
+        searchScope: String,
+    ): String {
         return buildString {
             appendLine("# Gallery Android 的设备级配置。")
             appendLine("# 桌面端不读这个文件；这里只放“这台手机怎么看这个库”。")
@@ -112,7 +119,7 @@ object SafMobileConfig {
             appendLine("sort_descending = true")
             appendLine("group_facet = \"$groupFacet\"")
             appendLine("group_layout = \"sections\"")
-            appendLine("search_scope = \"library\"")
+            appendLine("search_scope = \"$searchScope\"")
             appendLine()
             appendLine("[viewer]")
             appendLine("show_chrome = true")

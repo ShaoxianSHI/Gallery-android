@@ -20,6 +20,7 @@ object AppSettings {
     private val LIBRARY_URI = stringPreferencesKey("library_uri")
     private val NAV_TABS = stringPreferencesKey("nav_tabs")
     private val GRID_COLUMNS = intPreferencesKey("grid_columns")
+    private val SEARCH_ALL_LIBRARY = booleanPreferencesKey("search_all_library")
     private val VIEWER_SHARE = booleanPreferencesKey("viewer_share")
     private val VIEWER_EDIT = booleanPreferencesKey("viewer_edit")
     private val VIEWER_DELETE = booleanPreferencesKey("viewer_delete")
@@ -51,6 +52,7 @@ object AppSettings {
         return NavigationConfig(
             tabs = tabs,
             gridColumns = prefs[GRID_COLUMNS] ?: 3,
+            searchAllLibrary = prefs[SEARCH_ALL_LIBRARY] ?: true,
             viewerShare = prefs[VIEWER_SHARE] ?: true,
             viewerEdit = prefs[VIEWER_EDIT] ?: true,
             viewerDelete = prefs[VIEWER_DELETE] ?: true,
@@ -64,6 +66,7 @@ object AppSettings {
         context.galleryDataStore.edit { prefs ->
             prefs[NAV_TABS] = normalized.tabs.joinToString(",")
             prefs[GRID_COLUMNS] = normalized.gridColumns
+            prefs[SEARCH_ALL_LIBRARY] = normalized.searchAllLibrary
             prefs[VIEWER_SHARE] = normalized.viewerShare
             prefs[VIEWER_EDIT] = normalized.viewerEdit
             prefs[VIEWER_DELETE] = normalized.viewerDelete

@@ -1,6 +1,7 @@
 package io.github.shaoxianshi.gallery.core.search
 
 import io.github.shaoxianshi.gallery.core.data.saf.ScannedPhoto
+import io.github.shaoxianshi.gallery.core.data.saf.isVideo
 import io.github.shaoxianshi.gallery.core.data.saf.localDate
 import java.time.LocalDate
 import java.util.Locale
@@ -9,7 +10,9 @@ import java.util.Locale
  * 手机端的最小搜索语法。
  *
  * 与桌面端共享字段名的思路，但只实现当前索引里真有的字段：
- * `#名称`、`#文件夹`、`#格式`、`#大小`、`#时间`。不带 `#` 的按文件名。
+ * `#名称`、`#文件夹`、`#格式`、`#相机`、`#镜头`、`#地点`、`#地区`、`#事件`、
+ * `#大小`、`#时间`，以及 `#收藏`、`#图像`、`#视频`、`#动图` 这类无值条件。
+ * 不带 `#` 的按文件名。
  */
 object PhotoSearch {
     private val SIZE_PATTERN = Regex(
@@ -26,17 +29,53 @@ object PhotoSearch {
         var index = 0
         while (index < tokens.size) {
             val token = tokens[index]
-            if (token.startsWith("#") && index + 1 < tokens.size) {
+            if (token.startsWith("#")) {
                 val field = token.drop(1)
-                val value = tokens[index + 1]
-                conditions += condition(field, value)
-                index += 2
+                val valueless = valuelessCondition(field)
+                if (valueless != null) {
+                    conditions += valueless
+                    index += 1
+                } else if (index + 1 < tokens.size) {
+                    conditions += condition(field, tokens[index + 1])
+                    index += 2
+                } else {
+                    conditions += { photo -> photo.name.contains(token, ignoreCase = true) }
+                    index += 1
+                }
             } else {
                 conditions += { photo -> photo.name.contains(token, ignoreCase = true) }
                 index += 1
             }
         }
         return { photo -> conditions.all { it(photo) } }
+    }
+
+    private fun valuelessCondition(field: String): ((ScannedPhoto) -> Boolean)? {
+        return when (field.lowercase(Locale.ROOT)) {
+            "收藏", "收藏夹", "favorite", "fav" -> { photo -> photo.favorite }
+            "图像", "图片", "image", "photo" -> { photo -> !photo.isVideo }
+            "视频", "video" -> { photo -> photo.isVideo }
+            "动图", "gif" -> { photo ->
+                photo.name.substringAfterLast('.', "").equals("gif", ignoreCase = true) ||
+                    photo.mimeType.equals("image/gif", ignoreCase = true)
+            }
+
+            "未注明日期", "无日期", "nodate" -> { photo -> photo.capturedAt == null }
+            "无定位", "nolocation" -> { photo ->
+                photo.latitude == null || photo.longitude == null
+            }
+
+            "无地址", "无地点", "noplace" -> { photo ->
+                photo.city.isNullOrBlank() &&
+                    photo.region.isNullOrBlank() &&
+                    photo.country.isNullOrBlank()
+            }
+
+            "无相机", "nocamera" -> { photo -> photo.camera.isNullOrBlank() }
+            "无镜头", "nolens" -> { photo -> photo.lens.isNullOrBlank() }
+            "无事件", "noevent" -> { photo -> photo.eventName.isNullOrBlank() }
+            else -> null
+        }
     }
 
     private fun condition(field: String, value: String): (ScannedPhoto) -> Boolean {
@@ -67,6 +106,15 @@ object PhotoSearch {
             "地点", "城市", "place", "city" -> { photo ->
                 listOfNotNull(photo.city, photo.region, photo.country)
                     .any { it.contains(value, ignoreCase = true) }
+            }
+
+            "地区", "region" -> { photo ->
+                listOfNotNull(photo.region, photo.country)
+                    .any { it.contains(value, ignoreCase = true) }
+            }
+
+            "事件", "event" -> { photo ->
+                photo.eventName?.contains(value, ignoreCase = true) == true
             }
 
             "大小", "size" -> sizeCondition(value)

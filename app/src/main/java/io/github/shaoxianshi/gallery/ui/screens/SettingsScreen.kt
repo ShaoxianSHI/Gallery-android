@@ -20,6 +20,7 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.DragIndicator
 import androidx.compose.material3.Card
 import androidx.compose.material3.Checkbox
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -301,6 +302,38 @@ fun SettingsScreen(
                     valueRange = 2f..6f,
                     steps = 3,
                 )
+            }
+        }
+
+        Card(modifier = Modifier.fillMaxWidth()) {
+            Column(
+                modifier = Modifier.padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Text(
+                    text = stringResource(R.string.settings_search),
+                    style = MaterialTheme.typography.titleMedium,
+                )
+                Text(
+                    text = stringResource(R.string.settings_search_scope),
+                    style = MaterialTheme.typography.bodyMedium,
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FilterChip(
+                        selected = config.searchAllLibrary,
+                        onClick = {
+                            onConfigChange(config.copy(searchAllLibrary = true))
+                        },
+                        label = { Text(stringResource(R.string.search_scope_library)) },
+                    )
+                    FilterChip(
+                        selected = !config.searchAllLibrary,
+                        onClick = {
+                            onConfigChange(config.copy(searchAllLibrary = false))
+                        },
+                        label = { Text(stringResource(R.string.search_scope_level)) },
+                    )
+                }
             }
         }
 

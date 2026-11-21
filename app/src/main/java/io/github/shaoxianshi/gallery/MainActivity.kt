@@ -840,7 +840,14 @@ fun GalleryApp() {
         }
     }
 
-    LaunchedEffect(libraryUri, navConfig.gridColumns, sortIndex, groupIndex, probe?.ok) {
+    LaunchedEffect(
+        libraryUri,
+        navConfig.gridColumns,
+        navConfig.searchAllLibrary,
+        sortIndex,
+        groupIndex,
+        probe?.ok,
+    ) {
         if (libraryUri.isNotBlank() && probe?.ok == true) {
             delay(500)
             withContext(Dispatchers.IO) {
@@ -869,6 +876,7 @@ fun GalleryApp() {
                         GroupMode.Region -> "region"
                         GroupMode.Event -> "event"
                     },
+                    searchScope = if (navConfig.searchAllLibrary) "library" else "level",
                 )
             }
         }
@@ -1817,12 +1825,27 @@ fun GalleryApp() {
             Page.Search -> SearchScreen(
                 photos = photos,
                 levelPhotos = photos.filter { photo ->
-                    (folderFilter == null || photo.folder == folderFilter) &&
-                        (dateFilter == null || photo.localDate() == dateFilter)
+                    val facetMode = facetFilterModeName?.let { GroupMode.valueOf(it) }
+                    (kindFilter == MediaKind.All ||
+                        (kindFilter == MediaKind.Videos) == photo.isVideo) &&
+                        (!placeOnly || !photo.city.isNullOrBlank()) &&
+                        (!favoriteOnly || photo.favorite) &&
+                        (folderFilter == null || photo.folder == folderFilter) &&
+                        (dateFilter == null || photo.localDate() == dateFilter) &&
+                        (
+                            eventFilterName == null ||
+                                (photo.eventName ?: "未分组事件") == eventFilterName
+                            ) &&
+                        (
+                            facetMode == null ||
+                                facetFilterKey == null ||
+                                photoMatchesGroup(photo, facetMode, facetFilterKey.orEmpty())
+                            )
                 },
                 ftsSearch = ftsSearch,
                 imageLoader = imageLoader,
                 gridColumns = navConfig.gridColumns,
+                searchAllLibrary = navConfig.searchAllLibrary,
                 onOpenPhoto = { list, index ->
                     viewerPhotos = list
                     viewerIndex = index
