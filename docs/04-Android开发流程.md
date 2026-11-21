@@ -182,6 +182,22 @@ adb shell pm clear io.github.shaoxianshi.gallery
 
 Android Studio 的 **Run** 按钮会完成编译 + 安装 + 启动；日常开发用它。
 
+> **真机提示：`INSTALL_FAILED_TEST_ONLY`**
+>
+> Android Studio 会带 `-Pandroid.injected.build.api` / `-Pandroid.injected.build.abi`
+> 构建 debug APK，AGP 会把这种 APK 标成 `android:testOnly="true"`。正常情况下
+> Studio 安装时会自动加 `-t`，但部分国产 ROM（如 ColorOS / Android 17）经 Studio
+> 的 abb 安装通道仍会拒绝，弹 `INSTALL_FAILED_TEST_ONLY`。
+>
+> 本仓库在 `gradle.properties` 里固定了 `android.injected.testOnly=false`，所以
+> Studio 的 Run 构建出的 APK 不再是 test-only，可以直接安装。若在别的项目遇到：
+>
+> ```bash
+> adb install -r -t app/build/outputs/apk/debug/app-debug.apk
+> ```
+>
+> 或把 `android.injected.testOnly=false` 加进那个项目的 `gradle.properties`。
+
 ### 常用 adb
 
 ```bash
