@@ -124,7 +124,13 @@ import io.github.shaoxianshi.gallery.ui.screens.PhotoViewer
 import io.github.shaoxianshi.gallery.ui.share.sharePhoto
 import io.github.shaoxianshi.gallery.ui.share.sharePhotos
 import io.github.shaoxianshi.gallery.ui.dialogs.EventEditorDialog
+import io.github.shaoxianshi.gallery.ui.dialogs.AssignEventDialog
+import io.github.shaoxianshi.gallery.ui.dialogs.DeleteConfirmDialog
+import io.github.shaoxianshi.gallery.ui.dialogs.EditEventsDialog
+import io.github.shaoxianshi.gallery.ui.dialogs.EditSingleEventDialog
 import io.github.shaoxianshi.gallery.ui.dialogs.GridColumnsDialog
+import io.github.shaoxianshi.gallery.ui.dialogs.NewEventDialog
+import io.github.shaoxianshi.gallery.ui.dialogs.SettingsOverlay
 import io.github.shaoxianshi.gallery.ui.dialogs.SortDialog
 import io.github.shaoxianshi.gallery.core.data.settings.AppSettings
 import io.github.shaoxianshi.gallery.core.data.settings.NavigationConfig
@@ -1746,99 +1752,51 @@ fun GalleryApp() {
     }
 
     if (showSettings) {
-        Dialog(
-            onDismissRequest = { showSettings = false },
-            properties = DialogProperties(
-                usePlatformDefaultWidth = false,
-                decorFitsSystemWindows = false,
-            ),
-        ) {
-            Surface(modifier = Modifier.fillMaxSize()) {
-                SettingsScreen(
-                    libraryUri = libraryUri,
-                    libraryName = probe?.displayName.orEmpty(),
-                    config = navConfig,
-                    onConfigChange = { next -> navConfig = next },
-                    onPick = {
-                        showSettings = false
-                        picker.launch(null)
-                    },
-                    onClearLibrary = {
-                        showSettings = false
-                        clearLibrary()
-                    },
-                    onRescan = {
-                        showSettings = false
-                        startScan()
-                    },
-                    onClose = { showSettings = false },
-                )
-            }
-        }
+        SettingsOverlay(
+            libraryUri = libraryUri,
+            libraryName = probe?.displayName.orEmpty(),
+            config = navConfig,
+            onConfigChange = { navConfig = it },
+            onPick = {
+                showSettings = false
+                picker.launch(null)
+            },
+            onClearLibrary = {
+                showSettings = false
+                clearLibrary()
+            },
+            onRescan = {
+                showSettings = false
+                startScan()
+            },
+            onDismiss = { showSettings = false },
+        )
     }
 
     deleteRequest?.let { request ->
-        AlertDialog(
-            onDismissRequest = { deleteRequest = null },
-            title = {
-                Text(
-                    stringResource(
-                        R.string.delete_confirm_title_count,
-                        request.photos.size,
-                    ),
-                )
-            },
-            text = {
-                Text(
-                    if (request.trashIntent != null) {
-                        stringResource(
-                            R.string.delete_confirm_trash_text,
-                            request.photos.size,
-                        )
-                    } else {
-                        stringResource(
-                            R.string.delete_confirm_permanent_text,
-                            request.photos.size,
-                        )
-                    },
-                )
-            },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        val items = request.photos
-                        val sender = request.trashIntent
-                        deleteRequest = null
-                        if (sender != null) {
-                            pendingTrash = items
-                            trashLauncher.launch(
-                                IntentSenderRequest.Builder(sender).build(),
-                            )
-                        } else {
-                            permanentDelete(items)
-                        }
-                    },
-                ) {
-                    Text(stringResource(R.string.delete_confirm_action))
+        DeleteConfirmDialog(
+            photoCount = request.photos.size,
+            usesTrash = request.trashIntent != null,
+            onConfirm = {
+                val items = request.photos
+                val sender = request.trashIntent
+                deleteRequest = null
+                if (sender != null) {
+                    pendingTrash = items
+                    trashLauncher.launch(IntentSenderRequest.Builder(sender).build())
+                } else {
+                    permanentDelete(items)
                 }
             },
-            dismissButton = {
-                TextButton(onClick = { deleteRequest = null }) {
-                    Text(stringResource(R.string.cancel))
-                }
-            },
+            onDismiss = { deleteRequest = null },
         )
     }
 
     if (showNewEvent) {
         val targets = remember(showNewEvent) { currentEventTargets() }
-        val initial = remember(showNewEvent, eventNamePrefill, targets) {
-            prefillEventDraft(EventKind.Trip, targets, eventNamePrefill)
-        }
-        EventEditorDialog(
-            initial = initial,
-            photoCount = targets.size,
-            isNew = true,
+        NewEventDialog(
+            targets = targets,
+            titlePrefill = eventNamePrefill,
             onDismiss = {
                 showNewEvent = false
                 pendingEventGroup = null
@@ -1853,85 +1811,20 @@ fun GalleryApp() {
     }
 
     if (showEditEvents) {
-        AlertDialog(
-            onDismissRequest = { showEditEvents = false },
-            title = { Text(stringResource(R.string.event_edit_title)) },
-            text = {
-                Column(
-                    modifier = Modifier
-                        .heightIn(max = 420.dp)
-                        .verticalScroll(rememberScrollState()),
-                ) {
-                    if (events.isEmpty()) {
-                        Text(stringResource(R.string.event_none))
-                    }
-                    events.forEach { event ->
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Row(
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .clickable {
-                                        showEditEvents = false
-                                        editingEvent = event
-                                    }
-                                    .padding(horizontal = 8.dp, vertical = 6.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                Column(
-                                    modifier = Modifier.weight(1f),
-                                    horizontalAlignment = Alignment.Start,
-                                ) {
-                                    Text(event.name)
-                                    val meta = listOfNotNull(
-                                        stringResource(EventKind.fromId(event.kind).label),
-                                        listOfNotNull(event.startedOn, event.endedOn)
-                                            .joinToString(" – ")
-                                            .takeIf { it.isNotBlank() },
-                                    ).joinToString(" · ")
-                                    Text(
-                                        text = meta,
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    )
-                                }
-                            }
-                            IconButton(onClick = { deleteEvent(event) }) {
-                                Icon(
-                                    imageVector = Icons.Default.Delete,
-                                    contentDescription = stringResource(R.string.event_delete),
-                                )
-                            }
-                        }
-                    }
-                }
+        EditEventsDialog(
+            events = events,
+            onEdit = { event ->
+                showEditEvents = false
+                editingEvent = event
             },
-            confirmButton = {
-                TextButton(onClick = { showEditEvents = false }) {
-                    Text(stringResource(R.string.settings_close))
-                }
-            },
+            onDelete = ::deleteEvent,
+            onDismiss = { showEditEvents = false },
         )
     }
 
     editingEvent?.let { event ->
-        val initial = remember(
-            event.id,
-            event.name,
-            event.kind,
-            event.startedOn,
-            event.endedOn,
-            event.note,
-            event.fieldsJson,
-        ) {
-            EventDraft.fromEntity(event)
-        }
-        EventEditorDialog(
-            initial = initial,
-            photoCount = 0,
-            isNew = false,
+        EditSingleEventDialog(
+            event = event,
             onDismiss = { editingEvent = null },
             onSave = { draft ->
                 editingEvent = null
@@ -1941,71 +1834,16 @@ fun GalleryApp() {
     }
 
     assignEventRequest?.takeIf { !showNewEvent }?.let { targets ->
-        AlertDialog(
-            onDismissRequest = { assignEventRequest = null },
-            title = { Text(stringResource(R.string.event_choose)) },
-            text = {
-                Column(
-                    modifier = Modifier
-                        .heightIn(max = 420.dp)
-                        .verticalScroll(rememberScrollState()),
-                ) {
-                    if (events.isEmpty()) {
-                        Text(stringResource(R.string.event_none))
-                    }
-                    events.forEach { event ->
-                        TextButton(
-                            onClick = { assignPhotosToEvent(targets, event) },
-                            modifier = Modifier.fillMaxWidth(),
-                        ) {
-                            Text(event.name)
-                        }
-                    }
-                    HorizontalDivider()
-                    TextButton(
-                        onClick = {
-                            eventNamePrefill = ""
-                            pendingEventGroup = null
-                            showNewEvent = true
-                        },
-                        modifier = Modifier.fillMaxWidth(),
-                    ) {
-                        Text(stringResource(R.string.event_new_title))
-                    }
-                }
+        AssignEventDialog(
+            events = events,
+            onAssign = { event -> assignPhotosToEvent(targets, event) },
+            onNewEvent = {
+                eventNamePrefill = ""
+                pendingEventGroup = null
+                showNewEvent = true
             },
-            confirmButton = {},
-            dismissButton = {
-                TextButton(onClick = { assignEventRequest = null }) {
-                    Text(stringResource(R.string.cancel))
-                }
-            },
+            onDismiss = { assignEventRequest = null },
         )
     }
 
-    val openIndex = viewerIndex
-    if (openIndex != null && viewerPhotos.isNotEmpty()) {
-        PhotoViewer(
-            photos = viewerPhotos,
-            events = events,
-            initialIndex = openIndex,
-            imageLoader = imageLoader,
-            initialInfo = viewerInitialInfo,
-            showShare = navConfig.viewerShare,
-            showEdit = navConfig.viewerEdit,
-            showDelete = navConfig.viewerDelete,
-            albumOptions = albumOptions,
-            onDismiss = {
-                viewerIndex = null
-                viewerInitialInfo = false
-            },
-            onShare = { photo -> sharePhoto(context, photo) },
-            onEdit = editPhoto,
-            onDelete = { photo -> requestDelete(listOf(photo)) },
-            onRename = renamePhoto,
-            onToggleFavorite = toggleFavorite,
-            onCopyToAlbum = copyToAlbum,
-            onMoveToAlbum = moveToAlbum,
-        )
-    }
 }
