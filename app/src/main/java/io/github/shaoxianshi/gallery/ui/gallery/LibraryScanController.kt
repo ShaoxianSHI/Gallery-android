@@ -35,8 +35,6 @@ internal class LibraryScanController(
     private val onFolderCount: (Int) -> Unit,
     private val onLastScan: (Long) -> Unit,
     private val onEvents: (List<EventEntity>) -> Unit,
-    private val onEventStatus: (DesktopEventSync.Status?) -> Unit,
-    private val onIndexStatus: (DesktopIndexSync.Status?) -> Unit,
 ) {
     fun start() {
         val uriText = libraryUri()
@@ -75,17 +73,16 @@ internal class LibraryScanController(
                     photoDao.syncAll(merged.map { it.toEntity() })
                 }
 
-                onEventStatus(
-                    withContext(Dispatchers.IO) {
-                        DesktopEventSync.import(context, treeUri, photoDao)
-                    },
-                )
+                withContext(Dispatchers.IO) {
+                    DesktopEventSync.import(context, treeUri, photoDao)
+                }
                 onEvents(withContext(Dispatchers.IO) { photoDao.events() })
-                onIndexStatus(
-                    withContext(Dispatchers.IO) {
-                        DesktopIndexSync.import(context, treeUri, photoDao)
-                    },
-                )
+                val indexStatus = withContext(Dispatchers.IO) {
+                    DesktopIndexSync.import(context, treeUri, photoDao)
+                }
+                if (!indexStatus.ok) {
+                    android.util.Log.w("Gallery", "desktop index: ${indexStatus.error}")
+                }
                 val desktopStored = withContext(Dispatchers.IO) {
                     photoDao.all().associateBy { it.uri }
                 }

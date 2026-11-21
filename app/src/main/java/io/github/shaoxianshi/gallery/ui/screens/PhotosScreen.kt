@@ -6,10 +6,7 @@ import io.github.shaoxianshi.gallery.ui.components.PhotosTopBar
 import io.github.shaoxianshi.gallery.ui.dialogs.GridColumnsDialog
 import io.github.shaoxianshi.gallery.ui.dialogs.SortDialog
 import io.github.shaoxianshi.gallery.ui.gallery.*
-import android.content.ClipData
-import android.content.ClipboardManager
 import android.content.Context
-import android.widget.Toast
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.gestures.awaitEachGesture
@@ -89,7 +86,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLocale
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
@@ -172,8 +168,6 @@ internal fun PhotosScreen(
     onScan: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val context = LocalContext.current
-    val copiedLabel = stringResource(R.string.copied)
     var sortMenuOpen by remember { mutableStateOf(false) }
     var groupMenuOpen by remember { mutableStateOf(false) }
     var overflowOpen by remember { mutableStateOf(false) }
@@ -379,11 +373,6 @@ internal fun PhotosScreen(
             if (isNotEmpty()) append("; ")
             append("event:").append(it)
         }
-    }
-    fun copy(text: String) {
-        val manager = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-        manager.setPrimaryClip(ClipData.newPlainText("Gallery", text))
-        Toast.makeText(context, copiedLabel, Toast.LENGTH_SHORT).show()
     }
     val insideFilteredLevel = folderFilter != null ||
         dateFilter != null ||

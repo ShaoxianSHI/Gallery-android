@@ -25,7 +25,6 @@ internal class EventActions(
     private val onPhotos: (List<ScannedPhoto>) -> Unit,
     private val onViewerPhotos: (List<ScannedPhoto>) -> Unit,
     private val onEvents: (List<EventEntity>) -> Unit,
-    private val onStatus: (DesktopEventSync.Status?) -> Unit,
     private val onToast: (Int) -> Unit,
 ) {
     fun create(
@@ -116,11 +115,6 @@ internal class EventActions(
         )
     }
 
-    fun refresh() {
-        scope.launch {
-            onEvents(withContext(Dispatchers.IO) { photoDao.events() })
-        }
-    }
 
     private fun write(
         operation: suspend () -> DesktopEventSync.Status,
@@ -129,7 +123,6 @@ internal class EventActions(
     ) {
         scope.launch {
             val status = withContext(Dispatchers.IO) { operation() }
-            onStatus(status)
             if (!status.ok) {
                 android.util.Log.w("Gallery", "desktop event write failed: ${status.error}")
                 onToast(R.string.event_sync_failed)

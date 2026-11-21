@@ -85,9 +85,9 @@ import coil3.ImageLoader
 import coil3.video.VideoFrameDecoder
 import io.github.shaoxianshi.gallery.core.data.saf.LibraryProbe
 import io.github.shaoxianshi.gallery.core.data.saf.SafLibraryProbe
-import io.github.shaoxianshi.gallery.core.data.saf.SafPhotoScanner
 import io.github.shaoxianshi.gallery.core.data.saf.DesktopEventSync
 import io.github.shaoxianshi.gallery.core.data.saf.DesktopIndexSync
+import io.github.shaoxianshi.gallery.core.data.saf.SafPhotoScanner
 import io.github.shaoxianshi.gallery.core.data.saf.ScannedPhoto
 import io.github.shaoxianshi.gallery.core.data.saf.SafJournal
 import io.github.shaoxianshi.gallery.core.data.saf.SafMobileConfig
@@ -256,8 +256,6 @@ fun GalleryApp() {
     }
 
     var events by remember { mutableStateOf<List<EventEntity>>(emptyList()) }
-    var desktopEventStatus by remember { mutableStateOf<DesktopEventSync.Status?>(null) }
-    var desktopIndexStatus by remember { mutableStateOf<DesktopIndexSync.Status?>(null) }
     var showNewEvent by remember { mutableStateOf(false) }
     var showEditEvents by remember { mutableStateOf(false) }
     var editingEvent by remember { mutableStateOf<EventEntity?>(null) }
@@ -314,23 +312,25 @@ fun GalleryApp() {
         events = loadedEvents
         folderCount = loaded.map { it.folder }.filter { it.isNotBlank() }.distinct().size
         if (libraryUri.isNotBlank()) {
-            val status = withContext(Dispatchers.IO) {
+            val eventStatus = withContext(Dispatchers.IO) {
                 DesktopEventSync.import(
                     context = context,
                     treeUri = Uri.parse(libraryUri),
                     dao = photoDao,
                 )
             }
-            desktopEventStatus = status
-            if (status.ok) {
+            if (eventStatus.ok) {
                 events = withContext(Dispatchers.IO) { photoDao.events() }
             }
-            desktopIndexStatus = withContext(Dispatchers.IO) {
+            val indexStatus = withContext(Dispatchers.IO) {
                 DesktopIndexSync.import(
                     context = context,
                     treeUri = Uri.parse(libraryUri),
                     dao = photoDao,
                 )
+            }
+            if (!indexStatus.ok) {
+                android.util.Log.w("Gallery", "desktop index: ${indexStatus.error}")
             }
             val stored = withContext(Dispatchers.IO) {
                 photoDao.all().associateBy { it.uri }
@@ -421,8 +421,6 @@ fun GalleryApp() {
             onFolderCount = { folderCount = it },
             onLastScan = { lastScanAt = it },
             onEvents = { events = it },
-            onEventStatus = { desktopEventStatus = it },
-            onIndexStatus = { desktopIndexStatus = it },
         )
     }
     val startScanInternal: () -> Unit = { scanController.start() }
@@ -824,7 +822,6 @@ fun GalleryApp() {
             onPhotos = { photos = it },
             onViewerPhotos = { viewerPhotos = it },
             onEvents = { events = it },
-            onStatus = { desktopEventStatus = it },
             onToast = { toast(it) },
         )
     }
