@@ -94,9 +94,7 @@
     <string name="drawer_recent">最近添加</string>
     <string name="drawer_images">图像</string>
     <string name="drawer_videos">视频</string>
-    <string name="drawer_albums">相册</string>
     <string name="drawer_places">地点</string>
-    <string name="drawer_regions">地区</string>
     <string name="drawer_search">搜索</string>
     <string name="drawer_about">关于</string>
     <string name="about_text">Gallery Android %1$s\n本地优先，不联网，不上传。</string>
@@ -173,6 +171,5 @@
     <string name="drawer_section_display">显示</string>
     <string name="drawer_section_library">库</string>
     <string name="drawer_favorites">收藏</string>
-    <string name="drawer_event_group">事件</string>
     <string name="drawer_library_summary">%1$d 张照片 · %2$d 个文件夹</string>
 </resources>

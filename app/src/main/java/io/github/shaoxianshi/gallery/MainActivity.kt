@@ -307,12 +307,8 @@ private enum class DrawerEntry(@param:StringRes val label: Int, val icon: ImageV
     Recent(R.string.drawer_recent, Icons.Default.Schedule),
     Images(R.string.drawer_images, Icons.Default.Image),
     Videos(R.string.drawer_videos, Icons.Default.Movie),
-    Albums(R.string.drawer_albums, Icons.Default.PhotoAlbum),
-    Places(R.string.drawer_places, Icons.Default.Place),
-    Regions(R.string.drawer_regions, Icons.Default.Public),
     Search(R.string.drawer_search, Icons.Default.Search),
     Favorites(R.string.drawer_favorites, Icons.Default.Star),
-    EventGroup(R.string.drawer_event_group, Icons.Default.Celebration),
     NewEvent(R.string.drawer_new_event, Icons.Default.AddCircle),
     EditEvents(R.string.drawer_edit_events, Icons.Default.EditCalendar),
 }
@@ -1384,16 +1380,6 @@ fun GalleryApp() {
                 imageCount = photos.count { !it.isVideo },
                 videoCount = photos.count { it.isVideo },
                 albumCount = folderCount,
-                placeCount = photos
-                    .mapNotNull { it.city?.takeIf { city -> city.isNotBlank() } }
-                    .distinct()
-                    .size,
-                regionCount = photos
-                    .mapNotNull {
-                        (it.region ?: it.country)?.takeIf { region -> region.isNotBlank() }
-                    }
-                    .distinct()
-                    .size,
                 eventCount = events.size,
                 favoriteCount = photos.count { it.favorite },
                 groupLayout = GroupLayout.valueOf(groupLayoutName),
@@ -1473,38 +1459,11 @@ fun GalleryApp() {
                             groupIndex = GroupMode.None.ordinal
                         }
 
-                        DrawerEntry.Albums -> pageName = Page.Folders.name
-
                         DrawerEntry.Favorites -> {
                             pageName = Page.Photos.name
                             favoriteOnly = true
                             sortIndex = PhotoSort.Date.ordinal
                             groupIndex = GroupMode.Date.ordinal
-                        }
-
-                        DrawerEntry.EventGroup -> {
-                            pageName = Page.Photos.name
-                            sortIndex = PhotoSort.Date.ordinal
-                            groupIndex = GroupMode.Event.ordinal
-                            groupLayoutName = GroupLayout.Groups.name
-                        }
-
-                        DrawerEntry.Places -> {
-                            pageName = Page.Photos.name
-                            folderFilter = null
-                            dateFilter = null
-                            placeOnly = true
-                            sortIndex = PhotoSort.Date.ordinal
-                            groupIndex = GroupMode.Place.ordinal
-                        }
-
-                        DrawerEntry.Regions -> {
-                            pageName = Page.Photos.name
-                            folderFilter = null
-                            dateFilter = null
-                            placeOnly = true
-                            sortIndex = PhotoSort.Date.ordinal
-                            groupIndex = GroupMode.Region.ordinal
                         }
 
                         DrawerEntry.Search -> pageName = Page.Search.name
@@ -2092,8 +2051,6 @@ private fun GalleryDrawer(
     imageCount: Int,
     videoCount: Int,
     albumCount: Int,
-    placeCount: Int,
-    regionCount: Int,
     eventCount: Int,
     favoriteCount: Int,
     groupLayout: GroupLayout,
@@ -2201,11 +2158,6 @@ private fun GalleryDrawer(
             DrawerItem(DrawerEntry.Images, selected, imageCount, onSelect)
             DrawerItem(DrawerEntry.Videos, selected, videoCount, onSelect)
             DrawerItem(DrawerEntry.Favorites, selected, favoriteCount, onSelect)
-            HorizontalDivider(modifier = Modifier.padding(horizontal = 20.dp, vertical = 6.dp))
-            DrawerItem(DrawerEntry.Albums, selected, albumCount, onSelect)
-            DrawerItem(DrawerEntry.Places, selected, placeCount, onSelect)
-            DrawerItem(DrawerEntry.Regions, selected, regionCount, onSelect)
-            DrawerItem(DrawerEntry.EventGroup, selected, eventCount, onSelect)
             DrawerItem(DrawerEntry.Search, selected, null, onSelect)
 
             DrawerSection(R.string.drawer_section_organize)
