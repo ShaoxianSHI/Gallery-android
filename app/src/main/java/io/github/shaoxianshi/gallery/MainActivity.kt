@@ -223,6 +223,7 @@ import io.github.shaoxianshi.gallery.core.data.index.EventEntity
 import io.github.shaoxianshi.gallery.core.data.index.GalleryDatabase
 import io.github.shaoxianshi.gallery.core.data.index.toEntity
 import io.github.shaoxianshi.gallery.core.data.index.toScannedPhoto
+import io.github.shaoxianshi.gallery.core.data.index.withFallback
 import io.github.shaoxianshi.gallery.core.data.index.withStored
 import io.github.shaoxianshi.gallery.core.data.settings.AppSettings
 import io.github.shaoxianshi.gallery.core.data.settings.NavigationConfig
@@ -551,7 +552,13 @@ fun GalleryApp() {
                         scanning = false
                         return@launch
                     }
-                    photos = structural.photos
+                    val previous = withContext(Dispatchers.IO) {
+                        photoDao.all().associateBy { it.uri }
+                    }
+                    val mergedStructural = structural.photos.map { photo ->
+                        photo.withStored(previous[photo.uri.toString()])
+                    }
+                    photos = mergedStructural
                     folderCount = structural.folderCount
                     scanning = false
                     android.util.Log.d(
@@ -561,24 +568,22 @@ fun GalleryApp() {
                     lastScanAt = System.currentTimeMillis()
                     AppSettings.saveLastScan(context, lastScanAt)
                     withContext(Dispatchers.IO) {
-                        photoDao.syncAll(structural.photos.map { it.toEntity() })
-                    }
-                    // 扫描结果只有文件结构；收藏/事件是本地状态，按 URI 合并回来。
-                    val persisted = withContext(Dispatchers.IO) {
-                        photoDao.all().associateBy { it.uri }
-                    }
-                    photos = photos.map { photo ->
-                        photo.withStored(persisted[photo.uri.toString()])
+                        photoDao.syncAll(mergedStructural.map { it.toEntity() })
                     }
 
                     // 第二阶段：网格已经可用，再分批补 EXIF / GPS / 视频时长。
+                    // 补全结果先累积，最后一次性发布，避免每补一批就重新排序、顺序连跳多次。
+                    val enrichedByPath = HashMap<String, ScannedPhoto>()
                     for (batch in structural.photos.chunked(16)) {
+                        val currentByPath = photos.associateBy { it.relPath }
                         val enriched = withContext(Dispatchers.IO) {
-                            batch.map { SafPhotoScanner.enrich(context, it) }
+                            batch.map { base ->
+                                SafPhotoScanner.enrich(context, base)
+                                    .withFallback(currentByPath[base.relPath])
+                            }
                         }
-                        val alive = enriched.associateBy { it.relPath }
-                        photos = photos.map { alive[it.relPath] ?: it }
-                        val currentPaths = photos.mapTo(HashSet()) { it.relPath }
+                        enriched.forEach { enrichedByPath[it.relPath] = it }
+                        val currentPaths = currentByPath.keys
                         withContext(Dispatchers.IO) {
                             photoDao.upsertEnriched(
                                 enriched
@@ -587,6 +592,9 @@ fun GalleryApp() {
                             )
                         }
                         android.util.Log.d("Gallery", "enriched ${enriched.size} items")
+                    }
+                    photos = photos.map { photo ->
+                        enrichedByPath[photo.relPath]?.withFallback(photo) ?: photo
                     }
                     // 补全阶段会用手里的结构数据覆盖列表，最后再合一次本地状态。
                     val finalState = withContext(Dispatchers.IO) {
@@ -3036,6 +3044,7 @@ private fun PhotosScreen(
                 var pinchAccumulator by remember { mutableFloatStateOf(1f) }
                 var gridAlpha by remember { mutableFloatStateOf(1f) }
                 var gridAnimating by remember { mutableStateOf(false) }
+                var lastGridStepAt by remember { mutableLongStateOf(0L) }
                 val gridScope = rememberCoroutineScope()
                 Box(
                     modifier = Modifier
@@ -3045,7 +3054,6 @@ private fun PhotosScreen(
                             awaitEachGesture {
                                 awaitFirstDown(requireUnconsumed = false)
                                 pinchAccumulator = 1f
-                                var pinchChanged = false
                                 do {
                                     val event = awaitPointerEvent(PointerEventPass.Initial)
                                     if (event.changes.count { it.pressed } >= 2) {
@@ -3053,18 +3061,23 @@ private fun PhotosScreen(
                                         if (zoom != 1f) {
                                             pinchAccumulator *= zoom
                                             val next = when {
-                                                pinchAccumulator >= 1.10f &&
+                                                pinchAccumulator >= 1.08f &&
                                                     currentColumns > 2 ->
                                                     currentColumns - 1
 
-                                                pinchAccumulator <= 0.90f &&
+                                                pinchAccumulator <= 0.92f &&
                                                     currentColumns < 6 ->
                                                     currentColumns + 1
 
                                                 else -> null
                                             }
-                                            if (next != null && !pinchChanged && !gridAnimating) {
-                                                pinchChanged = true
+                                            val now = System.currentTimeMillis()
+                                            if (
+                                                next != null &&
+                                                !gridAnimating &&
+                                                now - lastGridStepAt >= 280L
+                                            ) {
+                                                lastGridStepAt = now
                                                 pinchAccumulator = 1f
                                                 gridAnimating = true
                                                 gridScope.launch {

@@ -109,6 +109,28 @@ fun ScannedPhoto.withStored(stored: PhotoEntity?): ScannedPhoto {
     )
 }
 
+/** 补全结果只覆盖读到的字段，读不到的沿用上一轮，避免刷新时元数据被清空。 */
+fun ScannedPhoto.withFallback(previous: ScannedPhoto?): ScannedPhoto {
+    if (previous == null) return this
+    return copy(
+        capturedAt = capturedAt ?: previous.capturedAt,
+        camera = camera ?: previous.camera,
+        lens = lens ?: previous.lens,
+        width = width ?: previous.width,
+        height = height ?: previous.height,
+        city = city ?: previous.city,
+        region = region ?: previous.region,
+        country = country ?: previous.country,
+        latitude = latitude ?: previous.latitude,
+        longitude = longitude ?: previous.longitude,
+        durationMs = durationMs ?: previous.durationMs,
+        namePinyin = namePinyin ?: previous.namePinyin,
+        favorite = favorite || previous.favorite,
+        eventId = eventId ?: previous.eventId,
+        eventName = eventName ?: previous.eventName,
+    )
+}
+
 fun ScannedPhoto.toEntity(): PhotoEntity {
     return PhotoEntity(
         uri = uri.toString(),
