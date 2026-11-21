@@ -31,6 +31,7 @@
     <string name="settings_change">Change folder</string>
     <string name="settings_clear">Clear index</string>
     <string name="settings_rescan">Rescan</string>
+    <string name="settings_nav_drag">Hold and drag to reorder</string>
     <string name="settings_nav">Bottom navigation</string>
     <string name="settings_columns">Grid columns: %1$d</string>
     <string name="settings_sort">Sort</string>

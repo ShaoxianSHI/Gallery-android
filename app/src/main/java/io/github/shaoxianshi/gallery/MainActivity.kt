@@ -418,6 +418,8 @@ fun GalleryApp() {
     var pageName by rememberSaveable { mutableStateOf(Page.Photos.name) }
     var sortIndex by rememberSaveable { mutableIntStateOf(1) }
     var groupIndex by rememberSaveable { mutableIntStateOf(0) }
+    var startupNavApplied by rememberSaveable { mutableStateOf(false) }
+    var navConfigLoaded by remember { mutableStateOf(false) }
     var libraryUri by remember { mutableStateOf("") }
     var navConfig by remember { mutableStateOf(NavigationConfig()) }
     var showSettings by remember { mutableStateOf(false) }
@@ -543,7 +545,16 @@ fun GalleryApp() {
 
     LaunchedEffect(Unit) {
         libraryUri = AppSettings.loadLibraryUri(context)
-        navConfig = AppSettings.loadNavigation(context)
+        val loadedNav = AppSettings.loadNavigation(context)
+        navConfig = loadedNav
+        navConfigLoaded = true
+        // 首次进入按底栏第一项落位，不要再停在“全部”这种可能不在底栏的模式上。
+        if (!startupNavApplied) {
+            val first = loadedNav.tabs.firstNotNullOfOrNull(NavItem::byKey) ?: NavItem.All
+            pageName = first.page.name
+            first.group?.let { groupIndex = it.ordinal }
+            startupNavApplied = true
+        }
         lastScanAt = AppSettings.loadLastScan(context)
         val (loaded, loadedEvents) = withContext(Dispatchers.IO) {
             photoDao.all().map { it.toScannedPhoto() } to photoDao.events()
@@ -1383,6 +1394,40 @@ fun GalleryApp() {
         returnToCalendarOnBack = false
     }
 
+    fun selectNavItem(item: NavItem) {
+        levelStack = emptyList()
+        when (item.page) {
+            Page.Calendar -> {
+                returnToCalendarOnBack = false
+                pageName = Page.Calendar.name
+            }
+
+            Page.Photos -> {
+                pageName = Page.Photos.name
+                selectedPaths = emptySet()
+                favoriteOnly = false
+                clearGroupFilter()
+                item.group?.let { groupIndex = it.ordinal }
+                kindFilter = MediaKind.All
+                placeOnly = false
+                folderFilter = null
+                dateFilter = null
+            }
+
+            else -> Unit
+        }
+    }
+
+    // 设置里把当前模式从底栏移除后，自动落到第一项，避免页面不属于任何 tab。
+    LaunchedEffect(navItems, page, groupIndex, navConfigLoaded) {
+        if (navConfigLoaded && page == Page.Photos && navItems.isNotEmpty()) {
+            val current = GroupMode.entries[groupIndex]
+            if (navItems.none { it.group == current }) {
+                selectNavItem(navItems.first())
+            }
+        }
+    }
+
     fun clearFiltersOrPop() {
         if (!popLevel()) clearGroupFilter()
     }
@@ -1651,28 +1696,7 @@ fun GalleryApp() {
                         val label = stringResource(item.label)
                         NavigationBarItem(
                             selected = selectedNavKey == item.key,
-                            onClick = {
-                                levelStack = emptyList()
-                                when (item.page) {
-                                    Page.Calendar -> {
-                                        returnToCalendarOnBack = false
-                                        pageName = Page.Calendar.name
-                                    }
-                                    Page.Photos -> {
-                                        pageName = Page.Photos.name
-                                        selectedPaths = emptySet()
-                                        favoriteOnly = false
-                                        clearGroupFilter()
-                                        item.group?.let { groupIndex = it.ordinal }
-                                        kindFilter = MediaKind.All
-                                        placeOnly = false
-                                        folderFilter = null
-                                        dateFilter = null
-                                    }
-
-                                    else -> Unit
-                                }
-                            },
+                            onClick = { selectNavItem(item) },
                             icon = { Icon(item.icon, contentDescription = label) },
                             label = { Text(label) },
                         )

@@ -1,16 +1,23 @@
 package io.github.shaoxianshi.gallery.ui.screens
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.DragIndicator
 import androidx.compose.material3.Card
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.HorizontalDivider
@@ -22,10 +29,24 @@ import androidx.compose.material3.Slider
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.zIndex
 import io.github.shaoxianshi.gallery.R
 import io.github.shaoxianshi.gallery.core.data.settings.NavigationConfig
 import kotlin.math.roundToInt
@@ -120,26 +141,146 @@ fun SettingsScreen(
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
-                val atLimit = config.tabs.size >= NavigationConfig.MAX_TABS
-                for (key in NavigationConfig.ALL_TABS) {
-                    val checked = key in config.tabs
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Checkbox(
-                            checked = checked,
-                            enabled = checked || !atLimit,
-                            onCheckedChange = { value ->
-                                val next = if (value) {
-                                    config.tabs + key
-                                } else {
-                                    config.tabs - key
-                                }
-                                onConfigChange(config.copy(tabs = next).normalized())
-                            },
-                        )
-                        Text(navLabel(key))
+                var orderedTabs by remember { mutableStateOf(config.tabs) }
+                var draggingKey by remember { mutableStateOf<String?>(null) }
+                var dragOffset by remember { mutableFloatStateOf(0f) }
+                val latestConfig by rememberUpdatedState(config)
+                val latestOnConfigChange by rememberUpdatedState(onConfigChange)
+                val density = LocalDensity.current
+                val rowHeight = 56.dp
+                val rowPitchPx = with(density) { rowHeight.toPx() }
+                LaunchedEffect(config.tabs) {
+                    if (draggingKey == null) orderedTabs = config.tabs
+                }
+                val selectedTabs = orderedTabs
+                val unselectedTabs = NavigationConfig.ALL_TABS
+                    .filterNot { it in selectedTabs }
+                val atLimit = selectedTabs.size >= NavigationConfig.MAX_TABS
+
+                fun commitTabs(next: List<String>) {
+                    val normalized = config.copy(tabs = next).normalized()
+                    orderedTabs = normalized.tabs
+                    onConfigChange(normalized)
+                }
+
+                Column {
+                    // 已选中的始终排在前面；右侧六点手柄长按后可上下拖动。
+                    selectedTabs.forEach { tabKey ->
+                        key(tabKey) {
+                            val dragging = draggingKey == tabKey
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(rowHeight)
+                                    .zIndex(if (dragging) 1f else 0f)
+                                    .offset {
+                                        IntOffset(
+                                            x = 0,
+                                            y = if (dragging) dragOffset.roundToInt() else 0,
+                                        )
+                                    }
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .background(
+                                        if (dragging) {
+                                            MaterialTheme.colorScheme.surfaceContainerHighest
+                                        } else {
+                                            Color.Transparent
+                                        },
+                                    ),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Checkbox(
+                                    checked = true,
+                                    onCheckedChange = { value ->
+                                        if (!value) commitTabs(selectedTabs - tabKey)
+                                    },
+                                )
+                                Text(
+                                    text = navLabel(tabKey),
+                                    modifier = Modifier.weight(1f),
+                                )
+                                Icon(
+                                    imageVector = Icons.Default.DragIndicator,
+                                    contentDescription = stringResource(R.string.settings_nav_drag),
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier
+                                        .size(48.dp)
+                                        .pointerInput(tabKey) {
+                                            detectDragGesturesAfterLongPress(
+                                                onDragStart = {
+                                                    draggingKey = tabKey
+                                                    dragOffset = 0f
+                                                },
+                                                onDragEnd = {
+                                                    draggingKey = null
+                                                    dragOffset = 0f
+                                                },
+                                                onDragCancel = {
+                                                    draggingKey = null
+                                                    dragOffset = 0f
+                                                },
+                                                onDrag = { change, dragAmount ->
+                                                    change.consume()
+                                                    if (draggingKey == tabKey) {
+                                                        dragOffset += dragAmount.y
+                                                        val tabs = orderedTabs
+                                                        val from = tabs.indexOf(tabKey)
+                                                        if (from >= 0) {
+                                                            var to = from
+                                                            while (
+                                                                dragOffset > rowPitchPx / 2f &&
+                                                                to < tabs.lastIndex
+                                                            ) {
+                                                                to++
+                                                                dragOffset -= rowPitchPx
+                                                            }
+                                                            while (
+                                                                dragOffset < -rowPitchPx / 2f &&
+                                                                to > 0
+                                                            ) {
+                                                                to--
+                                                                dragOffset += rowPitchPx
+                                                            }
+                                                            if (to != from) {
+                                                                val next = tabs.toMutableList()
+                                                                next.removeAt(from)
+                                                                next.add(to, tabKey)
+                                                                orderedTabs = next
+                                                                latestOnConfigChange(
+                                                                    latestConfig
+                                                                        .copy(tabs = next)
+                                                                        .normalized(),
+                                                                )
+                                                            }
+                                                        }
+                                                    }
+                                                },
+                                            )
+                                        }
+                                        .padding(12.dp),
+                                )
+                            }
+                        }
+                    }
+                    if (selectedTabs.isNotEmpty() && unselectedTabs.isNotEmpty()) {
+                        HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
+                    }
+                    unselectedTabs.forEach { tabKey ->
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(rowHeight),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Checkbox(
+                                checked = false,
+                                enabled = !atLimit,
+                                onCheckedChange = { value ->
+                                    if (value) commitTabs(selectedTabs + tabKey)
+                                },
+                            )
+                            Text(navLabel(tabKey))
+                        }
                     }
                 }
                 HorizontalDivider()

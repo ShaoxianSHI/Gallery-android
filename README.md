@@ -53,7 +53,7 @@ Gallery 的 Android 客户端：**照片留在你自己的文件夹里，软件�
 - 操作：分享、`ACTION_EDIT` 调起系统编辑器、单张/批量删除；确认文案区分系统回收站与永久删除，并写 `.gallery/journal/android/`
 - 权限：扫描/首次删除会请求媒体读取权限（含 `ACCESS_MEDIA_LOCATION`），用于 MediaStore 快速扫描、系统回收站与 GPS；拒绝时退回 SAF、永久删除、无位置
 - 地图：应用本身仍不申请 `INTERNET`。Aves 的 Play 版内嵌 Google Maps（API key + 联网），F-Droid 版用 OSM 瓦片（也联网）；这里改为离线城市 + 外部地图 App，不改变“不联网”的边界；Android 11+ 需在 `AndroidManifest.xml` 的 `<queries>` 里声明地图包名
-- 设置：库管理、网格列数、底部导航（最多 5 项）、照片页排序/分组按钮、大图按钮开关
+- 设置：库管理、网格列数、底部导航（最多 5 项，长按右侧六点手柄拖动排序）、照片页排序/分组按钮、大图按钮开关
 - 配置：只读 `.gallery/config.toml`；读写 `.gallery/config-mobile.toml`；上次库/导航存 DataStore；不申请 `INTERNET`
 - 上次打开的库保存在 DataStore；`config.toml` 只读，应用不申请 `INTERNET`
 

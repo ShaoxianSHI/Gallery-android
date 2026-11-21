@@ -31,6 +31,7 @@
     <string name="settings_change">更换文件夹</string>
     <string name="settings_clear">清除索引</string>
     <string name="settings_rescan">重新扫描</string>
+    <string name="settings_nav_drag">长按拖动排序</string>
     <string name="settings_nav">底部导航</string>
     <string name="settings_columns">网格列数：%1$d</string>
     <string name="settings_sort">排序</string>
