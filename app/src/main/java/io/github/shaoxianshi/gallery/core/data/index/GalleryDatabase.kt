@@ -82,6 +82,33 @@ fun PhotoEntity.toScannedPhoto(): ScannedPhoto {
     )
 }
 
+/**
+ * 用本地库里已存在的元数据补全新一轮结构扫描结果。
+ *
+ * 结构扫描不读 EXIF，如果直接用扫描结果覆盖列表，capturedAt 会先变成 null，
+ * 排序就会从拍摄时间退回文件修改时间；补全阶段再变回来，用户看到的就是顺序跳变。
+ */
+fun ScannedPhoto.withStored(stored: PhotoEntity?): ScannedPhoto {
+    if (stored == null) return this
+    return copy(
+        capturedAt = stored.capturedAt ?: capturedAt,
+        camera = stored.camera ?: camera,
+        lens = stored.lens ?: lens,
+        width = stored.width ?: width,
+        height = stored.height ?: height,
+        city = stored.city ?: city,
+        region = stored.region ?: region,
+        country = stored.country ?: country,
+        latitude = stored.latitude ?: latitude,
+        longitude = stored.longitude ?: longitude,
+        durationMs = stored.durationMs ?: durationMs,
+        namePinyin = stored.namePinyin ?: namePinyin,
+        favorite = stored.favorite,
+        eventId = stored.eventId,
+        eventName = stored.eventName,
+    )
+}
+
 fun ScannedPhoto.toEntity(): PhotoEntity {
     return PhotoEntity(
         uri = uri.toString(),

@@ -35,7 +35,7 @@ Gallery 的 Android 客户端：**照片留在你自己的文件夹里，软件�
   - Android 10+ 读取 GPS 需要 `ACCESS_MEDIA_LOCATION`，否则系统会把 EXIF 位置脱敏成 0；首次扫描会请求
   - 自有 JPEG GPS 解析器（`GpsExif`），不依赖 `ExifInterface.latLong`；离线城市库在 `assets/places.tsv`
 - 持久化：重启后直接显示上次扫描；超过 5 分钟自动重扫，扫描时增量同步（更新/插入/删除）
-- 两阶段扫描：先用结构扫描出网格，再分批补 EXIF / GPS 地点 / 视频时长，界面立即可用
+- 两阶段扫描：先用结构扫描出网格，再分批补 EXIF / GPS 地点 / 视频时长，界面立即可用；刷新前先用本地库补回拍摄时间，排序加相对路径兜底，照片顺序不会跳变
 - 扫描加速：库在 primary 存储且已授予媒体权限时，结构扫描走 MediaStore（1 万文件约 1 秒）；否则退回 SAF
 - 扫描期间启动前台服务 + 通知；首次扫描会请求通知权限
 - 缩略图加载失败显示占位图；超大图（>20MP 或 >15MB）用 SubsamplingScaleImageView 打开

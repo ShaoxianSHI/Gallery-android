@@ -35,9 +35,9 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
-import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.calculatePan
 import androidx.compose.foundation.gestures.calculateZoom
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.horizontalScroll
@@ -223,6 +223,7 @@ import io.github.shaoxianshi.gallery.core.data.index.EventEntity
 import io.github.shaoxianshi.gallery.core.data.index.GalleryDatabase
 import io.github.shaoxianshi.gallery.core.data.index.toEntity
 import io.github.shaoxianshi.gallery.core.data.index.toScannedPhoto
+import io.github.shaoxianshi.gallery.core.data.index.withStored
 import io.github.shaoxianshi.gallery.core.data.settings.AppSettings
 import io.github.shaoxianshi.gallery.core.data.settings.NavigationConfig
 import io.github.shaoxianshi.gallery.ui.components.PhotoTile
@@ -232,6 +233,7 @@ import io.github.shaoxianshi.gallery.ui.screens.SettingsScreen
 import io.github.shaoxianshi.gallery.ui.theme.GalleryTheme
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlin.math.abs
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -566,16 +568,7 @@ fun GalleryApp() {
                         photoDao.all().associateBy { it.uri }
                     }
                     photos = photos.map { photo ->
-                        val stored = persisted[photo.uri.toString()]
-                        if (stored == null) {
-                            photo
-                        } else {
-                            photo.copy(
-                                favorite = stored.favorite,
-                                eventId = stored.eventId,
-                                eventName = stored.eventName,
-                            )
-                        }
+                        photo.withStored(persisted[photo.uri.toString()])
                     }
 
                     // 第二阶段：网格已经可用，再分批补 EXIF / GPS / 视频时长。
@@ -600,16 +593,7 @@ fun GalleryApp() {
                         photoDao.all().associateBy { it.uri }
                     }
                     photos = photos.map { photo ->
-                        val stored = finalState[photo.uri.toString()]
-                        if (stored == null) {
-                            photo
-                        } else {
-                            photo.copy(
-                                favorite = stored.favorite,
-                                eventId = stored.eventId,
-                                eventName = stored.eventName,
-                            )
-                        }
+                        photo.withStored(finalState[photo.uri.toString()])
                     }
                 } finally {
                     ScanService.stop(context)
@@ -2363,17 +2347,38 @@ private fun PhotosScreen(
         }
         when (sortMode) {
             PhotoSort.Name -> filtered.sortedWith(
-                compareBy { it.namePinyin ?: PinyinKey.of(it.name) },
+                compareBy<ScannedPhoto> { it.namePinyin ?: PinyinKey.of(it.name) }
+                    .thenBy { it.relPath },
             )
-            PhotoSort.Date -> filtered.sortedByDescending { it.displayTime }
-            PhotoSort.Size -> filtered.sortedByDescending { it.size }
-            PhotoSort.Camera -> filtered.sortedBy { it.camera.orEmpty().lowercase() }
-            PhotoSort.Lens -> filtered.sortedBy { it.lens.orEmpty().lowercase() }
-            PhotoSort.Format -> filtered.sortedBy {
-                it.name.substringAfterLast('.', "").lowercase()
-            }
-            PhotoSort.Place -> filtered.sortedBy { it.city.orEmpty().lowercase() }
-            PhotoSort.Added -> filtered.sortedByDescending { it.lastModified }
+            PhotoSort.Date -> filtered.sortedWith(
+                compareByDescending<ScannedPhoto> { it.displayTime }
+                    .thenBy { it.relPath },
+            )
+            PhotoSort.Size -> filtered.sortedWith(
+                compareByDescending<ScannedPhoto> { it.size }
+                    .thenBy { it.relPath },
+            )
+            PhotoSort.Camera -> filtered.sortedWith(
+                compareBy<ScannedPhoto> { it.camera.orEmpty().lowercase() }
+                    .thenBy { it.relPath },
+            )
+            PhotoSort.Lens -> filtered.sortedWith(
+                compareBy<ScannedPhoto> { it.lens.orEmpty().lowercase() }
+                    .thenBy { it.relPath },
+            )
+            PhotoSort.Format -> filtered.sortedWith(
+                compareBy<ScannedPhoto> {
+                    it.name.substringAfterLast('.', "").lowercase()
+                }.thenBy { it.relPath },
+            )
+            PhotoSort.Place -> filtered.sortedWith(
+                compareBy<ScannedPhoto> { it.city.orEmpty().lowercase() }
+                    .thenBy { it.relPath },
+            )
+            PhotoSort.Added -> filtered.sortedWith(
+                compareByDescending<ScannedPhoto> { it.lastModified }
+                    .thenBy { it.relPath },
+            )
         }
     }
     val selectedPhotos = remember(visiblePhotos, selected) {
@@ -4487,49 +4492,90 @@ private fun ZoomableImage(
             .fillMaxSize()
             .pointerInput(photo.uri) {
                 val infoTrigger = viewConfiguration.touchSlop * 2f
-                detectTransformGestures { _, pan, zoom, _ ->
-                    scale = (scale * zoom).coerceIn(1f, 5f)
-                    if (scale > 1f) {
-                        offset += pan
-                        dragY = 0f
-                        dragUp = 0f
-                    } else if (pan.y >= 0f) {
-                        dragSettleJob?.cancel()
-                        dragUp = 0f
-                        dragY = (dragY + pan.y).coerceAtLeast(0f)
-                    } else {
-                        dragUp = (dragUp - pan.y).coerceAtLeast(0f)
-                        if (!infoHandled && dragUp > infoTrigger) {
-                            infoHandled = true
-                            onInfo?.invoke()
+                awaitEachGesture {
+                    awaitFirstDown(requireUnconsumed = false)
+                    var axis = 0 // 0 未定，1 横向（交给 pager），2 纵向（大图手势）
+                    var pinchSeen = false
+                    var totalX = 0f
+                    var totalY = 0f
+                    do {
+                        val event = awaitPointerEvent()
+                        val pressed = event.changes.count { it.pressed }
+                        if (pressed == 0) break
+                        val zoom = event.calculateZoom()
+                        val pan = event.calculatePan()
+                        if (pressed >= 2 || zoom != 1f) {
+                            pinchSeen = true
+                            scale = (scale * zoom).coerceIn(1f, 5f)
+                            if (scale > 1f) {
+                                offset += pan
+                                dragY = 0f
+                                dragUp = 0f
+                            }
+                            event.changes.forEach { change ->
+                                if (change.position != change.previousPosition) {
+                                    change.consume()
+                                }
+                            }
+                            continue
                         }
-                    }
-                }
-            }
-            .pointerInput(photo.uri) {
-                awaitPointerEventScope {
-                    while (true) {
-                        val event = awaitPointerEvent(PointerEventPass.Final)
-                        if (event.changes.isNotEmpty() && event.changes.none { it.pressed }) {
-                            if (dragY > 0f) {
-                                dragSettleJob?.cancel()
-                                dragSettleJob = scope.launch {
-                                    if (dragY > 140f) {
-                                        dragY = 0f
-                                        onDismiss?.invoke()
-                                    } else {
-                                        animate(
-                                            initialValue = dragY,
-                                            targetValue = 0f,
-                                            animationSpec = tween<Float>(180),
-                                        ) { value, _ -> dragY = value }
+                        if (pinchSeen) {
+                            if (scale > 1f) {
+                                offset += pan
+                                event.changes.forEach { change ->
+                                    if (change.position != change.previousPosition) {
+                                        change.consume()
                                     }
                                 }
                             }
-                            dragUp = 0f
-                            infoHandled = false
+                            continue
+                        }
+                        totalX += pan.x
+                        totalY += pan.y
+                        if (axis == 0) {
+                            if (abs(totalX) > viewConfiguration.touchSlop ||
+                                abs(totalY) > viewConfiguration.touchSlop
+                            ) {
+                                axis = if (abs(totalX) > abs(totalY)) 1 else 2
+                            }
+                        }
+                        if (axis == 2) {
+                            if (pan.y >= 0f) {
+                                dragSettleJob?.cancel()
+                                dragUp = 0f
+                                dragY = (dragY + pan.y).coerceAtLeast(0f)
+                            } else {
+                                dragUp = (dragUp - pan.y).coerceAtLeast(0f)
+                                if (!infoHandled && dragUp > infoTrigger) {
+                                    infoHandled = true
+                                    onInfo?.invoke()
+                                }
+                            }
+                            event.changes.forEach { change ->
+                                if (change.position != change.previousPosition) {
+                                    change.consume()
+                                }
+                            }
+                        }
+                    } while (true)
+
+                    if (dragY > 0f) {
+                        dragSettleJob?.cancel()
+                        dragSettleJob = scope.launch {
+                            if (dragY > 140f) {
+                                dragY = 0f
+                                onDismiss?.invoke()
+                            } else {
+                                animate(
+                                    initialValue = dragY,
+                                    targetValue = 0f,
+                                    animationSpec = tween<Float>(180),
+                                ) { value, _ -> dragY = value }
+                            }
                         }
                     }
+                    dragUp = 0f
+                    infoHandled = false
                 }
             }
             .pointerInput(photo.uri) {
