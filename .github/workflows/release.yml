@@ -24,9 +24,12 @@ jobs:
       - name: Set up Android SDK
         uses: android-actions/setup-android@v3
 
+      - name: Accept Android SDK licenses
+        run: yes | sdkmanager --licenses > /dev/null 2>&1 || true
+
       - name: Install SDK packages
         run: |
-          sdkmanager --install "platforms;android-37.2" "build-tools;37.0.0"
+          sdkmanager --channel=3 --install "platforms;android-37.2" "build-tools;37.0.0"
 
       - name: Decode release keystore
         env:

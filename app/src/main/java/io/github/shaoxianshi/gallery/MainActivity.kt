@@ -23,11 +23,17 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.result.IntentSenderRequest
 import androidx.annotation.StringRes
 import androidx.core.content.ContextCompat
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
@@ -123,12 +129,10 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.DrawerValue
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.InputChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalDrawerSheet
-import androidx.compose.material3.ModalNavigationDrawer
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.NavigationDrawerItem
@@ -139,7 +143,6 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
-import androidx.compose.material3.rememberDrawerState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
@@ -383,7 +386,7 @@ fun GalleryApp() {
     var kindFilter by remember { mutableStateOf(MediaKind.All) }
     var placeOnly by remember { mutableStateOf(false) }
     var drawerEntry by remember { mutableStateOf(DrawerEntry.AllMedia) }
-    val drawerState = rememberDrawerState(DrawerValue.Closed)
+    var drawerOpen by rememberSaveable { mutableStateOf(false) }
     var pendingPermissionDelete by remember { mutableStateOf<List<ScannedPhoto>>(emptyList()) }
     var lastScanAt by remember { mutableStateOf(0L) }
     var viewerInitialInfo by remember { mutableStateOf(false) }
@@ -1342,11 +1345,13 @@ fun GalleryApp() {
 
     val pageStateHolder = rememberSaveableStateHolder()
 
-    ModalNavigationDrawer(
-        drawerState = drawerState,
-        gesturesEnabled = false,
-        drawerContent = {
+    BackHandler(enabled = drawerOpen) {
+        drawerOpen = false
+    }
+
+    val drawerContent: @Composable () -> Unit = {
             GalleryDrawer(
+                onClose = { drawerOpen = false },
                 selected = drawerEntry,
                 photoCount = photos.size,
                 imageCount = photos.count { !it.isVideo },
@@ -1363,7 +1368,7 @@ fun GalleryApp() {
                     .distinct()
                     .size,
                 onSettings = {
-                    scope.launch { drawerState.close() }
+                    drawerOpen = false
                     showSettings = true
                 },
                 onSelect = { entry ->
@@ -1439,11 +1444,12 @@ fun GalleryApp() {
 
                         DrawerEntry.EditEvents -> showEditEvents = true
                     }
-                    scope.launch { drawerState.close() }
+                    drawerOpen = false
                 },
             )
-        },
-    ) {
+    }
+
+    Box(modifier = Modifier.fillMaxSize()) {
     Scaffold(
         bottomBar = {
             Box(
@@ -1525,7 +1531,7 @@ fun GalleryApp() {
                 scanning = scanning,
                 scanError = scanError,
                 imageLoader = imageLoader,
-                onOpenDrawer = { scope.launch { drawerState.open() } },
+                onOpenDrawer = { drawerOpen = true },
                 onOpenSearch = { pageName = Page.Search.name },
                 onPick = { picker.launch(null) },
                 onClearFilters = { clearGroupFilter() },
@@ -1583,7 +1589,7 @@ fun GalleryApp() {
                     returnToCalendarOnBack = true
                     pageName = Page.Photos.name
                 },
-                onOpenDrawer = { scope.launch { drawerState.open() } },
+                onOpenDrawer = { drawerOpen = true },
                 onExit = { pageName = Page.Photos.name },
                 modifier = Modifier
                     .fillMaxSize()
@@ -1610,6 +1616,38 @@ fun GalleryApp() {
 
         }
     }
+    }
+    AnimatedVisibility(
+        visible = drawerOpen,
+        enter = fadeIn(),
+        exit = fadeOut(),
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(Color.Black.copy(alpha = 0.35f))
+                .pointerInput(Unit) {
+                    detectTapGestures { drawerOpen = false }
+                }
+                .pointerInput(Unit) {
+                    var swipe = 0f
+                    detectHorizontalDragGestures(
+                        onDragStart = { swipe = 0f },
+                        onDragEnd = {
+                            if (swipe < -80f) drawerOpen = false
+                            swipe = 0f
+                        },
+                        onHorizontalDrag = { _, delta -> swipe += delta },
+                    )
+                },
+        )
+    }
+    AnimatedVisibility(
+        visible = drawerOpen,
+        enter = slideInHorizontally { -it },
+        exit = slideOutHorizontally { -it },
+    ) {
+        drawerContent()
     }
     }
 
@@ -1922,6 +1960,7 @@ private fun persistPermission(context: android.content.Context, uri: Uri) {
 
 @Composable
 private fun GalleryDrawer(
+    onClose: () -> Unit,
     selected: DrawerEntry,
     photoCount: Int,
     imageCount: Int,
@@ -1940,7 +1979,19 @@ private fun GalleryDrawer(
         }.getOrNull().orEmpty()
     }
 
-    ModalDrawerSheet {
+    ModalDrawerSheet(
+        modifier = Modifier.pointerInput(Unit) {
+            var swipe = 0f
+            detectHorizontalDragGestures(
+                onDragStart = { swipe = 0f },
+                onDragEnd = {
+                    if (swipe < -80f) onClose()
+                    swipe = 0f
+                },
+                onHorizontalDrag = { _, delta -> swipe += delta },
+            )
+        },
+    ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()

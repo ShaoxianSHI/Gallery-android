@@ -11,9 +11,10 @@
 ### 构建必需
 
 1. **JDK 21**：`~/tools/jdk21/Contents/Home`（本机已装）。
-2. **Android SDK**：
+2. **Android SDK**（API 37.2 目前是预览渠道）：
    - `platforms;android-37.2`
    - `build-tools;37.0.0`
+   - 安装要加 canary 渠道：`sdkmanager --channel=3 --install ...`；CI 也是这么装的
    - `platform-tools`（含 `adb`）
    - `cmdline-tools`（`sdkmanager` / `avdmanager`）
 3. **Gradle**：用仓库里的 `./gradlew`，不需要单独装；当前 wrapper 是 9.9.2。
@@ -374,8 +375,9 @@ android {
 ### 构建
 
 - `sdkmanager --licenses` 接受协议，否则 CI 卡住。
+- CI 的 SDK 安装要用 `--channel=3` 才能看到 `android-37.2`。
 - Gradle 内存不够：`org.gradle.jvmargs=-Xmx4g`。
-- JDK 版本不对：AGP 需要 17+。
+- JDK 版本不对：CI 固定 JDK 21；仓库不再提交 `gradle-daemon-jvm.properties`（之前它把 daemon 固定到 25，和 CI 的 21 冲突）。
 - R8 混淆后 Room/序列化报错：加 keep 规则。
 - 16 KB page size：如果引入 native 库，要按 Android 15+ 的要求对齐。
 
