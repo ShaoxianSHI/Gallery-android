@@ -42,6 +42,9 @@ import androidx.compose.foundation.gestures.calculateZoom
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
@@ -71,6 +74,7 @@ import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -149,6 +153,7 @@ import androidx.compose.material3.RadioButton
 import androidx.compose.material3.rememberDrawerState
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderState
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -168,6 +173,8 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -1501,8 +1508,20 @@ fun GalleryApp() {
                     .fillMaxWidth()
                     .padding(horizontal = 24.dp, vertical = 12.dp),
             ) {
+                val navBarInset = WindowInsets.navigationBars
+                    .asPaddingValues()
+                    .calculateBottomPadding()
+                Box(
+                    modifier = Modifier
+                        .matchParentSize()
+                        .padding(bottom = navBarInset + 8.dp)
+                        .clip(RoundedCornerShape(28.dp))
+                        .background(MaterialTheme.colorScheme.surfaceContainer),
+                )
                 NavigationBar(
-                    modifier = Modifier.clip(RoundedCornerShape(28.dp)),
+                    modifier = Modifier.fillMaxWidth(),
+                    containerColor = Color.Transparent,
+                    tonalElevation = 0.dp,
                 ) {
                     navItems.forEach { item ->
                         val label = stringResource(item.label)
@@ -3686,7 +3705,8 @@ private fun PhotoViewer(
                         .fillMaxWidth()
                         .background(Color.Black)
                         .navigationBarsPadding()
-                        .padding(horizontal = 8.dp, vertical = 4.dp),
+                        .padding(horizontal = 8.dp, vertical = 4.dp)
+                        .padding(bottom = 10.dp),
                     horizontalArrangement = Arrangement.SpaceEvenly,
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
@@ -3898,20 +3918,20 @@ private fun ViewerAction(
         modifier = modifier
             .clip(RoundedCornerShape(12.dp))
             .clickable(onClick = onClick)
-            .padding(vertical = 8.dp),
+            .padding(vertical = 10.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(2.dp),
+        verticalArrangement = Arrangement.spacedBy(3.dp),
     ) {
         Icon(
             imageVector = icon,
             contentDescription = label,
             tint = Color.White,
-            modifier = Modifier.size(22.dp),
+            modifier = Modifier.size(26.dp),
         )
         Text(
             text = label,
             color = Color.White,
-            style = MaterialTheme.typography.labelSmall,
+            style = MaterialTheme.typography.labelMedium,
             maxLines = 1,
         )
     }
@@ -3960,7 +3980,7 @@ private fun VideoPage(
             if (!dragging) {
                 positionMs = player.currentPosition.coerceAtLeast(0L)
             }
-            delay(400)
+            withFrameNanos { }
         }
     }
 
@@ -4072,8 +4092,19 @@ private fun VideoPage(
                     color = Color.White,
                     style = MaterialTheme.typography.labelSmall,
                 )
+                val duration = durationMs.coerceAtLeast(1L).toFloat()
+                val sliderState = remember(duration) {
+                    SliderState(value = 0f, trackRange = 0f..duration)
+                }
+                SideEffect {
+                    sliderState.value = (if (dragging) {
+                        dragValue
+                    } else {
+                        positionMs.toFloat()
+                    }).coerceIn(0f, duration)
+                }
                 Slider(
-                    value = if (dragging) dragValue else positionMs.toFloat(),
+                    state = sliderState,
                     onValueChange = {
                         dragging = true
                         dragValue = it
@@ -4083,12 +4114,36 @@ private fun VideoPage(
                         positionMs = dragValue.toLong()
                         dragging = false
                     },
-                    valueRange = 0f..durationMs.coerceAtLeast(1L).toFloat(),
                     colors = SliderDefaults.colors(
                         thumbColor = Color.White,
                         activeTrackColor = Color.White,
                         inactiveTrackColor = Color.White.copy(alpha = 0.3f),
                     ),
+                    thumb = {
+                        Box(
+                            modifier = Modifier
+                                .size(14.dp)
+                                .clip(CircleShape)
+                                .background(Color.White),
+                        )
+                    },
+                    track = { trackState ->
+                        val progress = (trackState.value / duration).coerceIn(0f, 1f)
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(4.dp)
+                                .clip(CircleShape)
+                                .background(Color.White.copy(alpha = 0.3f)),
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth(progress)
+                                    .fillMaxHeight()
+                                    .background(Color.White),
+                            )
+                        }
+                    },
                     modifier = Modifier.weight(1f),
                 )
                 Text(
@@ -4100,10 +4155,12 @@ private fun VideoPage(
                     onClick = {
                         if (player.isPlaying) {
                             player.pause()
-                            playing = false
                         } else {
+                            if (player.playbackState == Player.STATE_ENDED) {
+                                player.seekTo(0L)
+                                positionMs = 0L
+                            }
                             player.play()
-                            playing = true
                         }
                     },
                 ) {
