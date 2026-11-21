@@ -229,6 +229,12 @@ import io.github.shaoxianshi.gallery.core.data.events.EventDraft
 import io.github.shaoxianshi.gallery.core.data.events.EventKind
 import io.github.shaoxianshi.gallery.core.data.events.prefillEventDraft
 import io.github.shaoxianshi.gallery.ui.dialogs.EventEditorDialog
+import io.github.shaoxianshi.gallery.ui.grid.GridEntry
+import io.github.shaoxianshi.gallery.ui.grid.GridFastScroller
+import io.github.shaoxianshi.gallery.ui.grid.GridFlightOverlay
+import io.github.shaoxianshi.gallery.ui.grid.GridHeaderKind
+import io.github.shaoxianshi.gallery.ui.grid.GridHeaderText
+import io.github.shaoxianshi.gallery.ui.grid.rememberGridFlightController
 import io.github.shaoxianshi.gallery.core.data.settings.AppSettings
 import io.github.shaoxianshi.gallery.core.data.settings.NavigationConfig
 import io.github.shaoxianshi.gallery.ui.components.PhotoTile
@@ -2576,6 +2582,25 @@ private fun PhotosScreen(
         }
         labels
     }
+    val gridHeaderKind = when (groupMode) {
+        GroupMode.Date -> GridHeaderKind.Date
+        GroupMode.Folder -> GridHeaderKind.Folder
+        GroupMode.Event -> GridHeaderKind.Event
+        else -> GridHeaderKind.Other
+    }
+    val gridEntries = remember(visiblePhotos, groups, groupMode, gridHeaderKind) {
+        if (groupMode == GroupMode.None) {
+            visiblePhotos.map { GridEntry(it.uri.toString(), it) }
+        } else {
+            buildList {
+                groups.forEach { (title, items) ->
+                    add(GridEntry("header:$title", null, title, gridHeaderKind))
+                    items.forEach { add(GridEntry(it.uri.toString(), it)) }
+                }
+            }
+        }
+    }
+    val gridFlight = rememberGridFlightController(gridState)
     val hasFilter = folderFilter != null || dateFilter != null || placeOnly ||
         eventFilterName != null || facetFilterMode != null
     val openedGroup = if (selectedGroupMode != null && selectedGroupKey != null) {
@@ -3146,12 +3171,9 @@ private fun PhotosScreen(
 
             else -> {
                 val currentColumns by rememberUpdatedState(gridColumns)
-                val currentOnColumnsChange by rememberUpdatedState(onGridColumnsChange)
                 var pinchAccumulator by remember { mutableFloatStateOf(1f) }
-                var gridAlpha by remember { mutableFloatStateOf(1f) }
-                var gridAnimating by remember { mutableStateOf(false) }
                 var lastGridStepAt by remember { mutableLongStateOf(0L) }
-                val gridScope = rememberCoroutineScope()
+                var stepsInGesture by remember { mutableIntStateOf(0) }
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
@@ -3160,19 +3182,20 @@ private fun PhotosScreen(
                             awaitEachGesture {
                                 awaitFirstDown(requireUnconsumed = false)
                                 pinchAccumulator = 1f
+                                stepsInGesture = 0
                                 do {
                                     val event = awaitPointerEvent(PointerEventPass.Initial)
                                     if (event.changes.count { it.pressed } >= 2) {
                                         val zoom = event.calculateZoom()
                                         if (zoom != 1f) {
                                             pinchAccumulator *= zoom
+                                            val up = if (stepsInGesture == 0) 1.10f else 1.20f
+                                            val down = if (stepsInGesture == 0) 0.90f else 0.80f
                                             val next = when {
-                                                pinchAccumulator >= 1.08f &&
-                                                    currentColumns > 2 ->
+                                                pinchAccumulator >= up && currentColumns > 2 ->
                                                     currentColumns - 1
 
-                                                pinchAccumulator <= 0.92f &&
-                                                    currentColumns < 6 ->
+                                                pinchAccumulator <= down && currentColumns < 6 ->
                                                     currentColumns + 1
 
                                                 else -> null
@@ -3180,26 +3203,18 @@ private fun PhotosScreen(
                                             val now = System.currentTimeMillis()
                                             if (
                                                 next != null &&
-                                                !gridAnimating &&
-                                                now - lastGridStepAt >= 280L
+                                                !gridFlight.animating &&
+                                                now - lastGridStepAt >= 220L
                                             ) {
                                                 lastGridStepAt = now
+                                                stepsInGesture++
                                                 pinchAccumulator = 1f
-                                                gridAnimating = true
-                                                gridScope.launch {
-                                                    animate(
-                                                        initialValue = 1f,
-                                                        targetValue = 0f,
-                                                        animationSpec = tween<Float>(280),
-                                                    ) { value, _ -> gridAlpha = value }
-                                                    currentOnColumnsChange(next)
-                                                    animate(
-                                                        initialValue = 0f,
-                                                        targetValue = 1f,
-                                                        animationSpec = tween<Float>(280),
-                                                    ) { value, _ -> gridAlpha = value }
-                                                    gridAnimating = false
-                                                }
+                                                gridFlight.start(
+                                                    entries = gridEntries,
+                                                    columns = currentColumns,
+                                                    targetColumns = next,
+                                                    onColumnsChange = onGridColumnsChange,
+                                                )
                                             }
                                             event.changes.forEach { change ->
                                                 if (change.position != change.previousPosition) {
@@ -3210,6 +3225,7 @@ private fun PhotosScreen(
                                     }
                                 } while (event.changes.any { it.pressed })
                                 pinchAccumulator = 1f
+                                stepsInGesture = 0
                             }
                         },
                 ) {
@@ -3223,7 +3239,7 @@ private fun PhotosScreen(
                         state = gridState,
                         modifier = Modifier
                             .fillMaxSize()
-                            .graphicsLayer { alpha = gridAlpha },
+                            .graphicsLayer { alpha = if (gridFlight.hidden) 0f else 1f },
                         contentPadding = PaddingValues(12.dp),
                         horizontalArrangement = Arrangement.spacedBy(4.dp),
                         verticalArrangement = Arrangement.spacedBy(4.dp),
@@ -3276,36 +3292,9 @@ private fun PhotosScreen(
                                     key = "header:$groupTitle",
                                     span = { GridItemSpan(maxLineSpan) },
                                 ) {
-                                    Text(
-                                        text = when {
-                                            groupMode == GroupMode.Date -> {
-                                                val day = LocalDate.parse(groupTitle)
-                                                stringResource(
-                                                    R.string.date_header,
-                                                    day.monthValue,
-                                                    day.dayOfMonth,
-                                                    day.dayOfWeek.getDisplayName(
-                                                        TextStyle.SHORT,
-                                                        locale,
-                                                    ),
-                                                )
-                                            }
-
-                                            groupMode == GroupMode.Folder && groupTitle.isBlank() ->
-                                                stringResource(R.string.folders_root)
-
-                                            groupMode == GroupMode.Event &&
-                                                groupTitle == "未分组事件" ->
-                                                stringResource(R.string.event_unassigned)
-
-                                            else -> groupTitle
-                                        },
-                                        style = if (groupMode == GroupMode.Date) {
-                                            MaterialTheme.typography.titleLarge
-                                        } else {
-                                            MaterialTheme.typography.titleSmall
-                                        },
-                                        modifier = Modifier.padding(top = 12.dp, bottom = 4.dp),
+                                    GridHeaderText(
+                                        title = groupTitle,
+                                        kind = gridHeaderKind,
                                     )
                                 }
                                 itemsIndexed(
@@ -3344,10 +3333,25 @@ private fun PhotosScreen(
                         }
                     }
                 }
+                if (gridFlight.flight != null) {
+                    GridFlightOverlay(
+                        flight = gridFlight.flight,
+                        progress = gridFlight.progress,
+                        imageLoader = imageLoader,
+                        onCancel = { gridFlight.cancel() },
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                }
                 if (visiblePhotos.isNotEmpty()) {
-                    FastScroller(
+                    GridFastScroller(
                         labels = scrubberLabels,
                         state = gridState,
+                        progressProvider = {
+                            gridFlight.currentProgress(gridEntries, gridColumns)
+                        },
+                        contentHeightProvider = {
+                            gridFlight.currentContentHeight(gridEntries, gridColumns)
+                        },
                         modifier = Modifier
                             .align(Alignment.CenterEnd)
                             .fillMaxHeight()
@@ -3550,86 +3554,6 @@ private fun GroupCard(
             }
         }
         }
-    }
-}
-
-@Composable
-private fun FastScroller(
-    labels: List<Pair<Int, Int>?>,
-    state: LazyGridState,
-    modifier: Modifier = Modifier,
-) {
-    val scope = rememberCoroutineScope()
-    var dragging by remember { mutableStateOf(false) }
-    var bubble by remember { mutableStateOf<Pair<Int, Int>?>(null) }
-    BoxWithConstraints(modifier = modifier) {
-        val heightPx = constraints.maxHeight.toFloat().coerceAtLeast(1f)
-
-        fun handle(y: Float) {
-            if (labels.size <= 1) return
-            val fraction = (y / heightPx).coerceIn(0f, 1f)
-            val target = (fraction * labels.lastIndex)
-                .roundToInt()
-                .coerceIn(0, labels.lastIndex)
-            val found = labels.drop(target).firstOrNull { it != null }
-                ?: labels.take(target + 1).lastOrNull { it != null }
-            bubble = found
-            scope.launch { state.scrollToItem(target) }
-        }
-
-        val progress = if (labels.size <= 1) {
-            0f
-        } else {
-            state.firstVisibleItemIndex.toFloat() / labels.lastIndex
-        }
-        val thumbY = maxHeight * progress.coerceIn(0f, 1f)
-        Box(
-            modifier = Modifier
-                .align(Alignment.CenterEnd)
-                .width(6.dp)
-                .height(40.dp)
-                .offset(y = thumbY - 20.dp)
-                .clip(RoundedCornerShape(3.dp))
-                .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.7f)),
-        )
-        val shown = bubble
-        if (dragging && shown != null) {
-            Card(
-                modifier = Modifier
-                    .align(Alignment.CenterEnd)
-                    .offset(y = thumbY - 60.dp)
-                    .padding(end = 14.dp),
-            ) {
-                Text(
-                    text = stringResource(
-                        R.string.scrubber_month,
-                        shown.first,
-                        shown.second,
-                    ),
-                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
-                    style = MaterialTheme.typography.labelMedium,
-                    maxLines = 1,
-                    softWrap = false,
-                )
-            }
-        }
-        Box(
-            modifier = Modifier
-                .align(Alignment.CenterEnd)
-                .fillMaxHeight()
-                .width(28.dp)
-                .pointerInput(labels.size) {
-                    detectVerticalDragGestures(
-                        onDragStart = { offset ->
-                            dragging = true
-                            handle(offset.y)
-                        },
-                        onDragEnd = { dragging = false },
-                        onDragCancel = { dragging = false },
-                        onVerticalDrag = { change, _ -> handle(change.position.y) },
-                    )
-                },
-        )
     }
 }
 
