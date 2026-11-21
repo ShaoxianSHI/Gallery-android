@@ -117,7 +117,9 @@ import io.github.shaoxianshi.gallery.ui.gallery.PhotoSort
 import io.github.shaoxianshi.gallery.ui.gallery.parseSortDirections
 import io.github.shaoxianshi.gallery.ui.gallery.photoMatchesGroup
 import io.github.shaoxianshi.gallery.core.data.saf.persistPermission
-import io.github.shaoxianshi.gallery.ui.components.GalleryDrawer
+import io.github.shaoxianshi.gallery.ui.components.GalleryDrawerAction
+import io.github.shaoxianshi.gallery.ui.components.GalleryDrawerHost
+import io.github.shaoxianshi.gallery.ui.components.GalleryDrawerModel
 import io.github.shaoxianshi.gallery.ui.screens.FoldersScreen
 import io.github.shaoxianshi.gallery.ui.screens.PhotosScreen
 import io.github.shaoxianshi.gallery.ui.screens.PhotoViewer
@@ -630,14 +632,19 @@ fun GalleryApp() {
         }
     }
 
-    fun prepareDelete(items: List<ScannedPhoto>) {
-        if (items.isEmpty()) return
-        scope.launch {
-            val sender = withContext(Dispatchers.IO) {
-                TrashService.prepareTrash(context, items)
-            }
-            deleteRequest = DeleteRequest(items, sender)
-        }
+    val deleteActions = remember(context, photoDao) {
+        DeleteActions(
+            context = context,
+            scope = scope,
+            photoDao = photoDao,
+            libraryUri = { libraryUri },
+            photos = { photos },
+            viewerPhotos = { viewerPhotos },
+            onPhotos = { photos = it },
+            onViewerPhotos = { viewerPhotos = it },
+            onViewerClosed = { viewerIndex = null },
+            onPrepared = { deleteRequest = it },
+        )
     }
 
     val mediaPermissionLauncher = rememberLauncherForActivityResult(
@@ -645,7 +652,7 @@ fun GalleryApp() {
     ) {
         val items = pendingPermissionDelete
         pendingPermissionDelete = emptyList()
-        prepareDelete(items)
+        deleteActions.prepare(items)
     }
 
     fun requestDelete(items: List<ScannedPhoto>) {
@@ -662,71 +669,10 @@ fun GalleryApp() {
             ContextCompat.checkSelfPermission(context, it) == PackageManager.PERMISSION_GRANTED
         }
         if (granted) {
-            prepareDelete(items)
+            deleteActions.prepare(items)
         } else {
             pendingPermissionDelete = items
             mediaPermissionLauncher.launch(permissions)
-        }
-    }
-
-    fun permanentDelete(items: List<ScannedPhoto>) {
-        scope.launch {
-            val succeeded = withContext(Dispatchers.IO) {
-                items.filter { photo ->
-                    runCatching {
-                        DocumentsContract.deleteDocument(context.contentResolver, photo.uri)
-                    }.getOrDefault(false)
-                }
-            }
-            val paths = succeeded.map { it.relPath }.toSet()
-            withContext(Dispatchers.IO) {
-                photoDao.deleteWithFts(succeeded.map { it.uri.toString() })
-                succeeded.forEach { photo ->
-                    SafJournal.appendDelete(
-                        context,
-                        Uri.parse(libraryUri),
-                        photo.relPath,
-                        photo.size,
-                        "permanent",
-                    )
-                }
-            }
-            photos = photos.filterNot { it.relPath in paths }
-            viewerPhotos = viewerPhotos.filterNot { it.relPath in paths }
-            if (succeeded.isNotEmpty()) viewerIndex = null
-            if (succeeded.size < items.size) {
-                Toast.makeText(
-                    context,
-                    resources.getString(
-                        R.string.delete_some_failed,
-                        succeeded.size,
-                        items.size,
-                    ),
-                    Toast.LENGTH_LONG,
-                ).show()
-            }
-        }
-    }
-
-    fun finishTrash(items: List<ScannedPhoto>) {
-        if (items.isEmpty()) return
-        scope.launch {
-            val paths = items.map { it.relPath }.toSet()
-            withContext(Dispatchers.IO) {
-                photoDao.deleteWithFts(items.map { it.uri.toString() })
-                items.forEach { photo ->
-                    SafJournal.appendDelete(
-                        context,
-                        Uri.parse(libraryUri),
-                        photo.relPath,
-                        photo.size,
-                        "system_trash",
-                    )
-                }
-            }
-            photos = photos.filterNot { it.relPath in paths }
-            viewerPhotos = viewerPhotos.filterNot { it.relPath in paths }
-            viewerIndex = null
         }
     }
 
@@ -736,7 +682,7 @@ fun GalleryApp() {
         val items = pendingTrash
         pendingTrash = emptyList()
         if (result.resultCode == Activity.RESULT_OK) {
-            finishTrash(items)
+            deleteActions.finishTrash(items)
         } else if (items.isNotEmpty()) {
             Toast.makeText(
                 context,
@@ -998,7 +944,6 @@ fun GalleryApp() {
         }
     }
 
-    val pageStateHolder = rememberSaveableStateHolder()
 
     fun openDrawer() {
         scope.launch { drawerState.open() }
@@ -1008,9 +953,107 @@ fun GalleryApp() {
         scope.launch { drawerState.close() }
     }
 
+    fun handleDrawerAction(action: GalleryDrawerAction) {
+        when (action) {
+            GalleryDrawerAction.ToggleGroupLayout -> toggleGroupLayout()
+            GalleryDrawerAction.Sort -> showSortDialog = true
+            GalleryDrawerAction.GridColumns -> showGridDialog = true
+            GalleryDrawerAction.ClearFilters -> clearFiltersOrPop()
+            GalleryDrawerAction.Rescan -> startScan()
+            GalleryDrawerAction.Pick -> picker.launch(null)
+            GalleryDrawerAction.ClearLibrary -> clearLibrary()
+            GalleryDrawerAction.Settings -> showSettings = true
+            GalleryDrawerAction.AllMedia -> {
+                pageName = Page.Photos.name
+                folderFilter = null
+                dateFilter = null
+                eventFilterName = null
+                facetFilterModeName = null
+                facetFilterKey = null
+                favoriteOnly = false
+                sortIndex = PhotoSort.Date.ordinal
+                groupIndex = GroupMode.Date.ordinal
+                levelStack = emptyList()
+                drawerEntry = DrawerEntry.AllMedia
+                returnToCalendarOnBack = false
+            }
+            GalleryDrawerAction.Recent -> {
+                pageName = Page.Photos.name
+                folderFilter = null
+                dateFilter = null
+                eventFilterName = null
+                facetFilterModeName = null
+                facetFilterKey = null
+                favoriteOnly = false
+                sortIndex = PhotoSort.Added.ordinal
+                groupIndex = GroupMode.Date.ordinal
+                levelStack = emptyList()
+                drawerEntry = DrawerEntry.Recent
+                returnToCalendarOnBack = false
+            }
+            GalleryDrawerAction.Images -> {
+                pageName = Page.Photos.name
+                folderFilter = null
+                dateFilter = null
+                eventFilterName = null
+                facetFilterModeName = null
+                facetFilterKey = null
+                favoriteOnly = false
+                kindFilter = MediaKind.Images
+                sortIndex = PhotoSort.Date.ordinal
+                groupIndex = GroupMode.None.ordinal
+                levelStack = emptyList()
+                drawerEntry = DrawerEntry.Images
+                returnToCalendarOnBack = false
+            }
+            GalleryDrawerAction.Videos -> {
+                pageName = Page.Photos.name
+                folderFilter = null
+                dateFilter = null
+                eventFilterName = null
+                facetFilterModeName = null
+                facetFilterKey = null
+                favoriteOnly = false
+                kindFilter = MediaKind.Videos
+                sortIndex = PhotoSort.Date.ordinal
+                groupIndex = GroupMode.None.ordinal
+                levelStack = emptyList()
+                drawerEntry = DrawerEntry.Videos
+                returnToCalendarOnBack = false
+            }
+            GalleryDrawerAction.Search -> {
+                pageName = Page.Search.name
+                levelStack = emptyList()
+                drawerEntry = DrawerEntry.Search
+                returnToCalendarOnBack = false
+            }
+            GalleryDrawerAction.Favorites -> {
+                pageName = Page.Photos.name
+                favoriteOnly = true
+                folderFilter = null
+                dateFilter = null
+                kindFilter = MediaKind.All
+                eventFilterName = null
+                facetFilterModeName = null
+                facetFilterKey = null
+                sortIndex = PhotoSort.Date.ordinal
+                groupIndex = GroupMode.Date.ordinal
+                levelStack = emptyList()
+                drawerEntry = DrawerEntry.Favorites
+                returnToCalendarOnBack = false
+            }
+            GalleryDrawerAction.NewEvent -> {
+                eventNamePrefill = ""
+                pendingEventGroup = null
+                assignEventRequest = null
+                showNewEvent = true
+            }
+            GalleryDrawerAction.EditEvents -> showEditEvents = true
+        }
+    }
     val drawerContent: @Composable () -> Unit = {
-            GalleryDrawer(
-
+        GalleryDrawerHost(
+            model = GalleryDrawerModel(
                 selected = drawerEntry,
                 libraryName = probe?.displayName.orEmpty(),
                 photoCount = photos.size,
@@ -1020,104 +1063,10 @@ fun GalleryApp() {
                 eventCount = events.size,
                 favoriteCount = photos.count { it.favorite },
                 groupLayout = navConfig.groupLayoutFor(GroupMode.entries[groupIndex]),
-                onToggleGroupLayout = {
-                    closeDrawer()
-                    toggleGroupLayout()
-                },
-                onSort = {
-                    closeDrawer()
-                    showSortDialog = true
-                },
-                onGridColumns = {
-                    closeDrawer()
-                    showGridDialog = true
-                },
-                onClearFilters = {
-                    closeDrawer()
-                    favoriteOnly = false
-                    clearFiltersOrPop()
-                },
-                onRescan = {
-                    closeDrawer()
-                    startScan()
-                },
-                onPick = {
-                    closeDrawer()
-                    picker.launch(null)
-                },
-                onClearLibrary = {
-                    closeDrawer()
-                    clearLibrary()
-                },
-                onSettings = {
-                    closeDrawer()
-                    showSettings = true
-                },
-                onSelect = { entry ->
-                    levelStack = emptyList()
-                    drawerEntry = entry
-                    selectedPaths = emptySet()
-                    returnToCalendarOnBack = false
-                    favoriteOnly = false
-                    clearGroupFilter()
-                    kindFilter = MediaKind.All
-                    placeOnly = false
-                    when (entry) {
-                        DrawerEntry.AllMedia -> {
-                            pageName = Page.Photos.name
-                            folderFilter = null
-                            dateFilter = null
-                            sortIndex = PhotoSort.Date.ordinal
-                            groupIndex = GroupMode.Date.ordinal
-                        }
-
-                        DrawerEntry.Recent -> {
-                            pageName = Page.Photos.name
-                            folderFilter = null
-                            dateFilter = null
-                            sortIndex = PhotoSort.Added.ordinal
-                            groupIndex = GroupMode.Date.ordinal
-                        }
-
-                        DrawerEntry.Images -> {
-                            pageName = Page.Photos.name
-                            folderFilter = null
-                            dateFilter = null
-                            kindFilter = MediaKind.Images
-                            sortIndex = PhotoSort.Date.ordinal
-                            groupIndex = GroupMode.None.ordinal
-                        }
-
-                        DrawerEntry.Videos -> {
-                            pageName = Page.Photos.name
-                            folderFilter = null
-                            dateFilter = null
-                            kindFilter = MediaKind.Videos
-                            sortIndex = PhotoSort.Date.ordinal
-                            groupIndex = GroupMode.None.ordinal
-                        }
-
-                        DrawerEntry.Favorites -> {
-                            pageName = Page.Photos.name
-                            favoriteOnly = true
-                            sortIndex = PhotoSort.Date.ordinal
-                            groupIndex = GroupMode.Date.ordinal
-                        }
-
-                        DrawerEntry.Search -> pageName = Page.Search.name
-
-                        DrawerEntry.NewEvent -> {
-                            eventNamePrefill = ""
-                            pendingEventGroup = null
-                            assignEventRequest = null
-                            showNewEvent = true
-                        }
-
-                        DrawerEntry.EditEvents -> showEditEvents = true
-                    }
-                    closeDrawer()
-                },
-            )
+            ),
+            onClose = { closeDrawer() },
+            onAction = ::handleDrawerAction,
+        )
     }
 
     ModalNavigationDrawer(
@@ -1160,16 +1109,15 @@ fun GalleryApp() {
             }
         },
     ) { padding ->
-        pageStateHolder.SaveableStateProvider(page.name) {
-        when (page) {
-            Page.Photos -> PhotosScreen(
+        GalleryPageRouter(
+            state = GalleryPageState(
+                page = page,
                 libraryUri = libraryUri,
                 probe = probe,
                 photos = photos,
+                events = events,
                 selected = selectedPaths,
-                onSelectedChange = { selectedPaths = it },
                 selectedGroups = selectedGroupKeys,
-                onSelectedGroupsChange = { selectedGroupKeys = it },
                 folderFilter = folderFilter,
                 dateFilter = dateFilter,
                 kindFilter = kindFilter,
@@ -1180,36 +1128,38 @@ fun GalleryApp() {
                 facetFilterKey = facetFilterKey,
                 sortMode = PhotoSort.entries[sortIndex],
                 sortDescending = navConfig.sortDescendingFor(GroupMode.entries[groupIndex]),
-                onSelectSort = { mode ->
-                    sortIndex = PhotoSort.entries.indexOf(mode)
-                },
-                onSortDescendingChange = {
-                    navConfig = navConfig.withSortDescending(GroupMode.entries[groupIndex], it)
-                },
                 groupColumns = navConfig.groupColumns,
-                onGroupColumnsChange = { columns ->
-                    navConfig = navConfig.copy(groupColumns = columns).normalized()
-                },
                 groupMode = GroupMode.entries[groupIndex],
-                onSelectGroup = { mode ->
-                    groupIndex = GroupMode.entries.indexOf(mode)
-                },
                 groupLayout = navConfig.groupLayoutFor(GroupMode.entries[groupIndex]),
-                onToggleGroupLayout = { toggleGroupLayout() },
                 selectedGroupMode = selectedGroupModeName?.let { GroupMode.valueOf(it) },
                 selectedGroupKey = selectedGroupKey,
-                events = events,
                 gridColumns = navConfig.gridColumns,
-                onGridColumnsChange = { columns ->
-                    navConfig = navConfig.copy(gridColumns = columns).normalized()
-                },
                 gridState = photosGridState,
                 groupGridState = groupGridState,
                 pendingScroll = pendingScroll,
-                onPendingScrollConsumed = { pendingScroll = null },
                 scanning = scanning,
                 scanError = scanError,
                 imageLoader = imageLoader,
+                albumOptions = albumOptions,
+                searchAllLibrary = navConfig.searchAllLibrary,
+                ftsSearch = ftsSearch,
+            ),
+            actions = GalleryPageActions(
+                onSelectedChange = { selectedPaths = it },
+                onSelectedGroupsChange = { selectedGroupKeys = it },
+                onSelectSort = { sortIndex = PhotoSort.entries.indexOf(it) },
+                onSortDescendingChange = {
+                    navConfig = navConfig.withSortDescending(GroupMode.entries[groupIndex], it)
+                },
+                onGroupColumnsChange = {
+                    navConfig = navConfig.copy(groupColumns = it).normalized()
+                },
+                onSelectGroup = { groupIndex = GroupMode.entries.indexOf(it) },
+                onToggleGroupLayout = { toggleGroupLayout() },
+                onGridColumnsChange = {
+                    navConfig = navConfig.copy(gridColumns = it).normalized()
+                },
+                onPendingScrollConsumed = { pendingScroll = null },
                 onOpenDrawer = { openDrawer() },
                 onOpenSearch = {
                     pushLevel()
@@ -1232,85 +1182,31 @@ fun GalleryApp() {
                     viewerInitialInfo = false
                 },
                 onShowInfo = { photo ->
-                    viewerPhotos = listOf(photo) + photos.filterNot { it.relPath == photo.relPath }
+                    viewerPhotos = listOf(photo) + photos.filterNot {
+                        it.relPath == photo.relPath
+                    }
                     viewerIndex = 0
                     viewerInitialInfo = true
                 },
                 onShareMany = shareMany,
                 onDeleteMany = { items -> requestDelete(items) },
                 onAssignEvent = { items -> assignEventRequest = items },
-                albumOptions = albumOptions,
                 onMoveMany = { items, folder -> moveManyToAlbum(items, folder) },
                 onScan = startScan,
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(padding),
-            )
-
-            Page.Folders -> FoldersScreen(
-                photos = photos,
-                imageLoader = imageLoader,
-                albumCovers = probe?.sharedConfig?.albumCovers.orEmpty(),
                 onOpenFolder = { folder ->
                     pushLevel()
                     folderFilter = folder
                     dateFilter = null
                     pageName = Page.Photos.name
                 },
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(padding),
-            )
-
-            Page.Calendar -> CalendarScreen(
-                photos = photos,
-                imageLoader = imageLoader,
                 onOpenDay = { day -> openCalendarDay(day) },
-                onOpenDrawer = { openDrawer() },
-                onExit = {
+                onExitCalendar = {
                     levelStack = emptyList()
                     pageName = Page.Photos.name
                 },
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(padding),
-            )
-
-            Page.Search -> SearchScreen(
-                photos = photos,
-                levelPhotos = photos.filter { photo ->
-                    val facetMode = facetFilterModeName?.let { GroupMode.valueOf(it) }
-                    (kindFilter == MediaKind.All ||
-                        (kindFilter == MediaKind.Videos) == photo.isVideo) &&
-                        (!placeOnly || !photo.city.isNullOrBlank()) &&
-                        (!favoriteOnly || photo.favorite) &&
-                        (folderFilter == null || photo.folder == folderFilter) &&
-                        (dateFilter == null || photo.localDate() == dateFilter) &&
-                        (
-                            eventFilterName == null ||
-                                (photo.eventName ?: "未分组事件") == eventFilterName
-                            ) &&
-                        (
-                            facetMode == null ||
-                                facetFilterKey == null ||
-                                photoMatchesGroup(photo, facetMode, facetFilterKey.orEmpty())
-                            )
-                },
-                ftsSearch = ftsSearch,
-                imageLoader = imageLoader,
-                gridColumns = navConfig.gridColumns,
-                searchAllLibrary = navConfig.searchAllLibrary,
-                onOpenPhoto = { list, index ->
-                    viewerPhotos = list
-                    viewerIndex = index
-                },
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(padding),
-            )
-
-        }
-    }
+            ),
+            contentPadding = padding,
+        )
     }
     }
     if (showSortDialog) {
@@ -1367,7 +1263,7 @@ fun GalleryApp() {
                     pendingTrash = items
                     trashLauncher.launch(IntentSenderRequest.Builder(sender).build())
                 } else {
-                    permanentDelete(items)
+                    deleteActions.permanentDelete(items)
                 }
             },
             onDismiss = { deleteRequest = null },
