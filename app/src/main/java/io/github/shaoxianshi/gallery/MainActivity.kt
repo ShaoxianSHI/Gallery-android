@@ -34,6 +34,8 @@ import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.foundation.gestures.rememberTransformableState
+import androidx.compose.foundation.gestures.transformable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -160,6 +162,7 @@ import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
@@ -2992,7 +2995,30 @@ private fun PhotosScreen(
                 }
             }
 
-            else -> Box(modifier = Modifier.fillMaxSize().weight(1f)) {
+            else -> {
+                val currentColumns by rememberUpdatedState(gridColumns)
+                val currentOnColumnsChange by rememberUpdatedState(onGridColumnsChange)
+                var pinchAccumulator by remember { mutableFloatStateOf(1f) }
+                val gridPinchState = rememberTransformableState { zoomChange, _, _ ->
+                    if (zoomChange == 1f) return@rememberTransformableState
+                    pinchAccumulator *= zoomChange
+                    when {
+                        pinchAccumulator >= 1.12f -> {
+                            pinchAccumulator = 1f
+                            if (currentColumns > 2) {
+                                currentOnColumnsChange(currentColumns - 1)
+                            }
+                        }
+
+                        pinchAccumulator <= 0.89f -> {
+                            pinchAccumulator = 1f
+                            if (currentColumns < 6) {
+                                currentOnColumnsChange(currentColumns + 1)
+                            }
+                        }
+                    }
+                }
+                Box(modifier = Modifier.fillMaxSize().weight(1f)) {
                 PullToRefreshBox(
                     isRefreshing = scanning,
                     onRefresh = onScan,
@@ -3001,7 +3027,12 @@ private fun PhotosScreen(
                     LazyVerticalGrid(
                         columns = GridCells.Fixed(gridColumns),
                         state = gridState,
-                        modifier = Modifier.fillMaxSize(),
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .transformable(
+                                state = gridPinchState,
+                                canPan = { false },
+                            ),
                         contentPadding = PaddingValues(12.dp),
                         horizontalArrangement = Arrangement.spacedBy(4.dp),
                         verticalArrangement = Arrangement.spacedBy(4.dp),
@@ -3136,6 +3167,7 @@ private fun PhotosScreen(
         }
     }
 
+    }
     coverTarget?.let { target ->
         val candidates = events.filter { it.id == target.eventId }
         AlertDialog(
@@ -4068,12 +4100,9 @@ private fun PhotoInfoScreen(
     ).distinct().joinToString(", ")
     val latitude = photo.latitude
     val longitude = photo.longitude
-    val scrollState = rememberScrollState()
-
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .verticalScroll(scrollState)
             .padding(horizontal = 24.dp, vertical = 8.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
@@ -4303,10 +4332,12 @@ private fun ZoomableImage(
     var offset by remember(photo.uri) { mutableStateOf(Offset.Zero) }
     var dragY by remember(photo.uri) { mutableFloatStateOf(0f) }
     var dragUp by remember(photo.uri) { mutableFloatStateOf(0f) }
+    var infoHandled by remember(photo.uri) { mutableStateOf(false) }
     Box(
         modifier = Modifier
             .fillMaxSize()
             .pointerInput(photo.uri) {
+                val infoTrigger = viewConfiguration.touchSlop * 2f
                 detectTransformGestures { _, pan, zoom, _ ->
                     scale = (scale * zoom).coerceIn(1f, 5f)
                     if (scale > 1f) {
@@ -4319,6 +4350,10 @@ private fun ZoomableImage(
                         dragY = (dragY + pan.y).coerceAtLeast(0f)
                     } else {
                         dragUp = (dragUp - pan.y).coerceAtLeast(0f)
+                        if (!infoHandled && dragUp > infoTrigger) {
+                            infoHandled = true
+                            onInfo?.invoke()
+                        }
                     }
                 }
             }
@@ -4342,10 +4377,8 @@ private fun ZoomableImage(
                                     }
                                 }
                             }
-                            if (dragUp > 120f) {
-                                dragUp = 0f
-                                onInfo?.invoke()
-                            }
+                            dragUp = 0f
+                            infoHandled = false
                         }
                     }
                 }
