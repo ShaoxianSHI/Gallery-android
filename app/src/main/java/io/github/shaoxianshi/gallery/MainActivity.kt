@@ -1279,6 +1279,19 @@ fun GalleryApp() {
         returnToCalendarOnBack = false
     }
 
+    fun openCalendarDay(day: LocalDate) {
+        clearGroupFilter()
+        favoriteOnly = false
+        selectedPaths = emptySet()
+        sortIndex = PhotoSort.Date.ordinal
+        groupIndex = GroupMode.None.ordinal
+        groupLayoutName = GroupLayout.Sections.name
+        drawerEntry = DrawerEntry.AllMedia
+        dateFilter = day
+        returnToCalendarOnBack = true
+        pageName = Page.Photos.name
+    }
+
     fun openGroup(mode: GroupMode, key: String) {
         selectedGroupModeName = mode.name
         selectedGroupKey = key
@@ -1648,12 +1661,7 @@ fun GalleryApp() {
             Page.Calendar -> CalendarScreen(
                 photos = photos,
                 imageLoader = imageLoader,
-                onOpenDay = { day ->
-                    dateFilter = day
-                    folderFilter = null
-                    returnToCalendarOnBack = true
-                    pageName = Page.Photos.name
-                },
+                onOpenDay = { day -> openCalendarDay(day) },
                 onOpenDrawer = { openDrawer() },
                 onExit = { pageName = Page.Photos.name },
                 modifier = Modifier
@@ -3021,6 +3029,9 @@ private fun PhotosScreen(
                 val currentColumns by rememberUpdatedState(gridColumns)
                 val currentOnColumnsChange by rememberUpdatedState(onGridColumnsChange)
                 var pinchAccumulator by remember { mutableFloatStateOf(1f) }
+                var gridAlpha by remember { mutableFloatStateOf(1f) }
+                var gridAnimating by remember { mutableStateOf(false) }
+                val gridScope = rememberCoroutineScope()
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
@@ -3029,6 +3040,7 @@ private fun PhotosScreen(
                             awaitEachGesture {
                                 awaitFirstDown(requireUnconsumed = false)
                                 pinchAccumulator = 1f
+                                var pinchChanged = false
                                 do {
                                     val event = awaitPointerEvent(PointerEventPass.Initial)
                                     if (event.changes.count { it.pressed } >= 2) {
@@ -3036,19 +3048,34 @@ private fun PhotosScreen(
                                         if (zoom != 1f) {
                                             pinchAccumulator *= zoom
                                             val next = when {
-                                                pinchAccumulator >= 1.05f &&
+                                                pinchAccumulator >= 1.10f &&
                                                     currentColumns > 2 ->
                                                     currentColumns - 1
 
-                                                pinchAccumulator <= 0.95f &&
+                                                pinchAccumulator <= 0.90f &&
                                                     currentColumns < 6 ->
                                                     currentColumns + 1
 
                                                 else -> null
                                             }
-                                            if (next != null) {
+                                            if (next != null && !pinchChanged && !gridAnimating) {
+                                                pinchChanged = true
                                                 pinchAccumulator = 1f
-                                                currentOnColumnsChange(next)
+                                                gridAnimating = true
+                                                gridScope.launch {
+                                                    animate(
+                                                        initialValue = 1f,
+                                                        targetValue = 0f,
+                                                        animationSpec = tween<Float>(90),
+                                                    ) { value, _ -> gridAlpha = value }
+                                                    currentOnColumnsChange(next)
+                                                    animate(
+                                                        initialValue = 0f,
+                                                        targetValue = 1f,
+                                                        animationSpec = tween<Float>(160),
+                                                    ) { value, _ -> gridAlpha = value }
+                                                    gridAnimating = false
+                                                }
                                             }
                                             event.changes.forEach { change ->
                                                 if (change.position != change.previousPosition) {
@@ -3070,7 +3097,9 @@ private fun PhotosScreen(
                     LazyVerticalGrid(
                         columns = GridCells.Fixed(gridColumns),
                         state = gridState,
-                        modifier = Modifier.fillMaxSize(),
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .graphicsLayer { alpha = gridAlpha },
                         contentPadding = PaddingValues(12.dp),
                         horizontalArrangement = Arrangement.spacedBy(4.dp),
                         verticalArrangement = Arrangement.spacedBy(4.dp),
