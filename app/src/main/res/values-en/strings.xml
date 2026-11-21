@@ -34,6 +34,9 @@
     <string name="settings_nav_drag">Hold and drag to reorder</string>
     <string name="settings_nav">Bottom navigation</string>
     <string name="settings_columns">Grid columns: %1$d</string>
+    <string name="sort_direction">Sort direction</string>
+    <string name="sort_ascending">Ascending</string>
+    <string name="sort_descending">Descending</string>
     <string name="settings_sort">Sort</string>
     <string name="settings_search">Search</string>
     <string name="settings_search_scope">Default search scope</string>
@@ -181,6 +184,7 @@
     <string name="event_name">Event name</string>
     <string name="event_delete">Delete event</string>
     <string name="event_saved">Event saved</string>
+    <string name="event_sync_failed">Could not write the desktop event database. Try again later.</string>
     <string name="event_deleted">Event deleted</string>
     <string name="event_assign">Add to event…</string>
     <string name="event_unassigned">No event</string>
@@ -221,6 +225,13 @@
     <string name="event_field_start_time">Show time</string>
     <string name="event_field_ticket_price">Ticket price</string>
     <string name="event_field_seat">Seat</string>
+    <string name="event_field_guests">Guests</string>
+    <string name="event_field_show_type">Show type</string>
+    <string name="event_field_paid">Paid</string>
+    <string name="event_field_channel">Channel</string>
+    <string name="event_field_label">Label</string>
+    <string name="event_field_series">Series</string>
+    <string name="event_field_genres">Genres</string>
     <string name="event_field_thoughts">Thoughts</string>
     <string name="event_field_source">Source</string>
     <string name="event_field_code">Code</string>

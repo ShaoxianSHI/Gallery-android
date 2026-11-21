@@ -16,6 +16,7 @@ object SafMobileConfig {
     data class MobileConfig(
         val columns: Int? = null,
         val sortFacet: String? = null,
+        val sortDescending: Boolean? = null,
         val groupFacet: String? = null,
     )
 
@@ -40,6 +41,7 @@ object SafMobileConfig {
             MobileConfig(
                 columns = parsed.getTable("display")?.getLong("columns")?.toInt(),
                 sortFacet = parsed.getTable("ui")?.getString("sort_facet"),
+                sortDescending = parsed.getTable("ui")?.getBoolean("sort_descending"),
                 groupFacet = parsed.getTable("ui")?.getString("group_facet"),
             )
         }.getOrNull()
@@ -50,8 +52,11 @@ object SafMobileConfig {
         treeUri: Uri,
         columns: Int,
         sortFacet: String,
+        sortDescending: Boolean = false,
         groupFacet: String,
         searchScope: String = "library",
+        groupLayout: String = "sections",
+        groupLayouts: String = "",
     ): Boolean {
         return runCatching {
             val resolver = context.contentResolver
@@ -83,8 +88,11 @@ object SafMobileConfig {
                     render(
                         columns = columns,
                         sortFacet = sortFacet,
+                        sortDescending = sortDescending,
                         groupFacet = groupFacet,
                         searchScope = searchScope,
+                        groupLayout = groupLayout,
+                        groupLayouts = groupLayouts,
                     ),
                 )
             }
@@ -97,8 +105,11 @@ object SafMobileConfig {
     private fun render(
         columns: Int,
         sortFacet: String,
+        sortDescending: Boolean,
         groupFacet: String,
         searchScope: String,
+        groupLayout: String,
+        groupLayouts: String,
     ): String {
         return buildString {
             appendLine("# Gallery Android 的设备级配置。")
@@ -116,9 +127,12 @@ object SafMobileConfig {
             appendLine("browse_mode = \"flat\"")
             appendLine("calendar_level = \"month\"")
             appendLine("sort_facet = \"$sortFacet\"")
-            appendLine("sort_descending = true")
+            appendLine("sort_descending = $sortDescending")
             appendLine("group_facet = \"$groupFacet\"")
-            appendLine("group_layout = \"sections\"")
+            appendLine("group_layout = \"$groupLayout\"")
+            if (groupLayouts.isNotBlank()) {
+                appendLine("group_layouts = \"$groupLayouts\"")
+            }
             appendLine("search_scope = \"$searchScope\"")
             appendLine()
             appendLine("[viewer]")

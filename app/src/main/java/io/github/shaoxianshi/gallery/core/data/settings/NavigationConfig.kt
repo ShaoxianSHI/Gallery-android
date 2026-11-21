@@ -11,6 +11,8 @@ data class NavigationConfig(
     val tabs: List<String> = DEFAULT_TABS,
     val gridColumns: Int = 3,
     val searchAllLibrary: Boolean = true,
+    /** 每种分组模式各自的「分区 / 卡片」布局，key 是 GroupMode 名。 */
+    val groupLayouts: Map<String, String> = emptyMap(),
     val viewerShare: Boolean = true,
     val viewerEdit: Boolean = true,
     val viewerDelete: Boolean = true,
@@ -26,6 +28,9 @@ data class NavigationConfig(
         return copy(
             tabs = cleaned.ifEmpty { DEFAULT_TABS },
             gridColumns = gridColumns.coerceIn(2, 6),
+            groupLayouts = groupLayouts.filter { (key, value) ->
+                key.isNotBlank() && (value == "sections" || value == "groups")
+            },
         )
     }
 

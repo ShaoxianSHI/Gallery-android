@@ -149,6 +149,7 @@ import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.NavigationDrawerItem
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.rememberDrawerState
 import androidx.compose.material3.Scaffold
@@ -211,6 +212,8 @@ import com.davemorrissey.labs.subscaleview.SubsamplingScaleImageView
 import io.github.shaoxianshi.gallery.core.data.saf.LibraryProbe
 import io.github.shaoxianshi.gallery.core.data.saf.SafLibraryProbe
 import io.github.shaoxianshi.gallery.core.data.saf.SafPhotoScanner
+import io.github.shaoxianshi.gallery.core.data.saf.DesktopEventSync
+import io.github.shaoxianshi.gallery.core.data.saf.DesktopIndexSync
 import io.github.shaoxianshi.gallery.core.data.saf.ScannedPhoto
 import io.github.shaoxianshi.gallery.core.data.saf.SafJournal
 import io.github.shaoxianshi.gallery.core.data.saf.SafMobileConfig
@@ -238,6 +241,7 @@ import io.github.shaoxianshi.gallery.ui.grid.GridModel
 import io.github.shaoxianshi.gallery.ui.grid.rememberGridFlightController
 import io.github.shaoxianshi.gallery.core.data.settings.AppSettings
 import io.github.shaoxianshi.gallery.core.data.settings.NavigationConfig
+import io.github.shaoxianshi.gallery.ui.components.CachedPhotoImage
 import io.github.shaoxianshi.gallery.ui.components.PhotoTile
 import io.github.shaoxianshi.gallery.ui.screens.CalendarScreen
 import io.github.shaoxianshi.gallery.ui.screens.SearchScreen
@@ -292,7 +296,6 @@ private data class PhotoLevel(
     val facetFilterKey: String?,
     val selectedGroupModeName: String?,
     val selectedGroupKey: String?,
-    val groupLayoutName: String,
     val groupIndex: Int,
     val sortIndex: Int,
     val returnToCalendarOnBack: Boolean,
@@ -398,12 +401,69 @@ private fun isUnknownGroupKey(mode: GroupMode, key: String): Boolean {
 private fun sortedGroups(
     mode: GroupMode,
     groups: List<Pair<String, List<ScannedPhoto>>>,
+    descending: Boolean,
+    events: List<EventEntity>,
 ): List<Pair<String, List<ScannedPhoto>>> {
-    return if (mode == GroupMode.Date) {
-        groups.sortedByDescending { it.first }
-    } else {
-        groups.sortedWith(
-            compareBy({ isUnknownGroupKey(mode, it.first) }, { it.first }),
+    val eventByTitle = events.associateBy { it.name }
+    fun groupOrder(title: String): String? {
+        if (isUnknownGroupKey(mode, title)) return null
+        return when (mode) {
+            GroupMode.Date, GroupMode.Folder, GroupMode.Camera, GroupMode.Lens,
+            GroupMode.Format, GroupMode.Place, GroupMode.Region,
+            -> if (mode == GroupMode.Date) title else PinyinKey.of(title)
+
+            GroupMode.Event -> {
+                val event = eventByTitle[title] ?: return null
+                val date = event.startedOn?.takeIf { it.isNotBlank() } ?: return null
+                val id = event.desktopId ?: event.id
+                "$date#${id.toString().padStart(8, '0')}"
+            }
+
+            GroupMode.None -> null
+        }
+    }
+
+    val valued = groups.mapNotNull { group -> groupOrder(group.first)?.let { it to group } }
+    val unvalued = groups.filter { groupOrder(it.first) == null }
+        .sortedBy { PinyinKey.of(it.first) }
+    val comparator = compareBy<Pair<String, Pair<String, List<ScannedPhoto>>>> { it.first }
+        .thenBy { PinyinKey.of(it.second.first) }
+    val ordered = valued.sortedWith(if (descending) comparator.reversed() else comparator)
+    return ordered.map { it.second } + unvalued
+}
+
+private val photoNameComparator: Comparator<ScannedPhoto> =
+    compareBy<ScannedPhoto> { it.namePinyin ?: PinyinKey.of(it.name) }
+        .thenBy { it.relPath }
+
+private fun sortPhotos(
+    photos: List<ScannedPhoto>,
+    mode: PhotoSort,
+    descending: Boolean,
+): List<ScannedPhoto> {
+    fun ordered(comparator: Comparator<ScannedPhoto>): List<ScannedPhoto> {
+        return photos.sortedWith(if (descending) comparator.reversed() else comparator)
+    }
+
+    fun textSort(selector: (ScannedPhoto) -> String?): List<ScannedPhoto> {
+        val unknown = photos.filter { selector(it).isNullOrBlank() }
+            .sortedWith(photoNameComparator)
+        val known = photos.filterNot { selector(it).isNullOrBlank() }
+        val comparator = compareBy<ScannedPhoto> { selector(it)!!.lowercase() }
+            .then(photoNameComparator)
+        return known.sortedWith(if (descending) comparator.reversed() else comparator) + unknown
+    }
+
+    return when (mode) {
+        PhotoSort.Name -> ordered(photoNameComparator)
+        PhotoSort.Date -> ordered(compareBy<ScannedPhoto> { it.displayTime }.then(photoNameComparator))
+        PhotoSort.Size -> ordered(compareBy<ScannedPhoto> { it.size }.then(photoNameComparator))
+        PhotoSort.Camera -> textSort { it.camera }
+        PhotoSort.Lens -> textSort { it.lens }
+        PhotoSort.Format -> textSort { it.name.substringAfterLast('.', "").ifBlank { null } }
+        PhotoSort.Place -> textSort { it.city }
+        PhotoSort.Added -> ordered(
+            compareBy<ScannedPhoto> { it.lastModified }.then(photoNameComparator),
         )
     }
 }
@@ -417,6 +477,7 @@ private data class DeleteRequest(
 fun GalleryApp() {
     var pageName by rememberSaveable { mutableStateOf(Page.Photos.name) }
     var sortIndex by rememberSaveable { mutableIntStateOf(1) }
+    var sortDescending by rememberSaveable { mutableStateOf(true) }
     var groupIndex by rememberSaveable { mutableIntStateOf(0) }
     var startupNavApplied by rememberSaveable { mutableStateOf(false) }
     var navConfigLoaded by remember { mutableStateOf(false) }
@@ -450,7 +511,6 @@ fun GalleryApp() {
     var favoriteOnly by remember { mutableStateOf(false) }
     var showSortDialog by remember { mutableStateOf(false) }
     var showGridDialog by remember { mutableStateOf(false) }
-    var groupLayoutName by rememberSaveable { mutableStateOf(GroupLayout.Sections.name) }
     var selectedGroupModeName by rememberSaveable { mutableStateOf<String?>(null) }
     var selectedGroupKey by rememberSaveable { mutableStateOf<String?>(null) }
     var facetFilterModeName by remember { mutableStateOf<String?>(null) }
@@ -468,7 +528,6 @@ fun GalleryApp() {
         facetFilterKey = facetFilterKey,
         selectedGroupModeName = selectedGroupModeName,
         selectedGroupKey = selectedGroupKey,
-        groupLayoutName = groupLayoutName,
         groupIndex = groupIndex,
         sortIndex = sortIndex,
         returnToCalendarOnBack = returnToCalendarOnBack,
@@ -491,7 +550,6 @@ fun GalleryApp() {
         facetFilterKey = level.facetFilterKey
         selectedGroupModeName = level.selectedGroupModeName
         selectedGroupKey = level.selectedGroupKey
-        groupLayoutName = level.groupLayoutName
         groupIndex = level.groupIndex
         sortIndex = level.sortIndex
         returnToCalendarOnBack = level.returnToCalendarOnBack
@@ -506,7 +564,24 @@ fun GalleryApp() {
         selectedGroupKeys = emptySet()
         return true
     }
+
+    fun groupLayoutFor(mode: GroupMode): GroupLayout {
+        return if (navConfig.groupLayouts[mode.name] == "groups") {
+            GroupLayout.Groups
+        } else {
+            GroupLayout.Sections
+        }
+    }
+
+    fun setGroupLayoutFor(mode: GroupMode, layout: GroupLayout) {
+        val value = if (layout == GroupLayout.Groups) "groups" else "sections"
+        navConfig = navConfig.copy(
+            groupLayouts = navConfig.groupLayouts + (mode.name to value),
+        ).normalized()
+    }
     var events by remember { mutableStateOf<List<EventEntity>>(emptyList()) }
+    var desktopEventStatus by remember { mutableStateOf<DesktopEventSync.Status?>(null) }
+    var desktopIndexStatus by remember { mutableStateOf<DesktopIndexSync.Status?>(null) }
     var showNewEvent by remember { mutableStateOf(false) }
     var showEditEvents by remember { mutableStateOf(false) }
     var editingEvent by remember { mutableStateOf<EventEntity?>(null) }
@@ -562,6 +637,30 @@ fun GalleryApp() {
         photos = loaded
         events = loadedEvents
         folderCount = loaded.map { it.folder }.filter { it.isNotBlank() }.distinct().size
+        if (libraryUri.isNotBlank()) {
+            val status = withContext(Dispatchers.IO) {
+                DesktopEventSync.import(
+                    context = context,
+                    treeUri = Uri.parse(libraryUri),
+                    dao = photoDao,
+                )
+            }
+            desktopEventStatus = status
+            if (status.ok) {
+                events = withContext(Dispatchers.IO) { photoDao.events() }
+            }
+            desktopIndexStatus = withContext(Dispatchers.IO) {
+                DesktopIndexSync.import(
+                    context = context,
+                    treeUri = Uri.parse(libraryUri),
+                    dao = photoDao,
+                )
+            }
+            val stored = withContext(Dispatchers.IO) {
+                photoDao.all().associateBy { it.uri }
+            }
+            photos = photos.map { it.withStored(stored[it.uri.toString()]) }
+        }
     }
 
     LaunchedEffect(libraryUri) {
@@ -614,7 +713,6 @@ fun GalleryApp() {
                 facetFilterKey = null
                 placeOnly = false
                 kindFilter = MediaKind.All
-                groupLayoutName = GroupLayout.Groups.name
             }
 
             returnToCalendarOnBack -> {
@@ -670,6 +768,28 @@ fun GalleryApp() {
                     AppSettings.saveLastScan(context, lastScanAt)
                     withContext(Dispatchers.IO) {
                         photoDao.syncAll(mergedStructural.map { it.toEntity() })
+                    }
+                    val eventStatus = withContext(Dispatchers.IO) {
+                        DesktopEventSync.import(
+                            context = context,
+                            treeUri = Uri.parse(libraryUri),
+                            dao = photoDao,
+                        )
+                    }
+                    desktopEventStatus = eventStatus
+                    events = withContext(Dispatchers.IO) { photoDao.events() }
+                    desktopIndexStatus = withContext(Dispatchers.IO) {
+                        DesktopIndexSync.import(
+                            context = context,
+                            treeUri = Uri.parse(libraryUri),
+                            dao = photoDao,
+                        )
+                    }
+                    val desktopStored = withContext(Dispatchers.IO) {
+                        photoDao.all().associateBy { it.uri }
+                    }
+                    photos = photos.map {
+                        it.withStored(desktopStored[it.uri.toString()])
                     }
 
                     // 第二阶段：网格已经可用，再分批补 EXIF / GPS / 视频时长。
@@ -824,6 +944,7 @@ fun GalleryApp() {
                 else -> sortIndex
             }
         }
+        mobile.sortDescending?.let { sortDescending = it }
         mobile.groupFacet?.let { facet ->
             groupIndex = when (facet) {
                 "" -> 0
@@ -851,7 +972,9 @@ fun GalleryApp() {
         libraryUri,
         navConfig.gridColumns,
         navConfig.searchAllLibrary,
+        navConfig.groupLayouts,
         sortIndex,
+        sortDescending,
         groupIndex,
         probe?.ok,
     ) {
@@ -862,6 +985,7 @@ fun GalleryApp() {
                     context = context,
                     treeUri = Uri.parse(libraryUri),
                     columns = navConfig.gridColumns,
+                    sortDescending = sortDescending,
                     sortFacet = when (PhotoSort.entries[sortIndex]) {
                         PhotoSort.Name -> "name"
                         PhotoSort.Date -> "captured"
@@ -884,6 +1008,16 @@ fun GalleryApp() {
                         GroupMode.Event -> "event"
                     },
                     searchScope = if (navConfig.searchAllLibrary) "library" else "level",
+                    groupLayout = if (
+                        groupLayoutFor(GroupMode.entries[groupIndex]) == GroupLayout.Groups
+                    ) {
+                        "groups"
+                    } else {
+                        "sections"
+                    },
+                    groupLayouts = navConfig.groupLayouts.entries.joinToString(";") {
+                        (mode, layout) -> "$mode=$layout"
+                    },
                 )
             }
         }
@@ -1266,132 +1400,136 @@ fun GalleryApp() {
         else -> emptyList()
     }
 
+    suspend fun refreshAfterDesktopEventSync() {
+        events = withContext(Dispatchers.IO) { photoDao.events() }
+        val stored = withContext(Dispatchers.IO) {
+            photoDao.all().associateBy { it.uri }
+        }
+        photos = photos.map { it.withStored(stored[it.uri.toString()]) }
+        viewerPhotos = viewerPhotos.map { it.withStored(stored[it.uri.toString()]) }
+    }
+
+    fun eventWriteFailed(status: DesktopEventSync.Status) {
+        desktopEventStatus = status
+        android.util.Log.w("Gallery", "desktop event write failed: ${status.error}")
+        toast(R.string.event_sync_failed)
+    }
+
     fun createEvent(draft: EventDraft, targets: List<ScannedPhoto>) {
         val name = draft.title.trim()
         if (name.isBlank()) return
         scope.launch {
-            val id = withContext(Dispatchers.IO) {
-                photoDao.upsertEvent(
-                    EventEntity(
-                        name = name,
-                        kind = draft.kind.id,
-                        startedOn = draft.startedOn.ifBlank { null },
-                        endedOn = draft.endedOn.ifBlank { null },
-                        note = draft.note.ifBlank { null },
-                        fieldsJson = draft.toFieldsJson(),
-                    ),
+            val status = withContext(Dispatchers.IO) {
+                DesktopEventSync.create(
+                    context = context,
+                    treeUri = Uri.parse(libraryUri),
+                    dao = photoDao,
+                    draft = draft,
+                    targets = targets.map { it.relPath },
                 )
             }
-            if (targets.isNotEmpty()) {
-                val uris = targets.map { it.uri.toString() }
-                withContext(Dispatchers.IO) {
-                    photoDao.assignEvent(uris, id, name)
-                }
-                val changed = uris.toSet()
-                photos = photos.map {
-                    if (it.uri.toString() in changed) {
-                        it.copy(eventId = id, eventName = name)
-                    } else {
-                        it
-                    }
-                }
-                viewerPhotos = viewerPhotos.map {
-                    if (it.uri.toString() in changed) {
-                        it.copy(eventId = id, eventName = name)
-                    } else {
-                        it
-                    }
-                }
+            desktopEventStatus = status
+            if (status.ok) {
+                refreshAfterDesktopEventSync()
+                assignEventRequest = null
+                pendingEventGroup = null
+                pendingEventGroups = emptyList()
+                toast(R.string.event_saved)
+            } else {
+                eventWriteFailed(status)
             }
-            events = withContext(Dispatchers.IO) { photoDao.events() }
-            assignEventRequest = null
-            pendingEventGroup = null
-            pendingEventGroups = emptyList()
-            toast(R.string.event_saved)
         }
     }
 
     fun updateEvent(event: EventEntity, draft: EventDraft) {
         val name = draft.title.trim()
         if (name.isBlank()) return
-        val updated = event.copy(
-            name = name,
-            kind = draft.kind.id,
-            startedOn = draft.startedOn.ifBlank { null },
-            endedOn = draft.endedOn.ifBlank { null },
-            note = draft.note.ifBlank { null },
-            fieldsJson = draft.toFieldsJson(),
-        )
         scope.launch {
-            withContext(Dispatchers.IO) {
-                photoDao.upsertEvent(updated)
-                if (name != event.name) {
-                    photoDao.renameEventPhotos(event.id, name)
-                }
+            val status = withContext(Dispatchers.IO) {
+                DesktopEventSync.update(
+                    context = context,
+                    treeUri = Uri.parse(libraryUri),
+                    dao = photoDao,
+                    event = event,
+                    draft = draft,
+                )
             }
-            if (name != event.name) {
-                photos = photos.map {
-                    if (it.eventId == event.id) it.copy(eventName = name) else it
-                }
-                viewerPhotos = viewerPhotos.map {
-                    if (it.eventId == event.id) it.copy(eventName = name) else it
-                }
+            desktopEventStatus = status
+            if (status.ok) {
+                refreshAfterDesktopEventSync()
+                toast(R.string.event_saved)
+            } else {
+                eventWriteFailed(status)
             }
-            events = withContext(Dispatchers.IO) { photoDao.events() }
-            toast(R.string.event_saved)
         }
     }
 
     fun deleteEvent(event: EventEntity) {
         scope.launch {
-            withContext(Dispatchers.IO) {
-                photoDao.deleteEventById(event.id)
-                photoDao.clearEventPhotos(event.id)
+            val status = withContext(Dispatchers.IO) {
+                DesktopEventSync.delete(
+                    context = context,
+                    treeUri = Uri.parse(libraryUri),
+                    dao = photoDao,
+                    event = event,
+                )
             }
-            photos = photos.map {
-                if (it.eventId == event.id) it.copy(eventId = null, eventName = null) else it
+            desktopEventStatus = status
+            if (status.ok) {
+                refreshAfterDesktopEventSync()
+                toast(R.string.event_deleted)
+            } else {
+                eventWriteFailed(status)
             }
-            viewerPhotos = viewerPhotos.map {
-                if (it.eventId == event.id) it.copy(eventId = null, eventName = null) else it
-            }
-            events = withContext(Dispatchers.IO) { photoDao.events() }
-            toast(R.string.event_deleted)
         }
     }
 
     fun assignPhotosToEvent(targets: List<ScannedPhoto>, event: EventEntity) {
         if (targets.isEmpty()) return
-        val uris = targets.map { it.uri.toString() }
         scope.launch {
-            withContext(Dispatchers.IO) {
-                photoDao.assignEvent(uris, event.id, event.name)
+            val status = withContext(Dispatchers.IO) {
+                DesktopEventSync.assign(
+                    context = context,
+                    treeUri = Uri.parse(libraryUri),
+                    dao = photoDao,
+                    event = event,
+                    targets = targets.map { it.relPath },
+                )
             }
-            val changed = uris.toSet()
-            photos = photos.map {
-                if (it.uri.toString() in changed) {
-                    it.copy(eventId = event.id, eventName = event.name)
-                } else {
-                    it
-                }
+            desktopEventStatus = status
+            if (status.ok) {
+                refreshAfterDesktopEventSync()
+                assignEventRequest = null
+                toast(R.string.event_saved)
+            } else {
+                eventWriteFailed(status)
             }
-            viewerPhotos = viewerPhotos.map {
-                if (it.uri.toString() in changed) {
-                    it.copy(eventId = event.id, eventName = event.name)
-                } else {
-                    it
-                }
-            }
-            events = withContext(Dispatchers.IO) { photoDao.events() }
-            assignEventRequest = null
-            toast(R.string.event_saved)
         }
     }
 
     fun setEventCover(event: EventEntity, uri: String) {
+        val relPath = photos.firstOrNull { it.uri.toString() == uri }?.relPath
+        if (relPath == null) {
+            toast(R.string.event_sync_failed)
+            return
+        }
         scope.launch {
-            withContext(Dispatchers.IO) { photoDao.setEventCover(event.id, uri) }
-            events = withContext(Dispatchers.IO) { photoDao.events() }
-            toast(R.string.event_cover_done)
+            val status = withContext(Dispatchers.IO) {
+                DesktopEventSync.setCover(
+                    context = context,
+                    treeUri = Uri.parse(libraryUri),
+                    dao = photoDao,
+                    event = event,
+                    relPath = relPath,
+                )
+            }
+            desktopEventStatus = status
+            if (status.ok) {
+                refreshAfterDesktopEventSync()
+                toast(R.string.event_cover_done)
+            } else {
+                eventWriteFailed(status)
+            }
         }
     }
 
@@ -1454,7 +1592,6 @@ fun GalleryApp() {
         selectedPaths = emptySet()
         sortIndex = PhotoSort.Date.ordinal
         groupIndex = GroupMode.None.ordinal
-        groupLayoutName = GroupLayout.Sections.name
         drawerEntry = DrawerEntry.AllMedia
         dateFilter = day
         returnToCalendarOnBack = true
@@ -1466,7 +1603,6 @@ fun GalleryApp() {
         selectedGroupModeName = mode.name
         selectedGroupKey = key
         selectedGroupKeys = emptySet()
-        groupLayoutName = GroupLayout.Sections.name
         folderFilter = null
         dateFilter = null
         eventFilterName = null
@@ -1487,16 +1623,19 @@ fun GalleryApp() {
     }
 
     fun toggleGroupLayout() {
-        val next = if (GroupLayout.valueOf(groupLayoutName) == GroupLayout.Sections) {
+        val mode = GroupMode.entries[groupIndex]
+        clearGroupFilter()
+        if (mode == GroupMode.None) {
+            groupIndex = GroupMode.Folder.ordinal
+            setGroupLayoutFor(GroupMode.Folder, GroupLayout.Groups)
+            return
+        }
+        val next = if (groupLayoutFor(mode) == GroupLayout.Sections) {
             GroupLayout.Groups
         } else {
             GroupLayout.Sections
         }
-        groupLayoutName = next.name
-        clearGroupFilter()
-        if (next == GroupLayout.Groups && GroupMode.entries[groupIndex] == GroupMode.None) {
-            groupIndex = GroupMode.Folder.ordinal
-        }
+        setGroupLayoutFor(mode, next)
     }
 
     fun eventNameForGroup(mode: GroupMode, key: String): String {
@@ -1579,7 +1718,7 @@ fun GalleryApp() {
                 albumCount = folderCount,
                 eventCount = events.size,
                 favoriteCount = photos.count { it.favorite },
-                groupLayout = GroupLayout.valueOf(groupLayoutName),
+                groupLayout = groupLayoutFor(GroupMode.entries[groupIndex]),
                 onToggleGroupLayout = {
                     closeDrawer()
                     toggleGroupLayout()
@@ -1739,14 +1878,16 @@ fun GalleryApp() {
                 facetFilterMode = facetFilterModeName?.let { GroupMode.valueOf(it) },
                 facetFilterKey = facetFilterKey,
                 sortMode = PhotoSort.entries[sortIndex],
+                sortDescending = sortDescending,
                 onSelectSort = { mode ->
                     sortIndex = PhotoSort.entries.indexOf(mode)
                 },
+                onSortDescendingChange = { sortDescending = it },
                 groupMode = GroupMode.entries[groupIndex],
                 onSelectGroup = { mode ->
                     groupIndex = GroupMode.entries.indexOf(mode)
                 },
-                groupLayout = GroupLayout.valueOf(groupLayoutName),
+                groupLayout = groupLayoutFor(GroupMode.entries[groupIndex]),
                 onToggleGroupLayout = { toggleGroupLayout() },
                 selectedGroupMode = selectedGroupModeName?.let { GroupMode.valueOf(it) },
                 selectedGroupKey = selectedGroupKey,
@@ -1771,10 +1912,7 @@ fun GalleryApp() {
                 onEditEventGroups = { mode, keys -> editEventForGroups(mode, keys) },
                 onSetEventCover = { event, uri -> setEventCover(event, uri) },
                 onBackToGroups = {
-                    if (!popLevel()) {
-                        clearGroupFilter()
-                        groupLayoutName = GroupLayout.Groups.name
-                    }
+                    if (!popLevel()) clearGroupFilter()
                 },
                 onOpenPhoto = { list, index ->
                     selectedPaths = emptySet()
@@ -1870,6 +2008,23 @@ fun GalleryApp() {
             title = { Text(stringResource(R.string.settings_sort)) },
             text = {
                 Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
+                    Text(
+                        text = stringResource(R.string.sort_direction),
+                        style = MaterialTheme.typography.labelLarge,
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        FilterChip(
+                            selected = !sortDescending,
+                            onClick = { sortDescending = false },
+                            label = { Text(stringResource(R.string.sort_ascending)) },
+                        )
+                        FilterChip(
+                            selected = sortDescending,
+                            onClick = { sortDescending = true },
+                            label = { Text(stringResource(R.string.sort_descending)) },
+                        )
+                    }
+                    HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
                     PhotoSort.entries.forEach { mode ->
                         Row(
                             modifier = Modifier.fillMaxWidth(),
@@ -1877,10 +2032,7 @@ fun GalleryApp() {
                         ) {
                             RadioButton(
                                 selected = PhotoSort.entries[sortIndex] == mode,
-                                onClick = {
-                                    sortIndex = mode.ordinal
-                                    showSortDialog = false
-                                },
+                                onClick = { sortIndex = mode.ordinal },
                             )
                             Text(stringResource(mode.label))
                         }
@@ -2047,14 +2199,20 @@ fun GalleryApp() {
                             modifier = Modifier.fillMaxWidth(),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            TextButton(
-                                onClick = {
-                                    showEditEvents = false
-                                    editingEvent = event
-                                },
-                                modifier = Modifier.weight(1f),
+                            Row(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .clickable {
+                                        showEditEvents = false
+                                        editingEvent = event
+                                    }
+                                    .padding(horizontal = 8.dp, vertical = 6.dp),
+                                verticalAlignment = Alignment.CenterVertically,
                             ) {
-                                Column(horizontalAlignment = Alignment.Start) {
+                                Column(
+                                    modifier = Modifier.weight(1f),
+                                    horizontalAlignment = Alignment.Start,
+                                ) {
                                     Text(event.name)
                                     val meta = listOfNotNull(
                                         stringResource(EventKind.fromId(event.kind).label),
@@ -2442,7 +2600,9 @@ private fun PhotosScreen(
     facetFilterMode: GroupMode?,
     facetFilterKey: String?,
     sortMode: PhotoSort,
+    sortDescending: Boolean,
     onSelectSort: (PhotoSort) -> Unit,
+    onSortDescendingChange: (Boolean) -> Unit,
     groupMode: GroupMode,
     onSelectGroup: (GroupMode) -> Unit,
     groupLayout: GroupLayout,
@@ -2489,6 +2649,7 @@ private fun PhotosScreen(
         folderFilter,
         dateFilter,
         sortMode,
+        sortDescending,
         kindFilter,
         placeOnly,
         favoriteOnly,
@@ -2513,47 +2674,13 @@ private fun PhotosScreen(
                         photoMatchesGroup(photo, facetFilterMode, facetFilterKey)
                     )
         }
-        when (sortMode) {
-            PhotoSort.Name -> filtered.sortedWith(
-                compareBy<ScannedPhoto> { it.namePinyin ?: PinyinKey.of(it.name) }
-                    .thenBy { it.relPath },
-            )
-            PhotoSort.Date -> filtered.sortedWith(
-                compareByDescending<ScannedPhoto> { it.displayTime }
-                    .thenBy { it.relPath },
-            )
-            PhotoSort.Size -> filtered.sortedWith(
-                compareByDescending<ScannedPhoto> { it.size }
-                    .thenBy { it.relPath },
-            )
-            PhotoSort.Camera -> filtered.sortedWith(
-                compareBy<ScannedPhoto> { it.camera.orEmpty().lowercase() }
-                    .thenBy { it.relPath },
-            )
-            PhotoSort.Lens -> filtered.sortedWith(
-                compareBy<ScannedPhoto> { it.lens.orEmpty().lowercase() }
-                    .thenBy { it.relPath },
-            )
-            PhotoSort.Format -> filtered.sortedWith(
-                compareBy<ScannedPhoto> {
-                    it.name.substringAfterLast('.', "").lowercase()
-                }.thenBy { it.relPath },
-            )
-            PhotoSort.Place -> filtered.sortedWith(
-                compareBy<ScannedPhoto> { it.city.orEmpty().lowercase() }
-                    .thenBy { it.relPath },
-            )
-            PhotoSort.Added -> filtered.sortedWith(
-                compareByDescending<ScannedPhoto> { it.lastModified }
-                    .thenBy { it.relPath },
-            )
-        }
+        sortPhotos(filtered, sortMode, sortDescending)
     }
     val selectedPhotos = remember(visiblePhotos, selected) {
         visiblePhotos.filter { it.relPath in selected }
     }
     val locale = LocalLocale.current.platformLocale
-    val groups = remember(visiblePhotos, groupMode) {
+    val groups = remember(visiblePhotos, groupMode, sortDescending, events) {
         when (groupMode) {
             GroupMode.Date -> visiblePhotos
                 .groupBy { it.localDate().toString() }
@@ -2600,7 +2727,7 @@ private fun PhotosScreen(
                 .sortedBy { it.first }
 
             GroupMode.None -> emptyList()
-        }.let { sortedGroups(groupMode, it) }
+        }.let { sortedGroups(groupMode, it, sortDescending, events) }
     }
     val selectedGroupPhotos = remember(groups, selectedGroups) {
         groups.filter { it.first in selectedGroups }.flatMap { it.second }
@@ -3449,6 +3576,23 @@ private fun PhotosScreen(
             title = { Text(stringResource(R.string.settings_sort)) },
             text = {
                 Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
+                    Text(
+                        text = stringResource(R.string.sort_direction),
+                        style = MaterialTheme.typography.labelLarge,
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        FilterChip(
+                            selected = !sortDescending,
+                            onClick = { onSortDescendingChange(false) },
+                            label = { Text(stringResource(R.string.sort_ascending)) },
+                        )
+                        FilterChip(
+                            selected = sortDescending,
+                            onClick = { onSortDescendingChange(true) },
+                            label = { Text(stringResource(R.string.sort_descending)) },
+                        )
+                    }
+                    HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
                     PhotoSort.entries.forEach { mode ->
                         Row(
                             modifier = Modifier.fillMaxWidth(),
@@ -3456,10 +3600,7 @@ private fun PhotosScreen(
                         ) {
                             RadioButton(
                                 selected = mode == sortMode,
-                                onClick = {
-                                    sortDialogOpen = false
-                                    onSelectSort(mode)
-                                },
+                                onClick = { onSelectSort(mode) },
                             )
                             Text(stringResource(mode.label))
                         }
@@ -3572,11 +3713,9 @@ private fun GroupCard(
         }
         Column {
             if (cover != null) {
-                AsyncImage(
-                    model = cover.uri,
+                CachedPhotoImage(
+                    photo = cover,
                     imageLoader = imageLoader,
-                    contentDescription = null,
-                    contentScale = ContentScale.Crop,
                     modifier = Modifier
                         .fillMaxWidth()
                         .aspectRatio(1.4f),
@@ -3596,7 +3735,9 @@ private fun GroupCard(
                 Text(
                     text = title,
                     style = MaterialTheme.typography.titleSmall,
+                    minLines = 2,
                     maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
                 )
                 Text(
                     text = stringResource(R.string.folders_count, count),
@@ -3640,11 +3781,9 @@ private fun FoldersScreen(
                 ?: items.first()
             Card(onClick = { onOpenFolder(folder) }) {
                 Column {
-                    AsyncImage(
-                        model = cover.uri,
+                    CachedPhotoImage(
+                        photo = cover,
                         imageLoader = imageLoader,
-                        contentDescription = null,
-                        contentScale = ContentScale.Crop,
                         modifier = Modifier
                             .fillMaxWidth()
                             .aspectRatio(1.4f),
@@ -3658,7 +3797,9 @@ private fun FoldersScreen(
                                 stringResource(R.string.folders_root)
                             },
                             style = MaterialTheme.typography.titleSmall,
+                            minLines = 2,
                             maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
                         )
                         Text(
                             text = stringResource(R.string.folders_count, items.size),
