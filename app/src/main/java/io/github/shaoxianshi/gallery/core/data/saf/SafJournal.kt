@@ -38,14 +38,14 @@ object SafJournal {
         return runCatching {
             val resolver = context.contentResolver
             val rootId = DocumentsContract.getTreeDocumentId(treeUri)
-            val gallery = findChild(resolver, treeUri, rootId, ".gallery", directory = true)
+            val gallery = DesktopDbSnapshot.findChild(resolver, treeUri, rootId, ".gallery", directory = true)
                 ?: return false
             val journal = findOrCreateDir(resolver, treeUri, gallery, "journal")
                 ?: return false
             val android = findOrCreateDir(resolver, treeUri, journal, "android")
                 ?: return false
             val fileName = "${LocalDate.now()}.jsonl"
-            val fileId = findChild(resolver, treeUri, android, fileName, directory = false)
+            val fileId = DesktopDbSnapshot.findChild(resolver, treeUri, android, fileName, directory = false)
                 ?: DocumentsContract.createDocument(
                     resolver,
                     DocumentsContract.buildDocumentUriUsingTree(treeUri, android),
@@ -67,7 +67,7 @@ object SafJournal {
         parentId: String,
         name: String,
     ): String? {
-        findChild(resolver, treeUri, parentId, name, directory = true)?.let { return it }
+        DesktopDbSnapshot.findChild(resolver, treeUri, parentId, name, directory = true)?.let { return it }
         val created = DocumentsContract.createDocument(
             resolver,
             DocumentsContract.buildDocumentUriUsingTree(treeUri, parentId),
@@ -77,34 +77,5 @@ object SafJournal {
         return DocumentsContract.getDocumentId(created)
     }
 
-    private fun findChild(
-        resolver: ContentResolver,
-        treeUri: Uri,
-        parentId: String,
-        name: String,
-        directory: Boolean,
-    ): String? {
-        val childrenUri = DocumentsContract.buildChildDocumentsUriUsingTree(treeUri, parentId)
-        resolver.query(
-            childrenUri,
-            arrayOf(
-                Document.COLUMN_DOCUMENT_ID,
-                Document.COLUMN_DISPLAY_NAME,
-                Document.COLUMN_MIME_TYPE,
-            ),
-            null,
-            null,
-            null,
-        )?.use { cursor ->
-            val idIndex = cursor.getColumnIndexOrThrow(Document.COLUMN_DOCUMENT_ID)
-            val nameIndex = cursor.getColumnIndexOrThrow(Document.COLUMN_DISPLAY_NAME)
-            val mimeIndex = cursor.getColumnIndexOrThrow(Document.COLUMN_MIME_TYPE)
-            while (cursor.moveToNext()) {
-                if (cursor.getString(nameIndex) != name) continue
-                val isDir = cursor.getString(mimeIndex) == Document.MIME_TYPE_DIR
-                if (isDir == directory) return cursor.getString(idIndex)
-            }
-        }
-        return null
-    }
+
 }

@@ -5,8 +5,6 @@ import android.content.ContentValues
 import android.content.Context
 import android.database.sqlite.SQLiteDatabase
 import android.net.Uri
-import android.provider.DocumentsContract
-import android.provider.DocumentsContract.Document
 import io.github.shaoxianshi.gallery.core.data.events.EventDraft
 import io.github.shaoxianshi.gallery.core.data.events.EventKind
 import io.github.shaoxianshi.gallery.core.data.index.EventEntity
@@ -15,7 +13,6 @@ import io.github.shaoxianshi.gallery.core.data.index.PhotoEventEntity
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import org.json.JSONObject
-import java.io.File
 import java.text.Normalizer
 
 /**
@@ -38,18 +35,6 @@ object DesktopEventSync {
     ) {
         val ok: Boolean get() = error == null
     }
-
-    private data class Snapshot(
-        val main: ByteArray,
-        val wal: ByteArray? = null,
-        val shm: ByteArray? = null,
-    )
-
-    private data class CacheFiles(
-        val main: File,
-        val wal: File,
-        val shm: File,
-    )
 
     private data class DesktopEvent(
         val desktopId: Long,
@@ -140,7 +125,7 @@ object DesktopEventSync {
 
     private suspend fun importLocked(context: Context, treeUri: Uri, dao: PhotoDao): Status {
         return runCatching {
-            val snapshot = readSnapshot(context, treeUri)
+            val snapshot = DesktopDbSnapshot.read(context, treeUri, "events.db")
                 ?: return Status(error = "找不到 .gallery/events.db").also {
                     android.util.Log.w("Gallery", "desktop events: ${it.error}")
                 }
@@ -270,12 +255,17 @@ object DesktopEventSync {
     ): Status {
         return mutex.withLock {
             runCatching {
-            val snapshot = readSnapshot(context, treeUri)
+            val snapshot = DesktopDbSnapshot.read(context, treeUri, "events.db")
                 ?: return Status(error = "找不到 .gallery/events.db")
             if (snapshot.wal != null || snapshot.shm != null) {
                 return Status(error = "桌面事件库有未合并的 WAL，稍后再试")
             }
-            val cache = materialize(context, snapshot)
+            val cache = DesktopDbSnapshot.materialize(
+                context,
+                "desktop-events",
+                "events.db",
+                snapshot,
+            )
             try {
                 val db = SQLiteDatabase.openDatabase(
                     cache.main.path,
@@ -299,7 +289,7 @@ object DesktopEventSync {
                     return Status(error = "桌面 events.db 已变化，稍后再试")
                 }
             } finally {
-                cleanup(cache)
+                DesktopDbSnapshot.cleanup(cache)
             }
                 importLocked(context, treeUri, dao)
             }.getOrElse { Status(error = it.message ?: it::class.java.simpleName) }
@@ -390,10 +380,15 @@ object DesktopEventSync {
 
     private suspend fun importSnapshot(
         context: Context,
-        snapshot: Snapshot,
+        snapshot: DesktopDbSnapshot.Snapshot,
         dao: PhotoDao,
     ): Status {
-        val cache = materialize(context, snapshot)
+        val cache = DesktopDbSnapshot.materialize(
+            context,
+            "desktop-events",
+            "events.db",
+            snapshot,
+        )
         return try {
             val db = SQLiteDatabase.openDatabase(
                 cache.main.path,
@@ -407,7 +402,7 @@ object DesktopEventSync {
             }
             applyToRoom(dao, data)
         } finally {
-            cleanup(cache)
+            DesktopDbSnapshot.cleanup(cache)
         }
     }
 
@@ -548,20 +543,6 @@ object DesktopEventSync {
         )
     }
 
-    private fun readSnapshot(context: Context, treeUri: Uri): Snapshot? {
-        val resolver = context.contentResolver
-        val rootId = DocumentsContract.getTreeDocumentId(treeUri)
-        val gallery = findChild(resolver, treeUri, rootId, ".gallery", directory = true)
-            ?: return null
-        val mainId = findChild(resolver, treeUri, gallery, "events.db", directory = false)
-            ?: return null
-        val main = readBytes(resolver, documentUri(treeUri, mainId)) ?: return null
-        val walId = findChild(resolver, treeUri, gallery, "events.db-wal", directory = false)
-        val shmId = findChild(resolver, treeUri, gallery, "events.db-shm", directory = false)
-        val wal = walId?.let { readBytes(resolver, documentUri(treeUri, it)) }
-        val shm = shmId?.let { readBytes(resolver, documentUri(treeUri, it)) }
-        return Snapshot(main, wal, shm)
-    }
 
     private fun writeBack(
         context: Context,
@@ -570,22 +551,44 @@ object DesktopEventSync {
         modified: ByteArray,
     ): Boolean {
         val resolver = context.contentResolver
-        val rootId = DocumentsContract.getTreeDocumentId(treeUri)
-        val gallery = findChild(resolver, treeUri, rootId, ".gallery", directory = true)
-            ?: return false
-        if (findChild(resolver, treeUri, gallery, "events.db-wal", directory = false) != null ||
-            findChild(resolver, treeUri, gallery, "events.db-shm", directory = false) != null
+        val rootId = android.provider.DocumentsContract.getTreeDocumentId(treeUri)
+        val gallery = DesktopDbSnapshot.findChild(
+            resolver,
+            treeUri,
+            rootId,
+            ".gallery",
+            directory = true,
+        ) ?: return false
+        if (DesktopDbSnapshot.findChild(
+                resolver,
+                treeUri,
+                gallery,
+                "events.db-wal",
+                directory = false,
+            ) != null ||
+            DesktopDbSnapshot.findChild(
+                resolver,
+                treeUri,
+                gallery,
+                "events.db-shm",
+                directory = false,
+            ) != null
         ) {
             return false
         }
-        val mainId = findChild(resolver, treeUri, gallery, "events.db", directory = false)
-            ?: return false
-        val mainUri = documentUri(treeUri, mainId)
-        val current = readBytes(resolver, mainUri) ?: return false
+        val mainId = DesktopDbSnapshot.findChild(
+            resolver,
+            treeUri,
+            gallery,
+            "events.db",
+            directory = false,
+        ) ?: return false
+        val mainUri = DesktopDbSnapshot.documentUri(treeUri, mainId)
+        val current = DesktopDbSnapshot.readBytes(resolver, mainUri) ?: return false
         if (!current.contentEquals(original)) return false
         return runCatching {
             resolver.openOutputStream(mainUri, "rwt")?.use { it.write(modified) } ?: false
-            val check = readBytes(resolver, mainUri)
+            val check = DesktopDbSnapshot.readBytes(resolver, mainUri)
             if (check?.contentEquals(modified) == true) {
                 true
             } else {
@@ -595,71 +598,10 @@ object DesktopEventSync {
         }.getOrDefault(false)
     }
 
-    private fun materialize(context: Context, snapshot: Snapshot): CacheFiles {
-        val dir = File(context.cacheDir, "desktop-events").apply {
-            deleteRecursively()
-            mkdirs()
-        }
-        val main = File(dir, "events.db")
-        val wal = File(dir, "events.db-wal")
-        val shm = File(dir, "events.db-shm")
-        main.writeBytes(snapshot.main)
-        snapshot.wal?.let { wal.writeBytes(it) }
-        snapshot.shm?.let { shm.writeBytes(it) }
-        return CacheFiles(main, wal, shm)
-    }
-
-    private fun cleanup(files: CacheFiles) {
-        files.main.delete()
-        files.wal.delete()
-        files.shm.delete()
-    }
-
-    private fun readBytes(resolver: ContentResolver, uri: Uri): ByteArray? {
-        return runCatching {
-            resolver.openInputStream(uri)?.use { it.readBytes() }
-        }.getOrNull()
-    }
-
-    private fun findChild(
-        resolver: ContentResolver,
-        treeUri: Uri,
-        parentId: String,
-        name: String,
-        directory: Boolean,
-    ): String? {
-        val childrenUri = DocumentsContract.buildChildDocumentsUriUsingTree(treeUri, parentId)
-        resolver.query(
-            childrenUri,
-            arrayOf(
-                Document.COLUMN_DOCUMENT_ID,
-                Document.COLUMN_DISPLAY_NAME,
-                Document.COLUMN_MIME_TYPE,
-            ),
-            null,
-            null,
-            null,
-        )?.use { cursor ->
-            val idIndex = cursor.getColumnIndexOrThrow(Document.COLUMN_DOCUMENT_ID)
-            val nameIndex = cursor.getColumnIndexOrThrow(Document.COLUMN_DISPLAY_NAME)
-            val mimeIndex = cursor.getColumnIndexOrThrow(Document.COLUMN_MIME_TYPE)
-            while (cursor.moveToNext()) {
-                if (cursor.getString(nameIndex) != name) continue
-                val isDir = cursor.getString(mimeIndex) == Document.MIME_TYPE_DIR
-                if (isDir == directory) return cursor.getString(idIndex)
-            }
-        }
-        return null
-    }
-
-    private fun documentUri(treeUri: Uri, documentId: String): Uri {
-        return DocumentsContract.buildDocumentUriUsingTree(treeUri, documentId)
-    }
-
     private fun normalizeRelPath(path: String): String {
-        return Normalizer.normalize(
+        return java.text.Normalizer.normalize(
             path.replace('\\', '/').trimStart('/'),
-            Normalizer.Form.NFC,
+            java.text.Normalizer.Form.NFC,
         )
     }
 
@@ -671,4 +613,5 @@ object DesktopEventSync {
             }
         }.getOrDefault(emptyMap())
     }
+
 }
