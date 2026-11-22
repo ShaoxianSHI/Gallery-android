@@ -18,7 +18,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -28,13 +27,13 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import io.github.shaoxianshi.gallery.R
-import kotlinx.coroutines.launch
-import kotlin.math.roundToInt
 
 /**
  * 网格右侧的拖动条。位置用**像素滚动比例**，不是 itemIndex / lastIndex：
  * 前者每滚一个像素都连续，后者一格一跳；内容不满一页时比例固定为 0，滑块在最上面。
  *
+ * 拖动时按滑块可移动距离换算成滚动像素，直接 dispatchRawDelta，
+ * 不再 scrollToItem(index)，所以照片和分组卡片都是一像素一像素地移动。
  * 滑块长度按“视口高 / 内容高”缩放；过渡期间由外部把 progress 与 contentHeight 做插值。
  */
 @Composable
@@ -45,7 +44,6 @@ fun GridFastScroller(
     contentHeightProvider: () -> Float,
     modifier: Modifier = Modifier,
 ) {
-    val scope = rememberCoroutineScope()
     var dragging by remember { mutableStateOf(false) }
     var bubble by remember { mutableStateOf<Pair<Int, Int>?>(null) }
     BoxWithConstraints(modifier = modifier) {
@@ -62,16 +60,21 @@ fun GridFastScroller(
         }
         val thumbTop = (trackPx - thumbPx) * progress
 
-        fun handle(y: Float) {
-            if (labels.size <= 1) return
-            val fraction = (y / trackPx).coerceIn(0f, 1f)
-            val target = (fraction * labels.lastIndex)
-                .roundToInt()
-                .coerceIn(0, labels.lastIndex)
-            val found = labels.drop(target).firstOrNull { it != null }
-                ?: labels.take(target + 1).lastOrNull { it != null }
-            bubble = found
-            scope.launch { state.scrollToItem(target) }
+        fun labelAt(index: Int): Pair<Int, Int>? {
+            if (labels.isEmpty()) return null
+            val start = index.coerceIn(0, labels.lastIndex)
+            return labels.drop(start).firstOrNull { it != null }
+                ?: labels.take(start + 1).lastOrNull { it != null }
+        }
+
+        fun scrollByDrag(dragPx: Float) {
+            val height = contentHeightProvider()
+            val viewport = state.layoutInfo.viewportSize.height.toFloat().coerceAtLeast(1f)
+            val maxScroll = (height - viewport).coerceAtLeast(0f)
+            val travel = (trackPx - thumbPx).coerceAtLeast(1f)
+            if (maxScroll <= 0f) return
+            state.dispatchRawDelta(dragPx * maxScroll / travel)
+            bubble = labelAt(state.firstVisibleItemIndex)
         }
 
         Box(
@@ -114,13 +117,21 @@ fun GridFastScroller(
                 .width(28.dp)
                 .pointerInput(labels.size) {
                     detectVerticalDragGestures(
-                        onDragStart = { offset ->
+                        onDragStart = {
                             dragging = true
-                            handle(offset.y)
+                            bubble = labelAt(state.firstVisibleItemIndex)
                         },
-                        onDragEnd = { dragging = false },
-                        onDragCancel = { dragging = false },
-                        onVerticalDrag = { change, _ -> handle(change.position.y) },
+                        onDragEnd = {
+                            dragging = false
+                            bubble = null
+                        },
+                        onDragCancel = {
+                            dragging = false
+                            bubble = null
+                        },
+                        onVerticalDrag = { _, dragAmount ->
+                            scrollByDrag(dragAmount)
+                        },
                     )
                 },
         )
