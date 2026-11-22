@@ -128,8 +128,10 @@ internal fun CalendarTopBar(
                                 if (action == UiAction.SelectAll) onSelectAll() else onAction(action)
                             },
                         )
+                        if (action == UiAction.ToggleGroupLayout) {
+                            HorizontalDivider()
+                        }
                     }
-                    if (more.isNotEmpty()) HorizontalDivider()
                     if (hasSelection) {
                         DropdownMenuItem(
                             text = { Text(stringResource(R.string.selection_cancel)) },
