@@ -636,14 +636,14 @@ fun GalleryApp() {
         }
     }
 
-    fun leaveEventGroups(mode: GroupMode, keys: Set<String>) {
-        if (mode != GroupMode.Event || keys.isEmpty()) return
-        keys.forEach { key ->
-            val event = events.firstOrNull { it.name == key } ?: return@forEach
-            val targets = photos.filter { photoMatchesGroup(it, mode, key) }
-            eventActions.leave(targets, event)
-        }
-        nav.selectedGroupKeys = emptySet()
+    fun leaveEventPhotos(
+        mode: GroupMode,
+        key: String,
+        targets: List<ScannedPhoto>,
+    ) {
+        if (mode != GroupMode.Event || key == "未分组事件" || targets.isEmpty()) return
+        val event = events.firstOrNull { it.name == key } ?: return
+        eventActions.leave(targets, event) { nav.selectedPaths = emptySet() }
     }
 
     fun clearEventCoverForGroup(mode: GroupMode, key: String) {
@@ -805,7 +805,7 @@ fun GalleryApp() {
                 onAssignEvent = { items -> assignEventRequest = items },
                 onMoveMany = { items, folder -> moveManyToAlbum(items, folder) },
                 onCopyMany = copyMany,
-                onLeaveEventGroups = { mode, keys -> leaveEventGroups(mode, keys) },
+                onLeaveEventPhotos = { mode, key, items -> leaveEventPhotos(mode, key, items) },
                 onClearEventCoverGroup = { mode, key -> clearEventCoverForGroup(mode, key) },
                 onScan = startScan,
                 onOpenFolder = { folder ->

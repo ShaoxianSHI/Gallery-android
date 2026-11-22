@@ -75,7 +75,7 @@ internal fun PhotosTopBar(
     onTransferMany: (List<ScannedPhoto>, Boolean) -> Unit,
     onDeleteMany: (List<ScannedPhoto>) -> Unit,
     onRenamePhoto: (ScannedPhoto) -> Unit,
-    onLeaveEventGroups: (GroupMode, Set<String>) -> Unit,
+    onLeaveEventPhotos: (GroupMode, String, List<ScannedPhoto>) -> Unit,
     onClearEventCoverGroup: (GroupMode, String) -> Unit,
     onSelectedChange: (Set<String>) -> Unit,
     onEditEventGroup: (GroupMode, String) -> Unit,
@@ -260,16 +260,6 @@ internal fun PhotosTopBar(
                                 contentDescription = stringResource(R.string.event_edit_title),
                             )
                         }
-                        IconButton(
-                            onClick = {
-                                onSetEventCoverGroup(openedGroup.first, openedGroup.second)
-                            },
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.Wallpaper,
-                                contentDescription = stringResource(R.string.event_set_cover),
-                            )
-                        }
                     } else if (openedGroup.first == GroupMode.Folder) {
                         IconButton(
                             onClick = { onRenameAlbum(openedGroup.second) },
@@ -368,21 +358,6 @@ internal fun PhotosTopBar(
                             events.firstOrNull { it.name == key }
                         }
                         if (groupMode == GroupMode.Event) {
-                            val canLeave = selectedGroups.any { key ->
-                                key != "未分组事件" && events.any { it.name == key }
-                            }
-                            if (canLeave) {
-                                DropdownMenuItem(
-                                    text = { Text(stringResource(R.string.event_leave)) },
-                                    leadingIcon = {
-                                        Icon(Icons.Default.Close, contentDescription = null)
-                                    },
-                                    onClick = {
-                                        overflowOpen = false
-                                        onLeaveEventGroups(groupMode, selectedGroups)
-                                    },
-                                )
-                            }
                             if (selectedEvent?.coverUri != null) {
                                 DropdownMenuItem(
                                     text = { Text(stringResource(R.string.event_clear_cover)) },
@@ -543,26 +518,42 @@ internal fun PhotosTopBar(
                                 },
                             )
                         }
+                        if (openedGroup?.first == GroupMode.Event &&
+                            openedGroup.second != "未分组事件"
+                        ) {
+                            DropdownMenuItem(
+                                text = { Text(stringResource(R.string.event_leave)) },
+                                leadingIcon = {
+                                    Icon(Icons.Default.Close, contentDescription = null)
+                                },
+                                onClick = {
+                                    overflowOpen = false
+                                    onLeaveEventPhotos(
+                                        openedGroup.first,
+                                        openedGroup.second,
+                                        selectedPhotos,
+                                    )
+                                },
+                            )
+                        }
                     } else if (openedGroup != null) {
                         if (openedGroup.first == GroupMode.Event) {
                             val openedEvent = events.firstOrNull {
                                 it.name == openedGroup.second
                             }
-                            if (openedGroup.second != "未分组事件") {
-                                DropdownMenuItem(
-                                    text = { Text(stringResource(R.string.event_leave)) },
-                                    leadingIcon = {
-                                        Icon(Icons.Default.Close, contentDescription = null)
-                                    },
-                                    onClick = {
-                                        overflowOpen = false
-                                        onLeaveEventGroups(
-                                            openedGroup.first,
-                                            setOf(openedGroup.second),
-                                        )
-                                    },
-                                )
-                            }
+                            DropdownMenuItem(
+                                text = { Text(stringResource(R.string.event_set_cover)) },
+                                leadingIcon = {
+                                    Icon(Icons.Default.Wallpaper, contentDescription = null)
+                                },
+                                onClick = {
+                                    overflowOpen = false
+                                    onSetEventCoverGroup(
+                                        openedGroup.first,
+                                        openedGroup.second,
+                                    )
+                                },
+                            )
                             if (openedEvent?.coverUri != null) {
                                 DropdownMenuItem(
                                     text = { Text(stringResource(R.string.event_clear_cover)) },
