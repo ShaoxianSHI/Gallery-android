@@ -254,16 +254,9 @@ fun GalleryApp() {
 
         else -> null
     }
-    // 返回键按层级栈走：照片多选 → 分组多选 → 分组内部 → 其他页面。
-    BackHandler(
-        enabled = drawerState.isOpen ||
-            nav.selectedPaths.isNotEmpty() ||
-            nav.selectedGroupKeys.isNotEmpty() ||
-            nav.levelStack.isNotEmpty() ||
-            nav.selectedGroupKey != null ||
-            nav.returnToCalendarOnBack ||
-            page != Page.Photos,
-    ) {
+    // 返回键/手势统一在这里处理：抽屉优先，其次选择与层级，最后才退出。
+    val activity = context as? Activity
+    BackHandler {
         when {
             drawerState.isOpen -> scope.launch { drawerState.close() }
             nav.selectedPaths.isNotEmpty() -> nav.selectedPaths = emptySet()
@@ -293,7 +286,8 @@ fun GalleryApp() {
                 nav.pageName = Page.Calendar.name
             }
 
-            else -> nav.pageName = Page.Photos.name
+            page != Page.Photos -> nav.pageName = Page.Photos.name
+            else -> activity?.finish()
         }
     }
 
@@ -812,6 +806,11 @@ fun GalleryApp() {
             ),
             contentPadding = padding,
         )
+    }
+    // 抽屉的返回处理放在页面内容之后注册，确保日历/大图等页面自己的 BackHandler
+    // 不会抢在抽屉之前消费返回手势。
+    BackHandler(enabled = drawerState.isOpen) {
+        scope.launch { drawerState.close() }
     }
     if (showSortDialog) {
         SortDialog(

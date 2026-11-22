@@ -1,7 +1,6 @@
 package io.github.shaoxianshi.gallery.ui.components
 
 import androidx.compose.foundation.background
-import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.WindowInsets
@@ -19,14 +18,12 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.DrawerState
 import androidx.compose.material3.ModalNavigationDrawer
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import io.github.shaoxianshi.gallery.ui.gallery.NavItem
-import kotlinx.coroutines.launch
 
 /** 顶部导航容器：抽屉 + 底栏。页面内容由调用方通过 [content] 提供。 */
 @Composable
@@ -38,10 +35,6 @@ internal fun GalleryShell(
     onSelectNav: (NavItem) -> Unit,
     content: @Composable (PaddingValues) -> Unit,
 ) {
-    val scope = rememberCoroutineScope()
-    BackHandler(enabled = drawerState.isOpen) {
-        scope.launch { drawerState.close() }
-    }
     ModalNavigationDrawer(
         drawerState = drawerState,
         gesturesEnabled = drawerState.isOpen,
