@@ -9,6 +9,7 @@ import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.Modifier
 import coil3.ImageLoader
 import io.github.shaoxianshi.gallery.core.data.index.EventEntity
+import io.github.shaoxianshi.gallery.core.data.events.EventKind
 import io.github.shaoxianshi.gallery.core.data.saf.LibraryProbe
 import io.github.shaoxianshi.gallery.core.data.saf.ScannedPhoto
 import io.github.shaoxianshi.gallery.core.data.saf.isVideo
@@ -35,6 +36,7 @@ internal data class GalleryPageState(
     val placeOnly: Boolean,
     val favoriteOnly: Boolean,
     val eventFilterName: String?,
+    val eventKindFilter: EventKind?,
     val facetFilterMode: GroupMode?,
     val facetFilterKey: String?,
     val sortMode: PhotoSort,
@@ -124,6 +126,7 @@ internal fun GalleryPageRouter(
                 placeOnly = state.placeOnly,
                 favoriteOnly = state.favoriteOnly,
                 eventFilterName = state.eventFilterName,
+                eventKindFilter = state.eventKindFilter,
                 facetFilterMode = state.facetFilterMode,
                 facetFilterKey = state.facetFilterKey,
                 sortMode = state.sortMode,

@@ -185,6 +185,10 @@ data class NavigationConfig(
         const val PLACE = "place"
         const val REGION = "region"
         const val EVENT = "event"
+        const val EVENT_TRIP = "event_trip"
+        const val EVENT_SHOW = "event_show"
+        const val EVENT_MOVIE = "event_movie"
+        const val EVENT_GAME = "event_game"
         const val EVENT_SOURCE = "event_source"
         const val EVENT_RATING = "event_rating"
         const val EVENT_DESTINATION = "event_destination"
@@ -216,6 +220,10 @@ data class NavigationConfig(
             PLACE,
             REGION,
             EVENT,
+            EVENT_TRIP,
+            EVENT_SHOW,
+            EVENT_MOVIE,
+            EVENT_GAME,
             EVENT_SOURCE,
             EVENT_RATING,
             EVENT_DESTINATION,

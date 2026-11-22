@@ -195,12 +195,14 @@ fun SettingsScreen(
                 val selectedTabs = orderedTabs
                 val eventFieldGroups = listOf(
                     Pair(EventKind.Trip, listOf(
+                        NavigationConfig.EVENT_TRIP to R.string.event_kind_trip,
                         NavigationConfig.EVENT_DESTINATION to R.string.nav_event_destination,
                         NavigationConfig.EVENT_TRANSPORT to R.string.nav_event_transport,
                         NavigationConfig.EVENT_COMPANIONS to R.string.nav_event_companions,
                         NavigationConfig.EVENT_RATING to R.string.nav_event_rating,
                     )),
                     Pair(EventKind.Show, listOf(
+                        NavigationConfig.EVENT_SHOW to R.string.event_kind_show,
                         NavigationConfig.EVENT_CITY to R.string.nav_event_city,
                         NavigationConfig.EVENT_VENUE to R.string.nav_event_venue,
                         NavigationConfig.EVENT_SHOW_TYPE to R.string.nav_event_show_type,
@@ -209,6 +211,7 @@ fun SettingsScreen(
                         NavigationConfig.EVENT_RATING to R.string.nav_event_rating,
                     )),
                     Pair(EventKind.Movie, listOf(
+                        NavigationConfig.EVENT_MOVIE to R.string.event_kind_movie,
                         NavigationConfig.EVENT_SOURCE to R.string.nav_event_source,
                         NavigationConfig.EVENT_CREATOR to R.string.nav_event_creator,
                         NavigationConfig.EVENT_DIRECTOR to R.string.nav_event_director,
@@ -218,6 +221,7 @@ fun SettingsScreen(
                         NavigationConfig.EVENT_RATING to R.string.nav_event_rating,
                     )),
                     Pair(EventKind.Game, listOf(
+                        NavigationConfig.EVENT_GAME to R.string.event_kind_game,
                         NavigationConfig.EVENT_PLATFORM to R.string.nav_event_platform,
                         NavigationConfig.EVENT_DEVELOPER to R.string.nav_event_developer,
                         NavigationConfig.EVENT_GENRES to R.string.nav_event_genres,
@@ -424,8 +428,16 @@ fun SettingsScreen(
                                     )
                                     Spacer(Modifier.width(10.dp))
                                     Text(
-                                        text = "${stringResource(kind.label)} · " +
-                                            stringResource(label),
+                                        text = when (key) {
+                                            NavigationConfig.EVENT_TRIP,
+                                            NavigationConfig.EVENT_SHOW,
+                                            NavigationConfig.EVENT_MOVIE,
+                                            NavigationConfig.EVENT_GAME,
+                                            -> stringResource(label)
+
+                                            else -> "${stringResource(kind.label)} · " +
+                                                stringResource(label)
+                                        },
                                         modifier = Modifier.weight(1f),
                                     )
                                     Checkbox(
@@ -812,6 +824,10 @@ private fun navLabel(key: String): String {
         NavigationConfig.PLACE -> stringResource(R.string.nav_place)
         NavigationConfig.REGION -> stringResource(R.string.nav_region)
         NavigationConfig.EVENT -> stringResource(R.string.nav_event)
+        NavigationConfig.EVENT_TRIP -> stringResource(R.string.event_kind_trip)
+        NavigationConfig.EVENT_SHOW -> stringResource(R.string.event_kind_show)
+        NavigationConfig.EVENT_MOVIE -> stringResource(R.string.event_kind_movie)
+        NavigationConfig.EVENT_GAME -> stringResource(R.string.event_kind_game)
         NavigationConfig.EVENT_SOURCE -> stringResource(EventKind.Movie.label) + " · " + stringResource(R.string.nav_event_source)
         NavigationConfig.EVENT_RATING -> stringResource(R.string.nav_event_rating)
         NavigationConfig.EVENT_DESTINATION -> stringResource(EventKind.Trip.label) + " · " + stringResource(R.string.nav_event_destination)

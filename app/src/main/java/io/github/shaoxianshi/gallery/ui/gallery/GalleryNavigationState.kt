@@ -33,6 +33,7 @@ internal class GalleryNavigationState(
     var placeOnly by mutableStateOf(false)
     var favoriteOnly by mutableStateOf(false)
     var eventFilterName by mutableStateOf<String?>(null)
+    var eventKindFilterName by mutableStateOf<String?>(null)
     var facetFilterModeName by mutableStateOf<String?>(null)
     var facetFilterKey by mutableStateOf<String?>(null)
     var selectedGroupModeName by mutableStateOf(initialSelectedGroupModeName)
@@ -67,6 +68,7 @@ internal class GalleryNavigationState(
             favoriteOnly = favoriteOnly,
             placeOnly = placeOnly,
             eventFilterName = eventFilterName,
+            eventKindFilterName = eventKindFilterName,
             facetFilterModeName = facetFilterModeName,
             facetFilterKey = facetFilterKey,
             selectedGroupModeName = selectedGroupModeName,
@@ -100,6 +102,7 @@ internal class GalleryNavigationState(
         favoriteOnly = level.favoriteOnly
         placeOnly = level.placeOnly
         eventFilterName = level.eventFilterName
+        eventKindFilterName = level.eventKindFilterName
         facetFilterModeName = level.facetFilterModeName
         facetFilterKey = level.facetFilterKey
         selectedGroupModeName = level.selectedGroupModeName
@@ -138,6 +141,7 @@ internal class GalleryNavigationState(
         when (item.page) {
             Page.Calendar -> {
                 returnToCalendarOnBack = false
+                eventKindFilterName = null
                 pageName = Page.Calendar.name
             }
             Page.Photos -> {
@@ -146,6 +150,7 @@ internal class GalleryNavigationState(
                 favoriteOnly = false
                 clearGroupFilter()
                 item.group?.let { groupIndex = it.ordinal }
+                eventKindFilterName = item.eventKind?.id
                 kindFilter = MediaKind.All
                 placeOnly = false
                 folderFilter = null
@@ -161,6 +166,7 @@ internal class GalleryNavigationState(
 
     fun openCalendarDay(day: LocalDate, pushLevel: () -> Unit) {
         clearGroupFilter()
+        eventKindFilterName = null
         pushLevel()
         pageName = Page.Photos.name
         favoriteOnly = false
@@ -223,6 +229,7 @@ internal class GalleryNavigationState(
                             it.groupIndex.toString(),
                             it.selectedGroupModeName.orEmpty(),
                             it.selectedGroupKey.orEmpty(),
+                            it.eventKindFilterName.orEmpty(),
                         )
                     },
                     restore = {
@@ -232,7 +239,9 @@ internal class GalleryNavigationState(
                             initialGroupIndex = it[2].toIntOrNull() ?: 0,
                             initialSelectedGroupModeName = it[3].ifBlank { null },
                             initialSelectedGroupKey = it[4].ifBlank { null },
-                        )
+                        ).also { restored ->
+                            restored.eventKindFilterName = it.getOrNull(5)?.ifBlank { null }
+                        }
                     },
                 ),
             ) { GalleryNavigationState() }

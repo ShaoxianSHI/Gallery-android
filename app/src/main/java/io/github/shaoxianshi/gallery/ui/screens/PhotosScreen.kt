@@ -95,6 +95,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil3.ImageLoader
+import io.github.shaoxianshi.gallery.core.data.events.EventKind
 import io.github.shaoxianshi.gallery.core.data.saf.LibraryProbe
 import io.github.shaoxianshi.gallery.core.data.saf.ScannedPhoto
 import io.github.shaoxianshi.gallery.core.data.settings.NavigationConfig
@@ -131,6 +132,7 @@ internal fun PhotosScreen(
     placeOnly: Boolean,
     favoriteOnly: Boolean,
     eventFilterName: String?,
+    eventKindFilter: EventKind?,
     facetFilterMode: GroupMode?,
     facetFilterKey: String?,
     sortMode: PhotoSort,
@@ -204,6 +206,7 @@ internal fun PhotosScreen(
         placeOnly,
         favoriteOnly,
         eventFilterName,
+        eventKindFilter,
         facetFilterMode,
         facetFilterKey,
     ) {
@@ -217,6 +220,10 @@ internal fun PhotosScreen(
                 (
                     eventFilterName == null ||
                         photoMatchesEventName(photo, eventFilterName)
+                    ) &&
+                (
+                    eventKindFilter == null ||
+                        photoHasEventOfKind(photo, eventKindFilter, events)
                     ) &&
                 (
                     facetFilterMode == null ||
@@ -301,7 +308,7 @@ internal fun PhotosScreen(
                 .toList()
                 .sortedBy { it.first }
 
-            GroupMode.Event -> multiGroup { eventGroupKeysOf(it) }
+            GroupMode.Event -> multiGroup { eventGroupKeysOf(it, eventKindFilter, events) }
 
             GroupMode.EventSource -> multiGroup { eventFieldKeysOf(it, "source", events) }
 

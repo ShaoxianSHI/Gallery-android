@@ -248,9 +248,20 @@ fun GalleryApp() {
         page == Page.Calendar -> NavigationConfig.CALENDAR
         page == Page.Photos && nav.levelStack.any { it.pageName == Page.Calendar.name } ->
             NavigationConfig.CALENDAR
-        page == Page.Photos -> NavItem.entries.firstOrNull {
-            it.group == GroupMode.entries[nav.groupIndex] && it.key in navConfig.tabs
-        }?.key
+        page == Page.Photos -> {
+            val kind = nav.eventKindFilterName
+            if (kind != null) {
+                NavItem.entries.firstOrNull {
+                    it.eventKind?.id == kind && it.key in navConfig.tabs
+                }?.key
+            } else {
+                NavItem.entries.firstOrNull {
+                    it.eventKind == null &&
+                        it.group == GroupMode.entries[nav.groupIndex] &&
+                        it.key in navConfig.tabs
+                }?.key
+            }
+        }
 
         else -> null
     }
@@ -565,7 +576,13 @@ fun GalleryApp() {
         if (!navConfigLoaded) return@LaunchedEffect
         if (page == Page.Photos && navItems.isNotEmpty() && !nav.temporaryLevel) {
             val current = GroupMode.entries[nav.groupIndex]
-            if (navItems.none { it.group == current }) {
+            val kind = nav.eventKindFilterName
+            val available = if (kind != null) {
+                navItems.any { it.eventKind?.id == kind }
+            } else {
+                navItems.any { it.group == current }
+            }
+            if (!available) {
                 nav.selectNavItem(navItems.first())
             }
         }
@@ -703,6 +720,9 @@ fun GalleryApp() {
                 placeOnly = nav.placeOnly,
                 favoriteOnly = nav.favoriteOnly,
                 eventFilterName = nav.eventFilterName,
+                eventKindFilter = nav.eventKindFilterName?.let { id ->
+                    EventKind.entries.firstOrNull { it.id == id }
+                },
                 facetFilterMode = nav.facetFilterModeName?.let { GroupMode.valueOf(it) },
                 facetFilterKey = nav.facetFilterKey,
                 sortMode = PhotoSort.entries[nav.sortIndex],

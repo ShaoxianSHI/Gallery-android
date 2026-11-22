@@ -7,6 +7,12 @@ import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.CalendarToday
 import androidx.compose.material.icons.filled.CameraAlt
 import androidx.compose.material.icons.filled.Celebration
+import androidx.compose.material.icons.filled.FlightTakeoff
+import androidx.compose.material.icons.filled.Movie
+import androidx.compose.material.icons.filled.SportsEsports
+import androidx.compose.material.icons.filled.TheaterComedy
+import androidx.compose.material.icons.filled.Groups
+import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.Description
 import androidx.compose.material.icons.filled.Folder
@@ -19,6 +25,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import io.github.shaoxianshi.gallery.R
 import io.github.shaoxianshi.gallery.core.collation.PinyinKey
 import io.github.shaoxianshi.gallery.core.data.events.EventDraft
+import io.github.shaoxianshi.gallery.core.data.events.EventKind
 import io.github.shaoxianshi.gallery.core.data.index.EventEntity
 import io.github.shaoxianshi.gallery.core.data.saf.ScannedPhoto
 import io.github.shaoxianshi.gallery.core.data.saf.displayTime
@@ -51,6 +58,7 @@ internal data class PhotoLevel(
     val favoriteOnly: Boolean,
     val placeOnly: Boolean,
     val eventFilterName: String?,
+    val eventKindFilterName: String?,
     val facetFilterModeName: String?,
     val facetFilterKey: String?,
     val selectedGroupModeName: String?,
@@ -70,6 +78,7 @@ internal enum class NavItem(
     val key: String,
     val page: Page,
     val group: GroupMode?,
+    val eventKind: EventKind? = null,
 ) {
     All(R.string.nav_all, Icons.Default.PhotoLibrary, NavigationConfig.ALL, Page.Photos, GroupMode.None),
     Date(R.string.nav_date, Icons.Default.CalendarToday, NavigationConfig.DATE, Page.Photos, GroupMode.Date),
@@ -80,6 +89,10 @@ internal enum class NavItem(
     Place(R.string.nav_place, Icons.Default.Place, NavigationConfig.PLACE, Page.Photos, GroupMode.Place),
     Region(R.string.nav_region, Icons.Default.Public, NavigationConfig.REGION, Page.Photos, GroupMode.Region),
     Event(R.string.nav_event, Icons.Default.Celebration, NavigationConfig.EVENT, Page.Photos, GroupMode.Event),
+    EventTrip(R.string.event_kind_trip, Icons.Default.FlightTakeoff, NavigationConfig.EVENT_TRIP, Page.Photos, GroupMode.Event, EventKind.Trip),
+    EventShow(R.string.event_kind_show, Icons.Default.TheaterComedy, NavigationConfig.EVENT_SHOW, Page.Photos, GroupMode.Event, EventKind.Show),
+    EventMovie(R.string.event_kind_movie, Icons.Default.Movie, NavigationConfig.EVENT_MOVIE, Page.Photos, GroupMode.Event, EventKind.Movie),
+    EventGame(R.string.event_kind_game, Icons.Default.SportsEsports, NavigationConfig.EVENT_GAME, Page.Photos, GroupMode.Event, EventKind.Game),
     EventSource(R.string.nav_event_source, Icons.Default.Description, NavigationConfig.EVENT_SOURCE, Page.Photos, GroupMode.EventSource),
     EventRating(R.string.nav_event_rating, Icons.Default.Star, NavigationConfig.EVENT_RATING, Page.Photos, GroupMode.EventRating),
     EventDestination(R.string.nav_event_destination, Icons.Default.Place, NavigationConfig.EVENT_DESTINATION, Page.Photos, GroupMode.EventDestination),
@@ -89,11 +102,11 @@ internal enum class NavItem(
     EventCompanions(R.string.nav_event_companions, Icons.Default.Description, NavigationConfig.EVENT_COMPANIONS, Page.Photos, GroupMode.EventCompanions),
     EventCity(R.string.nav_event_city, Icons.Default.Description, NavigationConfig.EVENT_CITY, Page.Photos, GroupMode.EventCity),
     EventVenue(R.string.nav_event_venue, Icons.Default.Description, NavigationConfig.EVENT_VENUE, Page.Photos, GroupMode.EventVenue),
-    EventArtist(R.string.nav_event_artist, Icons.Default.Description, NavigationConfig.EVENT_ARTIST, Page.Photos, GroupMode.EventArtist),
+    EventArtist(R.string.nav_event_artist, Icons.Default.Person, NavigationConfig.EVENT_ARTIST, Page.Photos, GroupMode.EventArtist),
     EventGuests(R.string.nav_event_guests, Icons.Default.Description, NavigationConfig.EVENT_GUESTS, Page.Photos, GroupMode.EventGuests),
     EventCreator(R.string.nav_event_creator, Icons.Default.Description, NavigationConfig.EVENT_CREATOR, Page.Photos, GroupMode.EventCreator),
     EventDirector(R.string.nav_event_director, Icons.Default.Description, NavigationConfig.EVENT_DIRECTOR, Page.Photos, GroupMode.EventDirector),
-    EventActors(R.string.nav_event_actors, Icons.Default.Description, NavigationConfig.EVENT_ACTORS, Page.Photos, GroupMode.EventActors),
+    EventActors(R.string.nav_event_actors, Icons.Default.Groups, NavigationConfig.EVENT_ACTORS, Page.Photos, GroupMode.EventActors),
     EventLabel(R.string.nav_event_label, Icons.Default.Description, NavigationConfig.EVENT_LABEL, Page.Photos, GroupMode.EventLabel),
     EventTags(R.string.nav_event_tags, Icons.Default.Description, NavigationConfig.EVENT_TAGS, Page.Photos, GroupMode.EventTags),
     EventDeveloper(R.string.nav_event_developer, Icons.Default.Description, NavigationConfig.EVENT_DEVELOPER, Page.Photos, GroupMode.EventDeveloper),
@@ -186,6 +199,35 @@ internal fun eventNamesOf(photo: ScannedPhoto): List<String> {
 
 internal fun eventGroupKeysOf(photo: ScannedPhoto): List<String> {
     return eventNamesOf(photo).ifEmpty { listOf("未分组事件") }
+}
+
+internal fun photoEventEntities(
+    photo: ScannedPhoto,
+    events: List<EventEntity>,
+): List<EventEntity> {
+    val ids = photo.eventIds
+    val names = eventNamesOf(photo).toSet()
+    return events.filter { it.id in ids || it.name in names }
+}
+
+internal fun photoHasEventOfKind(
+    photo: ScannedPhoto,
+    kind: EventKind,
+    events: List<EventEntity>,
+): Boolean {
+    return photoEventEntities(photo, events).any { EventKind.fromId(it.kind) == kind }
+}
+
+internal fun eventGroupKeysOf(
+    photo: ScannedPhoto,
+    kind: EventKind?,
+    events: List<EventEntity>,
+): List<String> {
+    if (kind == null) return eventGroupKeysOf(photo)
+    return photoEventEntities(photo, events)
+        .filter { EventKind.fromId(it.kind) == kind }
+        .map { it.name }
+        .distinct()
 }
 
 internal fun photoMatchesEventName(photo: ScannedPhoto, name: String): Boolean {
