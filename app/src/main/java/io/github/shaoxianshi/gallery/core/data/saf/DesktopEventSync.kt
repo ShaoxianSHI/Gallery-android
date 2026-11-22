@@ -369,8 +369,6 @@ object DesktopEventSync {
 
     private fun assignBindings(db: SQLiteDatabase, desktopId: Long, targets: List<String>) {
         if (targets.isEmpty()) return
-        val placeholders = targets.joinToString(",") { "?" }
-        db.delete("photo_events", "path IN ($placeholders)", targets.toTypedArray())
         insertBindings(db, desktopId, targets)
     }
 

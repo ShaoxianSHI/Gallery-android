@@ -22,6 +22,7 @@ import io.github.shaoxianshi.gallery.R
 import io.github.shaoxianshi.gallery.core.data.saf.ScannedPhoto
 import io.github.shaoxianshi.gallery.core.data.saf.isVideo
 import io.github.shaoxianshi.gallery.core.data.saf.localDate
+import io.github.shaoxianshi.gallery.ui.gallery.eventNamesOf
 import java.time.YearMonth
 import java.util.Locale
 
@@ -243,7 +244,7 @@ fun buildSearchFacetSections(
         )
     }
 
-    val events = photos.distinctValues { it.eventName }
+    val events = photos.flatMap { eventNamesOf(it) }.distinct()
     if (events.isNotEmpty()) {
         sections += SearchFacetSection(
             group = SearchFacetGroup.Event,
@@ -255,7 +256,9 @@ fun buildSearchFacetSections(
                     label = event,
                     icon = Icons.Default.Celebration,
                     matchKey = "event",
-                    matches = { it.eventName.equals(event, ignoreCase = true) },
+                    matches = { photo ->
+                        eventNamesOf(photo).any { it.equals(event, ignoreCase = true) }
+                    },
                 )
             },
         )

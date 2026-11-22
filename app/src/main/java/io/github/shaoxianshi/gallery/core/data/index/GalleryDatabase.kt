@@ -86,6 +86,13 @@ data class PhotoEventEntity(
     val eventId: Long,
 )
 
+/** 一条照片→事件的绑定，带事件名，用于补全多事件归属。 */
+data class PhotoEventBinding(
+    val relPath: String,
+    val eventId: Long,
+    val eventName: String,
+)
+
 fun PhotoEntity.toScannedPhoto(): ScannedPhoto {
     return ScannedPhoto(
         uri = Uri.parse(uri),
@@ -140,6 +147,23 @@ fun ScannedPhoto.withStored(stored: PhotoEntity?): ScannedPhoto {
     )
 }
 
+/** 把当前照片的全部事件绑定补到 [ScannedPhoto] 上。 */
+fun ScannedPhoto.withEventBindings(bindings: List<PhotoEventBinding>): ScannedPhoto {
+    return copy(
+        eventIds = bindings.map { it.eventId }.toSet(),
+        eventNames = bindings.map { it.eventName }.distinct(),
+    )
+}
+
+suspend fun PhotoDao.allWithEvents(): List<ScannedPhoto> {
+    val bindings = eventBindings().groupBy { it.relPath }
+    return all().map { entity ->
+        entity.toScannedPhoto().withEventBindings(
+            bindings[entity.relPath].orEmpty(),
+        )
+    }
+}
+
 /** 补全结果只覆盖读到的字段，读不到的沿用上一轮，避免刷新时元数据被清空。 */
 fun ScannedPhoto.withFallback(previous: ScannedPhoto?): ScannedPhoto {
     if (previous == null) return this
@@ -159,6 +183,8 @@ fun ScannedPhoto.withFallback(previous: ScannedPhoto?): ScannedPhoto {
         favorite = favorite || previous.favorite,
         eventId = eventId ?: previous.eventId,
         eventName = eventName ?: previous.eventName,
+        eventIds = eventIds.ifEmpty { previous.eventIds },
+        eventNames = eventNames.ifEmpty { previous.eventNames },
     )
 }
 
@@ -220,6 +246,12 @@ abstract class PhotoDao {
 
     @Query("DELETE FROM photo_events")
     abstract suspend fun clearPhotoEvents()
+
+    @Query(
+        "SELECT pe.relPath AS relPath, e.id AS eventId, e.name AS eventName " +
+            "FROM photo_events pe INNER JOIN events e ON e.id = pe.eventId",
+    )
+    abstract suspend fun eventBindings(): List<PhotoEventBinding>
 
     @Query("UPDATE photos SET eventId = :id, eventName = :name WHERE uri = :uri")
     abstract suspend fun setPhotoEvent(uri: String, id: Long?, name: String?)

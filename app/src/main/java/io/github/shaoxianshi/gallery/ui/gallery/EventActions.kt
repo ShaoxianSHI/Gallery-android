@@ -6,6 +6,7 @@ import io.github.shaoxianshi.gallery.R
 import io.github.shaoxianshi.gallery.core.data.events.EventDraft
 import io.github.shaoxianshi.gallery.core.data.index.EventEntity
 import io.github.shaoxianshi.gallery.core.data.index.PhotoDao
+import io.github.shaoxianshi.gallery.core.data.index.withEventBindings
 import io.github.shaoxianshi.gallery.core.data.index.withStored
 import io.github.shaoxianshi.gallery.core.data.saf.DesktopEventSync
 import io.github.shaoxianshi.gallery.core.data.saf.ScannedPhoto
@@ -79,15 +80,29 @@ internal class EventActions(
     }
 
     fun assign(targets: List<ScannedPhoto>, event: EventEntity, onSuccess: () -> Unit = {}) {
+        assignMany(targets, listOf(event), onSuccess)
+    }
+
+    fun assignMany(
+        targets: List<ScannedPhoto>,
+        events: List<EventEntity>,
+        onSuccess: () -> Unit = {},
+    ) {
+        if (events.isEmpty()) return
         write(
             operation = {
-                DesktopEventSync.assign(
-                    context = context,
-                    treeUri = Uri.parse(libraryUri()),
-                    dao = photoDao,
-                    event = event,
-                    targets = targets.map { it.relPath },
-                )
+                var failure: String? = null
+                events.forEach { event ->
+                    val status = DesktopEventSync.assign(
+                        context = context,
+                        treeUri = Uri.parse(libraryUri()),
+                        dao = photoDao,
+                        event = event,
+                        targets = targets.map { it.relPath },
+                    )
+                    if (!status.ok) failure = status.error
+                }
+                DesktopEventSync.Status(error = failure)
             },
             successToast = R.string.event_saved,
             onSuccess = onSuccess,
@@ -95,6 +110,15 @@ internal class EventActions(
     }
 
     fun setCover(event: EventEntity, photoUri: String, onSuccess: () -> Unit = {}) {
+        setCoverMany(listOf(event), photoUri, onSuccess)
+    }
+
+    fun setCoverMany(
+        events: List<EventEntity>,
+        photoUri: String,
+        onSuccess: () -> Unit = {},
+    ) {
+        if (events.isEmpty()) return
         val relPath = photos().firstOrNull { it.uri.toString() == photoUri }?.relPath
         if (relPath == null) {
             onToast(R.string.event_sync_failed)
@@ -102,13 +126,18 @@ internal class EventActions(
         }
         write(
             operation = {
-                DesktopEventSync.setCover(
-                    context = context,
-                    treeUri = Uri.parse(libraryUri()),
-                    dao = photoDao,
-                    event = event,
-                    relPath = relPath,
-                )
+                var failure: String? = null
+                events.forEach { event ->
+                    val status = DesktopEventSync.setCover(
+                        context = context,
+                        treeUri = Uri.parse(libraryUri()),
+                        dao = photoDao,
+                        event = event,
+                        relPath = relPath,
+                    )
+                    if (!status.ok) failure = status.error
+                }
+                DesktopEventSync.Status(error = failure)
             },
             successToast = R.string.event_cover_done,
             onSuccess = onSuccess,
@@ -121,15 +150,29 @@ internal class EventActions(
         event: EventEntity,
         onSuccess: () -> Unit = {},
     ) {
+        leaveMany(targets, listOf(event), onSuccess)
+    }
+
+    fun leaveMany(
+        targets: List<ScannedPhoto>,
+        events: List<EventEntity>,
+        onSuccess: () -> Unit = {},
+    ) {
+        if (events.isEmpty()) return
         write(
             operation = {
-                DesktopEventSync.leave(
-                    context = context,
-                    treeUri = Uri.parse(libraryUri()),
-                    dao = photoDao,
-                    event = event,
-                    targets = targets.map { it.relPath },
-                )
+                var failure: String? = null
+                events.forEach { event ->
+                    val status = DesktopEventSync.leave(
+                        context = context,
+                        treeUri = Uri.parse(libraryUri()),
+                        dao = photoDao,
+                        event = event,
+                        targets = targets.map { it.relPath },
+                    )
+                    if (!status.ok) failure = status.error
+                }
+                DesktopEventSync.Status(error = failure)
             },
             successToast = R.string.event_left,
             onSuccess = onSuccess,
@@ -174,9 +217,14 @@ internal class EventActions(
         val stored = withContext(Dispatchers.IO) {
             photoDao.all().associateBy { it.uri }
         }
-        onPhotos(photos().map { it.withStored(stored[it.uri.toString()]) })
-        onViewerPhotos(
-            viewerPhotos().map { it.withStored(stored[it.uri.toString()]) },
-        )
+        val bindings = withContext(Dispatchers.IO) {
+            photoDao.eventBindings().groupBy { it.relPath }
+        }
+        fun ScannedPhoto.refreshed(): ScannedPhoto {
+            return withStored(stored[uri.toString()])
+                .withEventBindings(bindings[relPath].orEmpty())
+        }
+        onPhotos(photos().map { it.refreshed() })
+        onViewerPhotos(viewerPhotos().map { it.refreshed() })
     }
 }

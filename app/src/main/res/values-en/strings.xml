@@ -272,6 +272,11 @@
     <string name="groups_selected">%1$d groups</string>
     <string name="event_none">No events yet</string>
     <string name="event_choose">Choose event</string>
+    <string name="event_back">Back</string>
+    <string name="event_kind_choose">Choose event type</string>
+    <string name="event_assign_confirm">Assign</string>
+    <string name="event_cover_confirm">Set cover</string>
+    <string name="event_leave_confirm">Remove</string>
     <string name="drawer_section_organize">Organize</string>
     <string name="drawer_section_display">Display</string>
     <string name="drawer_section_library">Library</string>

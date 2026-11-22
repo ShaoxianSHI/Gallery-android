@@ -75,7 +75,7 @@ internal class GalleryPageActions(
     val onEditEventGroup: (GroupMode, String) -> Unit,
     val onSetEventCoverGroup: (GroupMode, String) -> Unit,
     val onEditEventGroups: (GroupMode, Set<String>) -> Unit,
-    val onSetEventCover: (EventEntity, String) -> Unit,
+    val onSetEventCover: (List<EventEntity>, String) -> Unit,
     val onBackToGroups: () -> Unit,
     val onOpenPhoto: (List<ScannedPhoto>, Int) -> Unit,
     val onRenamePhoto: (ScannedPhoto) -> Unit,
@@ -85,7 +85,7 @@ internal class GalleryPageActions(
     val onAssignEvent: (List<ScannedPhoto>) -> Unit,
     val onMoveMany: (List<ScannedPhoto>, String) -> Unit,
     val onCopyMany: (List<ScannedPhoto>, String) -> Unit,
-    val onLeaveEventPhotos: (GroupMode, String, List<ScannedPhoto>) -> Unit,
+    val onLeaveEvents: (List<ScannedPhoto>, List<EventEntity>) -> Unit,
     val onClearEventCoverGroup: (GroupMode, String) -> Unit,
     val onScan: () -> Unit,
     val onOpenFolder: (String) -> Unit,
@@ -163,7 +163,7 @@ internal fun GalleryPageRouter(
                 albumOptions = state.albumOptions,
                 onMoveMany = actions.onMoveMany,
                 onCopyMany = actions.onCopyMany,
-                onLeaveEventPhotos = actions.onLeaveEventPhotos,
+                onLeaveEvents = actions.onLeaveEvents,
                 onClearEventCoverGroup = actions.onClearEventCoverGroup,
                 onScan = actions.onScan,
                 onNewAlbum = actions.onNewAlbum,
@@ -200,7 +200,7 @@ internal fun GalleryPageRouter(
                         (state.dateFilter == null || photo.localDate() == state.dateFilter) &&
                         (
                             state.eventFilterName == null ||
-                                (photo.eventName ?: "未分组事件") == state.eventFilterName
+                                photoMatchesEventName(photo, state.eventFilterName)
                             ) &&
                         (
                             state.facetFilterMode == null ||
@@ -209,6 +209,7 @@ internal fun GalleryPageRouter(
                                     photo,
                                     state.facetFilterMode,
                                     state.facetFilterKey.orEmpty(),
+                                    state.events,
                                 )
                             )
                 },

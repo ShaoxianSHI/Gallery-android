@@ -129,7 +129,7 @@ private fun openInMap(
 @Composable
 internal fun PhotoInfoScreen(
     photo: ScannedPhoto,
-    event: EventEntity? = null,
+    events: List<EventEntity> = emptyList(),
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
@@ -181,19 +181,25 @@ internal fun PhotoInfoScreen(
             stringResource(R.string.info_owner),
             owner ?: stringResource(R.string.info_owner_camera),
         )
-        event?.let {
-            InfoRow(stringResource(R.string.info_event), it.name)
+        if (events.isNotEmpty()) {
+            InfoRow(
+                stringResource(R.string.info_event),
+                events.joinToString("、") { it.name },
+            )
             InfoRow(
                 stringResource(R.string.info_event_kind),
-                stringResource(EventKind.fromId(it.kind).label),
+                events.map { stringResource(EventKind.fromId(it.kind).label) }
+                    .distinct()
+                    .joinToString("、"),
             )
-            it.startedOn?.takeIf { value -> value.isNotBlank() }?.let { value ->
+            val primary = events.first()
+            primary.startedOn?.takeIf { value -> value.isNotBlank() }?.let { value ->
                 InfoRow(stringResource(R.string.event_started_on), value)
             }
-            it.endedOn?.takeIf { value -> value.isNotBlank() }?.let { value ->
+            primary.endedOn?.takeIf { value -> value.isNotBlank() }?.let { value ->
                 InfoRow(stringResource(R.string.event_ended_on), value)
             }
-            it.note?.takeIf { value -> value.isNotBlank() }?.let { value ->
+            primary.note?.takeIf { value -> value.isNotBlank() }?.let { value ->
                 InfoRow(stringResource(R.string.event_note), value)
             }
         }

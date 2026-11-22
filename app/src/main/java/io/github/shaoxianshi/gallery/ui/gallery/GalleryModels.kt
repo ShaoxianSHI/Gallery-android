@@ -18,6 +18,7 @@ import androidx.compose.material.icons.filled.Search
 import androidx.compose.ui.graphics.vector.ImageVector
 import io.github.shaoxianshi.gallery.R
 import io.github.shaoxianshi.gallery.core.collation.PinyinKey
+import io.github.shaoxianshi.gallery.core.data.events.EventDraft
 import io.github.shaoxianshi.gallery.core.data.index.EventEntity
 import io.github.shaoxianshi.gallery.core.data.saf.ScannedPhoto
 import io.github.shaoxianshi.gallery.core.data.saf.displayTime
@@ -152,6 +153,69 @@ internal enum class MediaKind { All, Images, Videos }
 
 internal enum class GroupLayout { Sections, Groups }
 
+/** 事件字段分组对应的 EventDraft 字段 id。 */
+internal val GroupMode.eventFieldId: String?
+    get() = when (this) {
+        GroupMode.EventSource -> "source"
+        GroupMode.EventRating -> "rating"
+        GroupMode.EventDestination -> "destination"
+        GroupMode.EventShowType -> "show_type"
+        GroupMode.EventPlatform -> "platform"
+        GroupMode.EventTransport -> "transport"
+        GroupMode.EventCompanions -> "companions"
+        GroupMode.EventCity -> "city"
+        GroupMode.EventVenue -> "venue"
+        GroupMode.EventArtist -> "artist"
+        GroupMode.EventGuests -> "guests"
+        GroupMode.EventCreator -> "creator"
+        GroupMode.EventDirector -> "director"
+        GroupMode.EventActors -> "actors"
+        GroupMode.EventLabel -> "label"
+        GroupMode.EventTags -> "tags"
+        GroupMode.EventDeveloper -> "developer"
+        GroupMode.EventGenres -> "genres"
+        GroupMode.EventGameStatus -> "status"
+        else -> null
+    }
+
+internal fun eventNamesOf(photo: ScannedPhoto): List<String> {
+    val names = photo.eventNames.filter { it.isNotBlank() }.distinct()
+    if (names.isNotEmpty()) return names
+    return listOfNotNull(photo.eventName?.takeIf { it.isNotBlank() })
+}
+
+internal fun eventGroupKeysOf(photo: ScannedPhoto): List<String> {
+    return eventNamesOf(photo).ifEmpty { listOf("未分组事件") }
+}
+
+internal fun photoMatchesEventName(photo: ScannedPhoto, name: String): Boolean {
+    return if (name == "未分组事件") {
+        eventNamesOf(photo).isEmpty()
+    } else {
+        eventNamesOf(photo).any { it == name }
+    }
+}
+
+internal fun photoHasEvent(photo: ScannedPhoto): Boolean {
+    return photo.eventIds.isNotEmpty() || !photo.eventName.isNullOrBlank()
+}
+
+internal fun eventFieldKeysOf(
+    photo: ScannedPhoto,
+    field: String,
+    events: List<EventEntity>,
+): List<String> {
+    val bound = if (photo.eventIds.isNotEmpty()) {
+        events.filter { it.id in photo.eventIds }
+    } else {
+        events.filter { it.name == photo.eventName }
+    }
+    val values = bound.mapNotNull { event ->
+        EventDraft.fromEntity(event).field(field).takeIf { it.isNotBlank() }
+    }.distinct()
+    return values.ifEmpty { listOf("未分组事件") }
+}
+
 internal fun groupKeyOf(photo: ScannedPhoto, mode: GroupMode): String {
     return when (mode) {
         GroupMode.None -> ""
@@ -189,8 +253,19 @@ internal fun groupKeyOf(photo: ScannedPhoto, mode: GroupMode): String {
     }
 }
 
-internal fun photoMatchesGroup(photo: ScannedPhoto, mode: GroupMode, key: String): Boolean {
-    return mode == GroupMode.None || groupKeyOf(photo, mode) == key
+internal fun photoMatchesGroup(
+    photo: ScannedPhoto,
+    mode: GroupMode,
+    key: String,
+    events: List<EventEntity> = emptyList(),
+): Boolean {
+    if (mode == GroupMode.None) return true
+    if (mode == GroupMode.Event) return photoMatchesEventName(photo, key)
+    val field = mode.eventFieldId
+    if (field != null && events.isNotEmpty()) {
+        return eventFieldKeysOf(photo, field, events).contains(key)
+    }
+    return groupKeyOf(photo, mode) == key
 }
 
 internal fun isUnknownGroupKey(mode: GroupMode, key: String): Boolean {

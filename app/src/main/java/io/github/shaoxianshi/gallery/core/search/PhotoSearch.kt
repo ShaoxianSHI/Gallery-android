@@ -73,7 +73,9 @@ object PhotoSearch {
 
             "无相机", "nocamera" -> { photo -> photo.camera.isNullOrBlank() }
             "无镜头", "nolens" -> { photo -> photo.lens.isNullOrBlank() }
-            "无事件", "noevent" -> { photo -> photo.eventName.isNullOrBlank() }
+            "无事件", "noevent" -> { photo ->
+                photo.eventIds.isEmpty() && photo.eventName.isNullOrBlank()
+            }
             else -> null
         }
     }
@@ -114,7 +116,10 @@ object PhotoSearch {
             }
 
             "事件", "event" -> { photo ->
-                photo.eventName?.contains(value, ignoreCase = true) == true
+                val names = photo.eventNames.ifEmpty {
+                    listOfNotNull(photo.eventName)
+                }
+                names.any { it.contains(value, ignoreCase = true) }
             }
 
             "大小", "size" -> sizeCondition(value)

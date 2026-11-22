@@ -29,7 +29,7 @@ internal fun PhotoViewerOverlay(
     onRename: (ScannedPhoto, String) -> Unit,
     onToggleFavorite: (ScannedPhoto) -> Unit,
     onAssignEvent: (ScannedPhoto) -> Unit,
-    onSetEventCover: (EventEntity, String) -> Unit,
+    onSetEventCover: (List<EventEntity>, String) -> Unit,
     viewerActions: List<UiAction>,
     viewerPlacements: Map<String, String>,
     onCopyToAlbum: (ScannedPhoto, String) -> Unit,

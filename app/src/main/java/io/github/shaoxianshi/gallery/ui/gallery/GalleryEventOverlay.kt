@@ -3,6 +3,7 @@ package io.github.shaoxianshi.gallery.ui.gallery
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import io.github.shaoxianshi.gallery.core.data.events.EventDraft
+import io.github.shaoxianshi.gallery.core.data.events.EventKind
 import io.github.shaoxianshi.gallery.core.data.index.EventEntity
 import io.github.shaoxianshi.gallery.core.data.saf.ScannedPhoto
 import io.github.shaoxianshi.gallery.ui.dialogs.AssignEventDialog
@@ -14,6 +15,7 @@ import io.github.shaoxianshi.gallery.ui.dialogs.NewEventDialog
 @Composable
 internal fun GalleryEventOverlay(
     showNewEvent: Boolean,
+    newEventKind: EventKind,
     currentTargets: () -> List<ScannedPhoto>,
     titlePrefill: String,
     showEditEvents: Boolean,
@@ -27,8 +29,8 @@ internal fun GalleryEventOverlay(
     onDeleteEvent: (EventEntity) -> Unit,
     onDismissEditingEvent: () -> Unit,
     onSaveEvent: (EventEntity, EventDraft) -> Unit,
-    onAssign: (List<ScannedPhoto>, EventEntity) -> Unit,
-    onNewEventFromAssign: () -> Unit,
+    onAssign: (List<ScannedPhoto>, List<EventEntity>) -> Unit,
+    onNewEventFromAssign: (EventKind) -> Unit,
     onDismissAssign: () -> Unit,
 ) {
     if (showNewEvent) {
@@ -36,6 +38,7 @@ internal fun GalleryEventOverlay(
         NewEventDialog(
             targets = targets,
             titlePrefill = titlePrefill,
+            kind = newEventKind,
             onDismiss = onDismissNew,
             onSave = { draft -> onSaveNew(draft, targets) },
         )
@@ -61,7 +64,7 @@ internal fun GalleryEventOverlay(
     assignTargets?.takeIf { !showNewEvent }?.let { targets ->
         AssignEventDialog(
             events = events,
-            onAssign = { event -> onAssign(targets, event) },
+            onAssign = { selected -> onAssign(targets, selected) },
             onNewEvent = onNewEventFromAssign,
             onDismiss = onDismissAssign,
         )

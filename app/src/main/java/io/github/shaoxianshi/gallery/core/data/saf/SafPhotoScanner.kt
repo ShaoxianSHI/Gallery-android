@@ -40,6 +40,9 @@ data class ScannedPhoto(
     val favorite: Boolean = false,
     val eventId: Long? = null,
     val eventName: String? = null,
+    /** 当前照片所属的全部事件；桌面 events.db 是多对多。 */
+    val eventIds: Set<Long> = emptySet(),
+    val eventNames: List<String> = emptyList(),
 )
 
 /** 有 EXIF 拍摄时间就用它；没有就退回文件修改时间。 */

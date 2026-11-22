@@ -4,6 +4,8 @@ import io.github.shaoxianshi.gallery.R
 import io.github.shaoxianshi.gallery.ui.components.GroupCard
 import io.github.shaoxianshi.gallery.ui.components.PhotosTopBar
 import io.github.shaoxianshi.gallery.ui.dialogs.GridColumnsDialog
+import io.github.shaoxianshi.gallery.ui.dialogs.LeaveEventsDialog
+import io.github.shaoxianshi.gallery.ui.dialogs.SetEventCoverDialog
 import io.github.shaoxianshi.gallery.ui.dialogs.SortDialog
 import io.github.shaoxianshi.gallery.ui.gallery.*
 import android.content.Context
@@ -92,7 +94,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil3.ImageLoader
 import io.github.shaoxianshi.gallery.core.data.saf.LibraryProbe
-import io.github.shaoxianshi.gallery.core.data.events.EventDraft
 import io.github.shaoxianshi.gallery.core.data.saf.ScannedPhoto
 import io.github.shaoxianshi.gallery.core.data.settings.NavigationConfig
 import io.github.shaoxianshi.gallery.core.data.saf.isVideo
@@ -159,7 +160,7 @@ internal fun PhotosScreen(
     onEditEventGroup: (GroupMode, String) -> Unit,
     onSetEventCoverGroup: (GroupMode, String) -> Unit,
     onEditEventGroups: (GroupMode, Set<String>) -> Unit,
-    onSetEventCover: (EventEntity, String) -> Unit,
+    onSetEventCover: (List<EventEntity>, String) -> Unit,
     onBackToGroups: () -> Unit,
     onOpenPhoto: (List<ScannedPhoto>, Int) -> Unit,
     onRenamePhoto: (ScannedPhoto) -> Unit,
@@ -170,7 +171,7 @@ internal fun PhotosScreen(
     albumOptions: List<String>,
     onMoveMany: (List<ScannedPhoto>, String) -> Unit,
     onCopyMany: (List<ScannedPhoto>, String) -> Unit,
-    onLeaveEventPhotos: (GroupMode, String, List<ScannedPhoto>) -> Unit,
+    onLeaveEvents: (List<ScannedPhoto>, List<EventEntity>) -> Unit,
     onClearEventCoverGroup: (GroupMode, String) -> Unit,
     onScan: () -> Unit,
     onNewAlbum: (String) -> Unit,
@@ -186,12 +187,7 @@ internal fun PhotosScreen(
     var sortDialogOpen by remember { mutableStateOf(false) }
     var albumTransfer by remember { mutableStateOf<AlbumTransfer?>(null) }
     var coverTarget by remember { mutableStateOf<ScannedPhoto?>(null) }
-    fun eventFieldKey(photo: ScannedPhoto, field: String): String {
-        val event = events.firstOrNull { it.id == photo.eventId }
-            ?: events.firstOrNull { it.name == photo.eventName }
-        val value = event?.let { EventDraft.fromEntity(it).field(field) }.orEmpty()
-        return value.ifBlank { "未分组事件" }
-    }
+    var leaveEventTargets by remember { mutableStateOf<List<ScannedPhoto>?>(null) }
     val visiblePhotos = remember(
         events,
         photos,
@@ -215,24 +211,12 @@ internal fun PhotosScreen(
                 (dateFilter == null || photo.localDate() == dateFilter) &&
                 (
                     eventFilterName == null ||
-                        (photo.eventName ?: "未分组事件") == eventFilterName
+                        photoMatchesEventName(photo, eventFilterName)
                     ) &&
                 (
                     facetFilterMode == null ||
                         facetFilterKey == null ||
-                        when (facetFilterMode) {
-                            GroupMode.EventSource ->
-                                eventFieldKey(photo, "source") == facetFilterKey
-                            GroupMode.EventRating ->
-                                eventFieldKey(photo, "rating") == facetFilterKey
-                            GroupMode.EventDestination ->
-                                eventFieldKey(photo, "destination") == facetFilterKey
-                            GroupMode.EventShowType ->
-                                eventFieldKey(photo, "show_type") == facetFilterKey
-                            GroupMode.EventPlatform ->
-                                eventFieldKey(photo, "platform") == facetFilterKey
-                            else -> photoMatchesGroup(photo, facetFilterMode, facetFilterKey)
-                        }
+                        photoMatchesGroup(photo, facetFilterMode, facetFilterKey, events)
                     )
         }
         sortPhotos(filtered, sortMode, sortDescending)
@@ -257,6 +241,17 @@ internal fun PhotosScreen(
         sortDescending,
         events,
     ) {
+        fun multiGroup(
+            keysOf: (ScannedPhoto) -> List<String>,
+        ): List<Pair<String, List<ScannedPhoto>>> {
+            val grouped = linkedMapOf<String, MutableList<ScannedPhoto>>()
+            visiblePhotos.forEach { photo ->
+                keysOf(photo).distinct().forEach { key ->
+                    grouped.getOrPut(key) { mutableListOf() }.add(photo)
+                }
+            }
+            return grouped.toList().sortedBy { it.first }
+        }
         when (groupMode) {
             GroupMode.Date -> visiblePhotos
                 .groupBy { it.localDate().toString() }
@@ -301,105 +296,45 @@ internal fun PhotosScreen(
                 .toList()
                 .sortedBy { it.first }
 
-            GroupMode.Event -> visiblePhotos
-                .groupBy { it.eventName?.takeIf { name -> name.isNotBlank() } ?: "未分组事件" }
-                .toList()
-                .sortedBy { it.first }
+            GroupMode.Event -> multiGroup { eventGroupKeysOf(it) }
 
-            GroupMode.EventSource -> visiblePhotos
-                .groupBy { eventFieldKey(it, "source") }
-                .toList()
-                .sortedBy { it.first }
+            GroupMode.EventSource -> multiGroup { eventFieldKeysOf(it, "source", events) }
 
-            GroupMode.EventRating -> visiblePhotos
-                .groupBy { eventFieldKey(it, "rating") }
-                .toList()
-                .sortedBy { it.first }
+            GroupMode.EventRating -> multiGroup { eventFieldKeysOf(it, "rating", events) }
 
-            GroupMode.EventDestination -> visiblePhotos
-                .groupBy { eventFieldKey(it, "destination") }
-                .toList()
-                .sortedBy { it.first }
+            GroupMode.EventDestination -> multiGroup { eventFieldKeysOf(it, "destination", events) }
 
-            GroupMode.EventShowType -> visiblePhotos
-                .groupBy { eventFieldKey(it, "show_type") }
-                .toList()
-                .sortedBy { it.first }
+            GroupMode.EventShowType -> multiGroup { eventFieldKeysOf(it, "show_type", events) }
 
-            GroupMode.EventPlatform -> visiblePhotos
-                .groupBy { eventFieldKey(it, "platform") }
-                .toList()
-                .sortedBy { it.first }
+            GroupMode.EventPlatform -> multiGroup { eventFieldKeysOf(it, "platform", events) }
 
-            GroupMode.EventTransport -> visiblePhotos
-                .groupBy { eventFieldKey(it, "transport") }
-                .toList()
-                .sortedBy { it.first }
+            GroupMode.EventTransport -> multiGroup { eventFieldKeysOf(it, "transport", events) }
 
-            GroupMode.EventCompanions -> visiblePhotos
-                .groupBy { eventFieldKey(it, "companions") }
-                .toList()
-                .sortedBy { it.first }
+            GroupMode.EventCompanions -> multiGroup { eventFieldKeysOf(it, "companions", events) }
 
-            GroupMode.EventCity -> visiblePhotos
-                .groupBy { eventFieldKey(it, "city") }
-                .toList()
-                .sortedBy { it.first }
+            GroupMode.EventCity -> multiGroup { eventFieldKeysOf(it, "city", events) }
 
-            GroupMode.EventVenue -> visiblePhotos
-                .groupBy { eventFieldKey(it, "venue") }
-                .toList()
-                .sortedBy { it.first }
+            GroupMode.EventVenue -> multiGroup { eventFieldKeysOf(it, "venue", events) }
 
-            GroupMode.EventArtist -> visiblePhotos
-                .groupBy { eventFieldKey(it, "artist") }
-                .toList()
-                .sortedBy { it.first }
+            GroupMode.EventArtist -> multiGroup { eventFieldKeysOf(it, "artist", events) }
 
-            GroupMode.EventGuests -> visiblePhotos
-                .groupBy { eventFieldKey(it, "guests") }
-                .toList()
-                .sortedBy { it.first }
+            GroupMode.EventGuests -> multiGroup { eventFieldKeysOf(it, "guests", events) }
 
-            GroupMode.EventCreator -> visiblePhotos
-                .groupBy { eventFieldKey(it, "creator") }
-                .toList()
-                .sortedBy { it.first }
+            GroupMode.EventCreator -> multiGroup { eventFieldKeysOf(it, "creator", events) }
 
-            GroupMode.EventDirector -> visiblePhotos
-                .groupBy { eventFieldKey(it, "director") }
-                .toList()
-                .sortedBy { it.first }
+            GroupMode.EventDirector -> multiGroup { eventFieldKeysOf(it, "director", events) }
 
-            GroupMode.EventActors -> visiblePhotos
-                .groupBy { eventFieldKey(it, "actors") }
-                .toList()
-                .sortedBy { it.first }
+            GroupMode.EventActors -> multiGroup { eventFieldKeysOf(it, "actors", events) }
 
-            GroupMode.EventLabel -> visiblePhotos
-                .groupBy { eventFieldKey(it, "label") }
-                .toList()
-                .sortedBy { it.first }
+            GroupMode.EventLabel -> multiGroup { eventFieldKeysOf(it, "label", events) }
 
-            GroupMode.EventTags -> visiblePhotos
-                .groupBy { eventFieldKey(it, "tags") }
-                .toList()
-                .sortedBy { it.first }
+            GroupMode.EventTags -> multiGroup { eventFieldKeysOf(it, "tags", events) }
 
-            GroupMode.EventDeveloper -> visiblePhotos
-                .groupBy { eventFieldKey(it, "developer") }
-                .toList()
-                .sortedBy { it.first }
+            GroupMode.EventDeveloper -> multiGroup { eventFieldKeysOf(it, "developer", events) }
 
-            GroupMode.EventGenres -> visiblePhotos
-                .groupBy { eventFieldKey(it, "genres") }
-                .toList()
-                .sortedBy { it.first }
+            GroupMode.EventGenres -> multiGroup { eventFieldKeysOf(it, "genres", events) }
 
-            GroupMode.EventGameStatus -> visiblePhotos
-                .groupBy { eventFieldKey(it, "status") }
-                .toList()
-                .sortedBy { it.first }
+            GroupMode.EventGameStatus -> multiGroup { eventFieldKeysOf(it, "status", events) }
 
             GroupMode.None -> emptyList()
         }.let { sortedGroups(groupMode, it, sortDescending, events) }
@@ -571,7 +506,7 @@ internal fun PhotosScreen(
             onDeleteMany = onDeleteMany,
             onRenamePhoto = onRenamePhoto,
             onOpenMovie = onOpenMovie,
-            onLeaveEventPhotos = onLeaveEventPhotos,
+            onLeaveEventPhotos = { targets -> leaveEventTargets = targets },
             onClearEventCoverGroup = onClearEventCoverGroup,
             events = events,
             onSelectedChange = onSelectedChange,
@@ -970,31 +905,26 @@ internal fun PhotosScreen(
 
     }
     coverTarget?.let { target ->
-        val candidates = events.filter { it.id == target.eventId }
-        AlertDialog(
-            onDismissRequest = { coverTarget = null },
-            title = { Text(stringResource(R.string.event_set_cover)) },
-            text = {
-                Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
-                    candidates.forEach { event ->
-                        TextButton(
-                            onClick = {
-                                coverTarget = null
-                                onSetEventCover(event, target.uri.toString())
-                            },
-                            modifier = Modifier.fillMaxWidth(),
-                        ) {
-                            Text(event.name)
-                        }
-                    }
-                }
+        SetEventCoverDialog(
+            events = events,
+            onSetCover = { selected ->
+                coverTarget = null
+                onSetEventCover(selected, target.uri.toString())
             },
-            confirmButton = {},
-            dismissButton = {
-                TextButton(onClick = { coverTarget = null }) {
-                    Text(stringResource(R.string.cancel))
-                }
+            onDismiss = { coverTarget = null },
+        )
+    }
+
+    leaveEventTargets?.let { targets ->
+        val eventIds = targets.flatMap { it.eventIds }.toSet()
+        val eventNames = targets.flatMap { eventNamesOf(it) }.toSet()
+        LeaveEventsDialog(
+            events = events.filter { it.id in eventIds || it.name in eventNames },
+            onRemove = { selected ->
+                leaveEventTargets = null
+                onLeaveEvents(targets, selected)
             },
+            onDismiss = { leaveEventTargets = null },
         )
     }
 

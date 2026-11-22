@@ -44,6 +44,7 @@ import io.github.shaoxianshi.gallery.core.data.settings.NavigationConfig
 import io.github.shaoxianshi.gallery.core.data.settings.UiAction
 import io.github.shaoxianshi.gallery.ui.gallery.GroupLayout
 import io.github.shaoxianshi.gallery.ui.gallery.GroupMode
+import io.github.shaoxianshi.gallery.ui.gallery.photoHasEvent
 
 @Composable
 internal fun PhotosTopBar(
@@ -69,7 +70,7 @@ internal fun PhotosTopBar(
     onDeleteMany: (List<ScannedPhoto>) -> Unit,
     onRenamePhoto: (ScannedPhoto) -> Unit,
     onOpenMovie: (EventEntity) -> Unit,
-    onLeaveEventPhotos: (GroupMode, String, List<ScannedPhoto>) -> Unit,
+    onLeaveEventPhotos: (List<ScannedPhoto>) -> Unit,
     onClearEventCoverGroup: (GroupMode, String) -> Unit,
     onSelectedChange: (Set<String>) -> Unit,
     onEditEventGroup: (GroupMode, String) -> Unit,
@@ -109,7 +110,9 @@ internal fun PhotosTopBar(
     }
     val singlePhoto = selectedPhotos.singleOrNull()
     val singlePhotoMovieEvent = singlePhoto?.let { photo ->
-        events.firstOrNull { it.id == photo.eventId && it.kind == "movie" }
+        events.firstOrNull {
+            (it.id in photo.eventIds || it.id == photo.eventId) && it.kind == "movie"
+        }
     }
     val openedEvent = openedGroup
         ?.takeIf { it.first == GroupMode.Event }
@@ -191,7 +194,7 @@ internal fun PhotosTopBar(
             actionContext == ActionContext.GroupInnerUnselected
         UiAction.AssignEvent -> actionContext == ActionContext.ThumbSelected
         UiAction.SetEventCover -> when (actionContext) {
-            ActionContext.ThumbSelected -> singlePhoto?.eventId != null
+            ActionContext.ThumbSelected -> singlePhoto?.let(::photoHasEvent) == true
             ActionContext.GroupInnerUnselected -> openedGroup?.first == GroupMode.Event &&
                 openedEvent != null
             else -> false
@@ -202,9 +205,7 @@ internal fun PhotosTopBar(
             else -> false
         }
         UiAction.LeaveEvent -> actionContext == ActionContext.ThumbSelected &&
-            openedGroup != null &&
-            openedGroup.first == GroupMode.Event &&
-            openedGroup.second != "未分组事件"
+            selectedPhotos.any(::photoHasEvent)
         UiAction.Favorite -> false
         UiAction.ToggleGroupLayout,
         UiAction.Sort,
@@ -309,14 +310,8 @@ internal fun PhotosTopBar(
                 }
                 else -> Unit
             }
-            UiAction.LeaveEvent -> {
-                val group = openedGroup
-                if (actionContext == ActionContext.ThumbSelected &&
-                    group != null &&
-                    group.first == GroupMode.Event
-                ) {
-                    onLeaveEventPhotos(group.first, group.second, selectedPhotos)
-                }
+            UiAction.LeaveEvent -> if (actionContext == ActionContext.ThumbSelected) {
+                onLeaveEventPhotos(selectedPhotos)
             }
             UiAction.Favorite -> Unit
             UiAction.ToggleGroupLayout -> onToggleGroupLayout()

@@ -272,6 +272,11 @@
     <string name="groups_selected">%1$d 个分组</string>
     <string name="event_none">还没有事件</string>
     <string name="event_choose">选择事件</string>
+    <string name="event_back">返回</string>
+    <string name="event_kind_choose">选择事件类型</string>
+    <string name="event_assign_confirm">记录</string>
+    <string name="event_cover_confirm">设置封面</string>
+    <string name="event_leave_confirm">移出</string>
     <string name="drawer_section_organize">整理</string>
     <string name="drawer_section_display">显示</string>
     <string name="drawer_section_library">库</string>

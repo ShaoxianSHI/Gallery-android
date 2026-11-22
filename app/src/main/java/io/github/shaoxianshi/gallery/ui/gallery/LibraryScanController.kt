@@ -6,6 +6,7 @@ import io.github.shaoxianshi.gallery.ScanService
 import io.github.shaoxianshi.gallery.core.data.index.EventEntity
 import io.github.shaoxianshi.gallery.core.data.index.PhotoDao
 import io.github.shaoxianshi.gallery.core.data.index.toEntity
+import io.github.shaoxianshi.gallery.core.data.index.withEventBindings
 import io.github.shaoxianshi.gallery.core.data.index.withFallback
 import io.github.shaoxianshi.gallery.core.data.index.withStored
 import io.github.shaoxianshi.gallery.core.data.saf.DesktopEventSync
@@ -61,8 +62,12 @@ internal class LibraryScanController(
                 val previous = withContext(Dispatchers.IO) {
                     photoDao.all().associateBy { it.uri }
                 }
+                val bindings = withContext(Dispatchers.IO) {
+                    photoDao.eventBindings().groupBy { it.relPath }
+                }
                 val merged = structural.photos.map { photo ->
                     photo.withStored(previous[photo.uri.toString()])
+                        .withEventBindings(bindings[photo.relPath].orEmpty())
                 }
                 onPhotos(merged)
                 onFolderCount(structural.folderCount)
@@ -89,8 +94,14 @@ internal class LibraryScanController(
                 val desktopStored = withContext(Dispatchers.IO) {
                     photoDao.all().associateBy { it.uri }
                 }
+                val desktopBindings = withContext(Dispatchers.IO) {
+                    photoDao.eventBindings().groupBy { it.relPath }
+                }
                 onPhotos(
-                    photos().map { it.withStored(desktopStored[it.uri.toString()]) },
+                    photos().map {
+                        it.withStored(desktopStored[it.uri.toString()])
+                            .withEventBindings(desktopBindings[it.relPath].orEmpty())
+                    },
                 )
 
                 // 第二阶段：网格已经可用，再分批补 EXIF / GPS / 视频时长。
@@ -121,8 +132,14 @@ internal class LibraryScanController(
                 val finalState = withContext(Dispatchers.IO) {
                     photoDao.all().associateBy { it.uri }
                 }
+                val finalBindings = withContext(Dispatchers.IO) {
+                    photoDao.eventBindings().groupBy { it.relPath }
+                }
                 onPhotos(
-                    photos().map { it.withStored(finalState[it.uri.toString()]) },
+                    photos().map {
+                        it.withStored(finalState[it.uri.toString()])
+                            .withEventBindings(finalBindings[it.relPath].orEmpty())
+                    },
                 )
             } finally {
                 ScanService.stop(context)

@@ -78,6 +78,7 @@ import androidx.compose.ui.window.DialogProperties
 import coil3.ImageLoader
 import io.github.shaoxianshi.gallery.core.data.saf.ScannedPhoto
 import io.github.shaoxianshi.gallery.core.data.settings.UiAction
+import io.github.shaoxianshi.gallery.ui.dialogs.SetEventCoverDialog
 import io.github.shaoxianshi.gallery.core.data.saf.displayTime
 import io.github.shaoxianshi.gallery.core.data.saf.isVideo
 import io.github.shaoxianshi.gallery.core.data.index.EventEntity
@@ -106,7 +107,7 @@ internal fun PhotoViewer(
     onRename: (ScannedPhoto, String) -> Unit,
     onToggleFavorite: (ScannedPhoto) -> Unit,
     onAssignEvent: (ScannedPhoto) -> Unit,
-    onSetEventCover: (EventEntity, String) -> Unit,
+    onSetEventCover: (List<EventEntity>, String) -> Unit,
     viewerActions: List<UiAction>,
     viewerPlacements: Map<String, String>,
     onCopyToAlbum: (ScannedPhoto, String) -> Unit,
@@ -125,6 +126,7 @@ internal fun PhotoViewer(
     var renameOpen by remember { mutableStateOf(false) }
     var moreOpen by remember { mutableStateOf(false) }
     var albumAction by remember { mutableStateOf<AlbumAction?>(null) }
+    var coverDialogOpen by remember { mutableStateOf(false) }
     val current = photos[pagerState.currentPage]
 
     val whenText = Instant.ofEpochMilli(current.displayTime)
@@ -249,9 +251,6 @@ internal fun PhotoViewer(
                     horizontalArrangement = Arrangement.SpaceEvenly,
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    val coverEvent = current.eventId?.let { id ->
-                        events.firstOrNull { it.id == id }
-                    }
                     fun isVisible(action: UiAction): Boolean = when (action) {
                         UiAction.Edit -> showEdit && !current.isVideo
                         UiAction.Rename,
@@ -265,7 +264,8 @@ internal fun PhotoViewer(
                         UiAction.MoveToAlbum,
                         UiAction.AssignEvent,
                         -> true
-                        UiAction.SetEventCover -> coverEvent != null
+                        UiAction.SetEventCover -> current.eventIds.isNotEmpty() ||
+                            current.eventId != null
                         else -> false
                     }
                     fun perform(action: UiAction) {
@@ -280,9 +280,7 @@ internal fun PhotoViewer(
                             UiAction.CopyToAlbum -> albumAction = AlbumAction.Copy
                             UiAction.MoveToAlbum -> albumAction = AlbumAction.Move
                             UiAction.AssignEvent -> onAssignEvent(current)
-                            UiAction.SetEventCover -> coverEvent?.let {
-                                onSetEventCover(it, current.uri.toString())
-                            }
+                            UiAction.SetEventCover -> coverDialogOpen = true
                             else -> Unit
                         }
                     }
@@ -367,7 +365,10 @@ internal fun PhotoViewer(
                 ) {
                     PhotoInfoScreen(
                         photo = current,
-                        event = events.firstOrNull { it.id == current.eventId },
+                        events = events.filter { event ->
+                            event.id in current.eventIds ||
+                                event.name == current.eventName
+                        }.distinctBy { it.id },
                         modifier = Modifier.fillMaxWidth(),
                     )
                 }
@@ -452,6 +453,17 @@ internal fun PhotoViewer(
                     Text(stringResource(R.string.cancel))
                 }
             },
+        )
+    }
+
+    if (coverDialogOpen) {
+        SetEventCoverDialog(
+            events = events,
+            onSetCover = { selected ->
+                coverDialogOpen = false
+                onSetEventCover(selected, current.uri.toString())
+            },
+            onDismiss = { coverDialogOpen = false },
         )
     }
 }

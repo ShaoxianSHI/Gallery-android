@@ -41,10 +41,13 @@ import io.github.shaoxianshi.gallery.core.data.saf.DesktopEventSync
 import io.github.shaoxianshi.gallery.core.data.saf.DesktopIndexSync
 import io.github.shaoxianshi.gallery.core.data.saf.ScannedPhoto
 import io.github.shaoxianshi.gallery.core.data.saf.isVideo
+import io.github.shaoxianshi.gallery.core.data.events.EventKind
 import io.github.shaoxianshi.gallery.core.data.events.MovieLinks
 import io.github.shaoxianshi.gallery.core.data.index.EventEntity
 import io.github.shaoxianshi.gallery.core.data.index.GalleryDatabase
+import io.github.shaoxianshi.gallery.core.data.index.allWithEvents
 import io.github.shaoxianshi.gallery.core.data.index.toScannedPhoto
+import io.github.shaoxianshi.gallery.core.data.index.withEventBindings
 import io.github.shaoxianshi.gallery.core.data.index.withStored
 import io.github.shaoxianshi.gallery.ui.gallery.DeleteRequest
 import io.github.shaoxianshi.gallery.ui.gallery.GroupLayout
@@ -115,6 +118,7 @@ fun GalleryApp() {
     }
     var events by remember { mutableStateOf<List<EventEntity>>(emptyList()) }
     var showNewEvent by remember { mutableStateOf(false) }
+    var newEventKind by remember { mutableStateOf(EventKind.Trip) }
     var showEditEvents by remember { mutableStateOf(false) }
     var editingEvent by remember { mutableStateOf<EventEntity?>(null) }
     var assignEventRequest by remember { mutableStateOf<List<ScannedPhoto>?>(null) }
@@ -175,7 +179,7 @@ fun GalleryApp() {
         lastScanAt = AppSettings.loadLastScan(context)
         val (loaded, loadedEvents, loadedFolders) = withContext(Dispatchers.IO) {
             Triple(
-                photoDao.all().map { it.toScannedPhoto() },
+                photoDao.allWithEvents(),
                 photoDao.events(),
                 AppSettings.loadAlbumFolders(context),
             )
@@ -209,7 +213,13 @@ fun GalleryApp() {
             val stored = withContext(Dispatchers.IO) {
                 photoDao.all().associateBy { it.uri }
             }
-            photos = photos.map { it.withStored(stored[it.uri.toString()]) }
+            val bindings = withContext(Dispatchers.IO) {
+                photoDao.eventBindings().groupBy { it.relPath }
+            }
+            photos = photos.map { photo ->
+                photo.withStored(stored[photo.uri.toString()])
+                    .withEventBindings(bindings[photo.relPath].orEmpty())
+            }
         }
     }
 
@@ -312,7 +322,11 @@ fun GalleryApp() {
             if (query.isBlank()) {
                 emptyList()
             } else {
-                photoDao.searchFts(query).map { it.toScannedPhoto() }
+                val bindings = photoDao.eventBindings().groupBy { it.relPath }
+                photoDao.searchFts(query).map { entity ->
+                    entity.toScannedPhoto()
+                        .withEventBindings(bindings[entity.relPath].orEmpty())
+                }
             }
         }
     }
@@ -488,12 +502,12 @@ fun GalleryApp() {
     fun currentEventTargets(): List<ScannedPhoto> = when {
         assignEventRequest != null -> assignEventRequest.orEmpty()
         pendingEventGroups.isNotEmpty() -> pendingEventGroups.flatMap { (mode, key) ->
-            photos.filter { photoMatchesGroup(it, mode, key) }
+            photos.filter { photoMatchesGroup(it, mode, key, events) }
         }
 
         pendingEventGroup != null -> {
             val (mode, key) = pendingEventGroup!!
-            photos.filter { photoMatchesGroup(it, mode, key) }
+            photos.filter { photoMatchesGroup(it, mode, key, events) }
         }
 
         else -> emptyList()
@@ -556,6 +570,7 @@ fun GalleryApp() {
         } else {
             pendingEventGroup = mode to key
             eventNamePrefill = name
+            newEventKind = EventKind.Trip
             showNewEvent = true
         }
     }
@@ -568,18 +583,9 @@ fun GalleryApp() {
             pendingEventGroup = null
             pendingEventGroups = keys.map { mode to it }
             eventNamePrefill = ""
+            newEventKind = EventKind.Trip
             showNewEvent = true
         }
-    }
-
-    fun leaveEventPhotos(
-        mode: GroupMode,
-        key: String,
-        targets: List<ScannedPhoto>,
-    ) {
-        if (mode != GroupMode.Event || key == "未分组事件" || targets.isEmpty()) return
-        val event = events.firstOrNull { it.name == key } ?: return
-        eventActions.leave(targets, event) { nav.selectedPaths = emptySet() }
     }
 
     fun clearEventCoverForGroup(mode: GroupMode, key: String) {
@@ -595,7 +601,7 @@ fun GalleryApp() {
             toast(R.string.event_cover_need_event)
             return
         }
-        val cover = photos.firstOrNull { photoMatchesGroup(it, mode, key) } ?: return
+        val cover = photos.firstOrNull { photoMatchesGroup(it, mode, key, events) } ?: return
         eventActions.setCover(event, cover.uri.toString())
     }
 
@@ -637,6 +643,7 @@ fun GalleryApp() {
             GalleryDrawerAction.Settings -> showSettings = true
             GalleryDrawerAction.NewEvent -> {
                 eventNamePrefill = ""
+                newEventKind = EventKind.Trip
                 pendingEventGroup = null
                 assignEventRequest = null
                 showNewEvent = true
@@ -728,7 +735,7 @@ fun GalleryApp() {
                 onEditEventGroup = { mode, key -> editEventForGroup(mode, key) },
                 onSetEventCoverGroup = { mode, key -> setCoverForGroup(mode, key) },
                 onEditEventGroups = { mode, keys -> editEventForGroups(mode, keys) },
-                onSetEventCover = { event, uri -> eventActions.setCover(event, uri) },
+                onSetEventCover = { selected, uri -> eventActions.setCoverMany(selected, uri) },
                 onBackToGroups = {
                     if (!nav.popLevel()) nav.clearGroupFilter()
                 },
@@ -742,7 +749,11 @@ fun GalleryApp() {
                 onAssignEvent = { items -> assignEventRequest = items },
                 onMoveMany = { items, folder -> moveManyToAlbum(items, folder) },
                 onCopyMany = copyMany,
-                onLeaveEventPhotos = { mode, key, items -> leaveEventPhotos(mode, key, items) },
+                onLeaveEvents = { targets, selected ->
+                    eventActions.leaveMany(targets, selected) {
+                        nav.selectedPaths = emptySet()
+                    }
+                },
                 onClearEventCoverGroup = { mode, key -> clearEventCoverForGroup(mode, key) },
                 onScan = startScan,
                 onOpenFolder = { folder ->
@@ -839,6 +850,7 @@ fun GalleryApp() {
 
     GalleryEventOverlay(
         showNewEvent = showNewEvent,
+        newEventKind = newEventKind,
         currentTargets = ::currentEventTargets,
         titlePrefill = eventNamePrefill,
         showEditEvents = showEditEvents,
@@ -870,11 +882,12 @@ fun GalleryApp() {
             editingEvent = null
             eventActions.update(event, draft)
         },
-        onAssign = { targets, event ->
-            eventActions.assign(targets, event) { assignEventRequest = null }
+        onAssign = { targets, selected ->
+            eventActions.assignMany(targets, selected) { assignEventRequest = null }
         },
-        onNewEventFromAssign = {
+        onNewEventFromAssign = { kind ->
             eventNamePrefill = ""
+            newEventKind = kind
             pendingEventGroup = null
             showNewEvent = true
         },
@@ -932,7 +945,7 @@ fun GalleryApp() {
         onRename = renamePhoto,
         onToggleFavorite = toggleFavorite,
         onAssignEvent = { photo -> assignEventRequest = listOf(photo) },
-        onSetEventCover = { event, uri -> eventActions.setCover(event, uri) },
+        onSetEventCover = { selected, uri -> eventActions.setCoverMany(selected, uri) },
         viewerActions = navConfig.actions(ActionContext.Viewer),
         viewerPlacements = navConfig.placements(ActionContext.Viewer),
         onCopyToAlbum = copyToAlbum,
