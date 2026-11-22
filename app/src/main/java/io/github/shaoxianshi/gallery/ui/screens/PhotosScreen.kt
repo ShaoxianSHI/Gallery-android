@@ -529,6 +529,7 @@ internal fun PhotosScreen(
         PhotosTopBar(
             title = title,
             selectedGroups = selectedGroups,
+            visibleGroupKeys = groups.map { it.first },
             onSelectedGroupsChange = onSelectedGroupsChange,
             openedGroup = openedGroup,
             selected = selected,

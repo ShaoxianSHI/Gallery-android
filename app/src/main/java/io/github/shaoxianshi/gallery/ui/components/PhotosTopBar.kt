@@ -51,6 +51,7 @@ import io.github.shaoxianshi.gallery.ui.gallery.photoHasEvent
 internal fun PhotosTopBar(
     title: String,
     selectedGroups: Set<String>,
+    visibleGroupKeys: List<String>,
     onSelectedGroupsChange: (Set<String>) -> Unit,
     openedGroup: Pair<GroupMode, String>?,
     selected: Set<String>,
@@ -102,8 +103,12 @@ internal fun PhotosTopBar(
     }
     val outsideActions = displayConfig.outsideActions(actionContext)
     val moreActions = displayConfig.moreActions(actionContext)
-    val selectAllEnabled = visiblePhotos.isNotEmpty() &&
-        visiblePhotos.any { it.relPath !in selected }
+    val selectAllEnabled = when (actionContext) {
+        ActionContext.GroupSelected,
+        ActionContext.GroupUnselected,
+        -> visibleGroupKeys.isNotEmpty() && visibleGroupKeys.any { it !in selectedGroups }
+        else -> visiblePhotos.isNotEmpty() && visiblePhotos.any { it.relPath !in selected }
+    }
 
     val selectedGroupKey = selectedGroups.singleOrNull()
     val selectedGroupEvent = selectedGroupKey?.let { key ->
@@ -175,8 +180,8 @@ internal fun PhotosTopBar(
             actionContext == ActionContext.GroupUnselected
         UiAction.Rename -> actionContext == ActionContext.ThumbSelected && singlePhoto != null
         UiAction.Edit -> when (actionContext) {
-            ActionContext.GroupSelected -> groupMode == GroupMode.Event ||
-                (groupMode == GroupMode.Folder && selectedGroupKey != null)
+            ActionContext.GroupSelected -> selectedGroupKey != null &&
+                (groupMode == GroupMode.Event || groupMode == GroupMode.Folder)
             ActionContext.GroupInnerUnselected -> openedGroup != null &&
                 (openedGroup.first == GroupMode.Event ||
                     openedGroup.first == GroupMode.Folder)
@@ -261,7 +266,12 @@ internal fun PhotosTopBar(
                     onRenameAlbum(openedGroup.second)
                 else -> Unit
             }
-            UiAction.SelectAll -> onSelectedChange(visiblePhotos.map { it.relPath }.toSet())
+            UiAction.SelectAll -> when (actionContext) {
+                ActionContext.GroupSelected,
+                ActionContext.GroupUnselected,
+                -> onSelectedGroupsChange(visibleGroupKeys.toSet())
+                else -> onSelectedChange(visiblePhotos.map { it.relPath }.toSet())
+            }
             UiAction.External -> when {
                 actionContext == ActionContext.GroupSelected -> {
                     val movie = selectedGroupMovieEvent
