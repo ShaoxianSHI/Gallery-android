@@ -2,8 +2,8 @@ package io.github.shaoxianshi.gallery.ui.components
 
 import android.content.ClipData
 import android.content.ClipboardManager
-import android.content.Intent
 import android.content.Context
+import android.content.Intent
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -13,23 +13,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.Celebration
-import androidx.compose.material.icons.filled.CheckCircleOutline
-import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.ContentCopy
-import androidx.compose.material.icons.filled.Delete
-import androidx.compose.material.icons.filled.DriveFileMove
-import androidx.compose.material.icons.filled.Edit
-import androidx.compose.material.icons.filled.GridView
 import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.MoreVert
-import androidx.compose.material.icons.filled.OpenInNew
-import androidx.compose.material.icons.filled.Search
-import androidx.compose.material.icons.filled.Share
-import androidx.compose.material.icons.filled.Sort
-import androidx.compose.material.icons.filled.ViewAgenda
-import androidx.compose.material.icons.filled.Wallpaper
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
 import androidx.compose.material3.DropdownMenu
@@ -52,11 +37,11 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import io.github.shaoxianshi.gallery.R
-import io.github.shaoxianshi.gallery.core.data.saf.ScannedPhoto
-import io.github.shaoxianshi.gallery.core.data.settings.NavigationConfig
-import io.github.shaoxianshi.gallery.core.data.settings.GroupAction
-import io.github.shaoxianshi.gallery.core.data.settings.PhotoAction
 import io.github.shaoxianshi.gallery.core.data.index.EventEntity
+import io.github.shaoxianshi.gallery.core.data.saf.ScannedPhoto
+import io.github.shaoxianshi.gallery.core.data.settings.ActionContext
+import io.github.shaoxianshi.gallery.core.data.settings.NavigationConfig
+import io.github.shaoxianshi.gallery.core.data.settings.UiAction
 import io.github.shaoxianshi.gallery.ui.gallery.GroupLayout
 import io.github.shaoxianshi.gallery.ui.gallery.GroupMode
 
@@ -104,6 +89,39 @@ internal fun PhotosTopBar(
     val openFailed = stringResource(R.string.open_failed)
     var overflowOpen by remember { mutableStateOf(false) }
     var externalChoice by remember { mutableStateOf<ExternalChoice?>(null) }
+
+    val actionContext = when {
+        selectedGroups.isNotEmpty() -> ActionContext.GroupSelected
+        selected.isNotEmpty() -> ActionContext.ThumbSelected
+        openedGroup != null -> ActionContext.ThumbUnselected
+        else -> ActionContext.GroupUnselected
+    }
+    val outsideActions = displayConfig.outsideActions(actionContext)
+    val moreActions = displayConfig.moreActions(actionContext)
+
+    val selectedGroupKey = selectedGroups.singleOrNull()
+    val selectedGroupEvent = selectedGroupKey?.let { key ->
+        events.firstOrNull { it.name == key }
+    }
+    val selectedGroupMovieEvent = selectedGroupKey?.let { key ->
+        events.firstOrNull { it.name == key && it.kind == "movie" }
+    }
+    val singlePhoto = selectedPhotos.singleOrNull()
+    val singlePhotoMovieEvent = singlePhoto?.let { photo ->
+        events.firstOrNull { it.id == photo.eventId && it.kind == "movie" }
+    }
+    val openedEvent = openedGroup
+        ?.takeIf { it.first == GroupMode.Event }
+        ?.let { (_, key) -> events.firstOrNull { it.name == key } }
+
+    fun targetPhotos(): List<ScannedPhoto> = when (actionContext) {
+        ActionContext.GroupSelected -> selectedGroupPhotos
+        ActionContext.ThumbSelected -> selectedPhotos
+        ActionContext.ThumbUnselected -> visiblePhotos
+        ActionContext.GroupUnselected -> visiblePhotos
+        ActionContext.Viewer -> emptyList()
+    }
+
     fun copyText(text: String) {
         val manager = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
         manager.setPrimaryClip(ClipData.newPlainText("Gallery", text))
@@ -135,6 +153,180 @@ internal fun PhotosTopBar(
             ).show()
         }
     }
+
+    fun isVisible(action: UiAction): Boolean = when (action) {
+        UiAction.Search -> actionContext == ActionContext.GroupUnselected
+        UiAction.Rename -> actionContext == ActionContext.ThumbSelected && singlePhoto != null
+        UiAction.Edit -> when (actionContext) {
+            ActionContext.GroupSelected -> groupMode == GroupMode.Event ||
+                (groupMode == GroupMode.Folder && selectedGroupKey != null)
+            ActionContext.ThumbUnselected -> openedGroup != null &&
+                (openedGroup.first == GroupMode.Event ||
+                    openedGroup.first == GroupMode.Folder)
+            else -> false
+        }
+        UiAction.SelectAll -> actionContext != ActionContext.Viewer
+        UiAction.External -> when (actionContext) {
+            ActionContext.GroupSelected -> selectedGroupMovieEvent != null
+            ActionContext.ThumbSelected -> singlePhoto != null
+            ActionContext.ThumbUnselected,
+            ActionContext.GroupUnselected,
+            -> true
+            ActionContext.Viewer -> false
+        }
+        UiAction.Share -> actionContext == ActionContext.ThumbSelected
+        UiAction.ShareGroup -> actionContext == ActionContext.GroupSelected ||
+            actionContext == ActionContext.ThumbUnselected
+        UiAction.Copy,
+        UiAction.CopyPath,
+        UiAction.CopyToAlbum,
+        UiAction.MoveToAlbum,
+        UiAction.Delete,
+        -> actionContext == ActionContext.GroupSelected ||
+            actionContext == ActionContext.ThumbSelected ||
+            actionContext == ActionContext.ThumbUnselected
+        UiAction.AssignEvent -> actionContext == ActionContext.ThumbSelected
+        UiAction.SetEventCover -> when (actionContext) {
+            ActionContext.ThumbSelected -> singlePhoto?.eventId != null
+            ActionContext.ThumbUnselected -> openedGroup?.first == GroupMode.Event &&
+                openedEvent != null
+            else -> false
+        }
+        UiAction.ClearEventCover -> when (actionContext) {
+            ActionContext.GroupSelected -> selectedGroupEvent?.coverUri != null
+            ActionContext.ThumbUnselected -> openedEvent?.coverUri != null
+            else -> false
+        }
+        UiAction.LeaveEvent -> actionContext == ActionContext.ThumbSelected &&
+            openedGroup != null &&
+            openedGroup.first == GroupMode.Event &&
+            openedGroup.second != "未分组事件"
+        UiAction.Favorite -> false
+        UiAction.ToggleGroupLayout,
+        UiAction.Sort,
+        UiAction.GridColumns,
+        -> actionContext == ActionContext.GroupUnselected
+        UiAction.GroupColumns -> actionContext == ActionContext.GroupUnselected &&
+            showGroupCards
+        UiAction.CopyFilter,
+        UiAction.BackToGroups,
+        -> actionContext == ActionContext.ThumbUnselected && openedGroup != null
+        UiAction.NewAlbum -> when (actionContext) {
+            ActionContext.GroupUnselected -> groupMode == GroupMode.Folder
+            ActionContext.ThumbUnselected -> openedGroup?.first == GroupMode.Folder
+            else -> false
+        }
+    }
+
+    fun isEnabled(action: UiAction): Boolean = when (action) {
+        UiAction.External -> when (actionContext) {
+            ActionContext.GroupSelected -> selectedGroupMovieEvent != null
+            ActionContext.ThumbSelected -> singlePhoto != null
+            ActionContext.ThumbUnselected -> openedEvent != null && openedEvent.kind == "movie"
+            ActionContext.GroupUnselected -> false
+            ActionContext.Viewer -> false
+        }
+        else -> true
+    }
+
+    fun perform(action: UiAction) {
+        when (action) {
+            UiAction.Search -> onOpenSearch()
+            UiAction.Rename -> singlePhoto?.let(onRenamePhoto)
+            UiAction.Edit -> when {
+                actionContext == ActionContext.GroupSelected &&
+                    groupMode == GroupMode.Event ->
+                    onEditEventGroups(groupMode, selectedGroups)
+                actionContext == ActionContext.GroupSelected &&
+                    groupMode == GroupMode.Folder &&
+                    selectedGroupKey != null ->
+                    onRenameAlbum(selectedGroupKey)
+                openedGroup != null && openedGroup.first == GroupMode.Event ->
+                    onEditEventGroup(openedGroup.first, openedGroup.second)
+                openedGroup != null && openedGroup.first == GroupMode.Folder ->
+                    onRenameAlbum(openedGroup.second)
+                else -> Unit
+            }
+            UiAction.SelectAll -> onSelectedChange(visiblePhotos.map { it.relPath }.toSet())
+            UiAction.External -> when {
+                actionContext == ActionContext.GroupSelected ->
+                    selectedGroupMovieEvent?.let {
+                        externalChoice = ExternalChoice(selectedGroupPhotos, it)
+                    }
+                actionContext == ActionContext.ThumbSelected -> {
+                    if (singlePhotoMovieEvent != null) {
+                        externalChoice = ExternalChoice(selectedPhotos, singlePhotoMovieEvent)
+                    } else {
+                        openExternal(selectedPhotos)
+                    }
+                }
+                actionContext == ActionContext.ThumbUnselected &&
+                    openedEvent != null &&
+                    openedEvent.kind == "movie" ->
+                    externalChoice = ExternalChoice(visiblePhotos, openedEvent)
+                else -> Unit
+            }
+            UiAction.Share -> if (actionContext == ActionContext.ThumbSelected) {
+                onShareMany(selectedPhotos)
+            }
+            UiAction.ShareGroup -> onShareMany(targetPhotos())
+            UiAction.Copy -> copyFiles(targetPhotos())
+            UiAction.CopyPath -> copyText(targetPhotos().joinToString("\n") { it.relPath })
+            UiAction.CopyToAlbum -> onTransferMany(targetPhotos(), true)
+            UiAction.MoveToAlbum -> onTransferMany(targetPhotos(), false)
+            UiAction.Delete -> {
+                onDeleteMany(targetPhotos())
+                if (actionContext == ActionContext.GroupSelected) {
+                    onSelectedGroupsChange(emptySet())
+                } else {
+                    onSelectedChange(emptySet())
+                }
+            }
+            UiAction.AssignEvent -> if (actionContext == ActionContext.ThumbSelected) {
+                onAssignEvent(selectedPhotos)
+            }
+            UiAction.SetEventCover -> when (actionContext) {
+                ActionContext.ThumbSelected -> singlePhoto?.let(onSetCoverTarget)
+                ActionContext.ThumbUnselected -> openedGroup?.let {
+                    onSetEventCoverGroup(it.first, it.second)
+                }
+                else -> Unit
+            }
+            UiAction.ClearEventCover -> when (actionContext) {
+                ActionContext.GroupSelected -> selectedGroupKey?.let {
+                    onClearEventCoverGroup(groupMode, it)
+                }
+                ActionContext.ThumbUnselected -> openedGroup?.let {
+                    onClearEventCoverGroup(it.first, it.second)
+                }
+                else -> Unit
+            }
+            UiAction.LeaveEvent -> {
+                val group = openedGroup
+                if (actionContext == ActionContext.ThumbSelected &&
+                    group != null &&
+                    group.first == GroupMode.Event
+                ) {
+                    onLeaveEventPhotos(group.first, group.second, selectedPhotos)
+                }
+            }
+            UiAction.Favorite -> Unit
+            UiAction.ToggleGroupLayout -> onToggleGroupLayout()
+            UiAction.Sort -> onOpenSortDialog()
+            UiAction.GridColumns -> onOpenGridDialog()
+            UiAction.GroupColumns -> onOpenGroupGridDialog()
+            UiAction.CopyFilter -> copyText(filterText)
+            UiAction.BackToGroups -> onBackToGroups()
+            UiAction.NewAlbum -> when {
+                actionContext == ActionContext.ThumbUnselected &&
+                    openedGroup != null &&
+                    openedGroup.first == GroupMode.Folder ->
+                    onNewAlbum(openedGroup.second)
+                else -> onNewAlbum("")
+            }
+        }
+    }
+
 
     Card(
         modifier = Modifier
@@ -170,9 +362,7 @@ internal fun PhotosTopBar(
                         Icons.Default.Menu
                     },
                     contentDescription = when {
-                        selectedGroups.isNotEmpty() || selected.isNotEmpty() ->
-                            stringResource(R.string.selection_cancel)
-
+                        hasSelection -> stringResource(R.string.selection_cancel)
                         openedGroup != null -> stringResource(R.string.menu_back_groups)
                         else -> stringResource(R.string.drawer_open)
                     },
@@ -187,313 +377,22 @@ internal fun PhotosTopBar(
                     .weight(1f)
                     .padding(horizontal = 4.dp),
             )
-            when {
-                selectedGroups.isNotEmpty() -> {
-                    val singleKey = selectedGroups.singleOrNull()
-                    val selectedEvent = singleKey?.let { key ->
-                        events.firstOrNull { it.name == key }
-                    }
-                    val movieEvent = singleKey?.let { key ->
-                        events.firstOrNull { it.name == key && it.kind == "movie" }
-                    }
-                    val groupActions = if (groupMode == GroupMode.Event) {
-                        displayConfig.eventGroupActions
-                    } else {
-                        displayConfig.otherGroupActions
-                    }
-                    fun placementOf(action: GroupAction): String {
-                        return if (groupMode == GroupMode.Event) {
-                            displayConfig.eventGroupPlacement(action)
-                        } else {
-                            displayConfig.otherGroupPlacement(action)
-                        }
-                    }
-                    groupActions
-                        .filter { placementOf(it) == "outside" }
-                        .forEach { action ->
-                            when (action) {
-                                GroupAction.SelectAll -> IconButton(
-                                    onClick = {
-                                        onSelectedChange(
-                                            visiblePhotos.map { it.relPath }.toSet(),
-                                        )
-                                    },
-                                ) {
-                                    Icon(
-                                        Icons.Default.CheckCircleOutline,
-                                        stringResource(R.string.selection_all),
-                                    )
-                                }
-                                GroupAction.External -> IconButton(
-                                    enabled = movieEvent != null,
-                                    onClick = {
-                                        movieEvent?.let {
-                                            externalChoice = ExternalChoice(
-                                                selectedGroupPhotos,
-                                                it,
-                                            )
-                                        }
-                                    },
-                                ) {
-                                    Icon(
-                                        Icons.Default.OpenInNew,
-                                        stringResource(R.string.topbar_open_external),
-                                    )
-                                }
-                                GroupAction.Edit -> {
-                                    if (groupMode == GroupMode.Event) {
-                                        IconButton(
-                                            onClick = {
-                                                onEditEventGroups(groupMode, selectedGroups)
-                                            },
-                                        ) {
-                                            Icon(
-                                                Icons.Default.Edit,
-                                                stringResource(R.string.event_edit_title),
-                                            )
-                                        }
-                                    } else if (groupMode == GroupMode.Folder && singleKey != null) {
-                                        IconButton(onClick = { onRenameAlbum(singleKey) }) {
-                                            Icon(
-                                                Icons.Default.Edit,
-                                                stringResource(R.string.album_rename),
-                                            )
-                                        }
-                                    }
-                                }
-                                GroupAction.Share -> IconButton(
-                                    onClick = { onShareMany(selectedGroupPhotos) },
-                                ) { Icon(Icons.Default.Share, stringResource(R.string.menu_share_group)) }
-                                GroupAction.Copy -> IconButton(
-                                    onClick = { copyFiles(selectedGroupPhotos) },
-                                ) { Icon(Icons.Default.ContentCopy, stringResource(R.string.action_copy)) }
-                                GroupAction.CopyPath -> IconButton(
-                                    onClick = {
-                                        copyText(
-                                            selectedGroupPhotos.joinToString("\n") { it.relPath },
-                                        )
-                                    },
-                                ) { Icon(Icons.Default.ContentCopy, stringResource(R.string.action_copy_path)) }
-                                GroupAction.CopyToAlbum -> IconButton(
-                                    onClick = { onTransferMany(selectedGroupPhotos, true) },
-                                ) {
-                                    Icon(
-                                        Icons.Default.ContentCopy,
-                                        stringResource(R.string.viewer_copy_to_album),
-                                    )
-                                }
-                                GroupAction.MoveToAlbum -> IconButton(
-                                    onClick = { onTransferMany(selectedGroupPhotos, false) },
-                                ) {
-                                    Icon(
-                                        Icons.Default.DriveFileMove,
-                                        stringResource(R.string.viewer_move_to_album),
-                                    )
-                                }
-                                GroupAction.Delete -> IconButton(
-                                    onClick = {
-                                        onDeleteMany(selectedGroupPhotos)
-                                        onSelectedGroupsChange(emptySet())
-                                        onSelectedChange(emptySet())
-                                    },
-                                ) { Icon(Icons.Default.Delete, stringResource(R.string.selection_delete)) }
-                                GroupAction.LeaveEvent -> if (
-                                    groupMode == GroupMode.Event &&
-                                    singleKey != null &&
-                                    singleKey != "未分组事件"
-                                ) {
-                                    IconButton(
-                                        onClick = {
-                                            onLeaveEventPhotos(groupMode, singleKey, selectedGroupPhotos)
-                                        },
-                                    ) {
-                                        Icon(
-                                            Icons.Default.Close,
-                                            stringResource(R.string.event_leave),
-                                        )
-                                    }
-                                }
-                                GroupAction.ClearEventCover -> if (
-                                    groupMode == GroupMode.Event &&
-                                    singleKey != null &&
-                                    selectedEvent?.coverUri != null
-                                ) {
-                                    IconButton(
-                                        onClick = {
-                                            onClearEventCoverGroup(groupMode, singleKey)
-                                        },
-                                    ) {
-                                        Icon(
-                                            Icons.Default.Wallpaper,
-                                            stringResource(R.string.event_clear_cover),
-                                        )
-                                    }
-                                }
-                            }
-                        }
-                }
-
-                selected.isNotEmpty() -> {
-                    val single = selectedPhotos.singleOrNull()
-                    val movieEvent = single?.let { photo ->
-                        events.firstOrNull { it.id == photo.eventId && it.kind == "movie" }
-                    }
-                    displayConfig.photoSelectionActions
-                        .filter { displayConfig.photoSelectionPlacement(it) == "outside" }
-                        .forEach { action ->
-                        when (action) {
-                            PhotoAction.Rename -> if (single != null) {
-                                IconButton(onClick = { onRenamePhoto(single) }) {
-                                    Icon(Icons.Default.Edit, stringResource(R.string.viewer_rename))
-                                }
-                            }
-                            PhotoAction.SelectAll -> IconButton(
-                                onClick = {
-                                    onSelectedChange(visiblePhotos.map { it.relPath }.toSet())
-                                },
-                            ) {
-                                Icon(
-                                    Icons.Default.CheckCircleOutline,
-                                    stringResource(R.string.selection_all),
-                                )
-                            }
-                            PhotoAction.External -> if (single != null) {
-                                IconButton(
-                                    onClick = {
-                                        if (movieEvent != null) {
-                                            externalChoice = ExternalChoice(
-                                                selectedPhotos,
-                                                movieEvent,
-                                            )
-                                        } else {
-                                            openExternal(selectedPhotos)
-                                        }
-                                    },
-                                ) {
-                                    Icon(
-                                        Icons.Default.OpenInNew,
-                                        stringResource(R.string.topbar_open_external),
-                                    )
-                                }
-                            }
-                            PhotoAction.Search -> Unit
-                            PhotoAction.Share -> IconButton(
-                                onClick = { onShareMany(selectedPhotos) },
-                            ) { Icon(Icons.Default.Share, stringResource(R.string.viewer_share)) }
-                            PhotoAction.Copy -> IconButton(
-                                onClick = { copyFiles(selectedPhotos) },
-                            ) { Icon(Icons.Default.ContentCopy, stringResource(R.string.action_copy)) }
-                            PhotoAction.CopyPath -> IconButton(
-                                onClick = {
-                                    copyText(selectedPhotos.joinToString("\n") { it.relPath })
-                                },
-                            ) { Icon(Icons.Default.ContentCopy, stringResource(R.string.action_copy_path)) }
-                            PhotoAction.CopyToAlbum -> IconButton(
-                                onClick = { onTransferMany(selectedPhotos, true) },
-                            ) {
-                                Icon(
-                                    Icons.Default.ContentCopy,
-                                    stringResource(R.string.viewer_copy_to_album),
-                                )
-                            }
-                            PhotoAction.MoveToAlbum -> IconButton(
-                                onClick = { onTransferMany(selectedPhotos, false) },
-                            ) {
-                                Icon(
-                                    Icons.Default.DriveFileMove,
-                                    stringResource(R.string.viewer_move_to_album),
-                                )
-                            }
-                            PhotoAction.Delete -> IconButton(
-                                onClick = {
-                                    onDeleteMany(selectedPhotos)
-                                    onSelectedChange(emptySet())
-                                },
-                            ) { Icon(Icons.Default.Delete, stringResource(R.string.selection_delete)) }
-                            PhotoAction.AssignEvent -> IconButton(
-                                onClick = { onAssignEvent(selectedPhotos) },
-                            ) { Icon(Icons.Default.Celebration, stringResource(R.string.event_assign)) }
-                            PhotoAction.SetEventCover -> if (single?.eventId != null) {
-                                IconButton(onClick = { onSetCoverTarget(single) }) {
-                                    Icon(
-                                        Icons.Default.Wallpaper,
-                                        stringResource(R.string.event_set_cover),
-                                    )
-                                }
-                            }
-                            else -> Unit
-                        }
-                    }
-                }
-
-                openedGroup != null -> {
-                    if (openedGroup.first == GroupMode.Event) {
-                        IconButton(
-                            onClick = {
-                                onEditEventGroup(openedGroup.first, openedGroup.second)
-                            },
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.Edit,
-                                contentDescription = stringResource(R.string.event_edit_title),
-                            )
-                        }
-                    } else if (openedGroup.first == GroupMode.Folder) {
-                        IconButton(
-                            onClick = { onRenameAlbum(openedGroup.second) },
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.Edit,
-                                contentDescription = stringResource(R.string.album_rename),
-                            )
-                        }
-                    }
-                    IconButton(
-                        onClick = {
-                            onSelectedChange(visiblePhotos.map { it.relPath }.toSet())
-                        },
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.CheckCircleOutline,
-                            contentDescription = stringResource(R.string.selection_all),
-                        )
-                    }
-                    IconButton(enabled = false, onClick = {}) {
-                        Icon(
-                            imageVector = Icons.Default.OpenInNew,
-                            contentDescription = stringResource(R.string.topbar_open_external),
-                        )
-                    }
-                }
-
-                else -> {
-                    displayConfig.photoDefaultActions
-                        .filter { displayConfig.photoDefaultPlacement(it) == "outside" }
-                        .forEach { action ->
-                        when (action) {
-                            PhotoAction.Search -> IconButton(onClick = onOpenSearch) {
-                                Icon(Icons.Default.Search, stringResource(R.string.tab_search))
-                            }
-                            PhotoAction.SelectAll -> IconButton(
-                                onClick = {
-                                    onSelectedChange(visiblePhotos.map { it.relPath }.toSet())
-                                },
-                            ) {
-                                Icon(
-                                    Icons.Default.CheckCircleOutline,
-                                    stringResource(R.string.selection_all),
-                                )
-                            }
-                            PhotoAction.External -> IconButton(enabled = false, onClick = {}) {
-                                Icon(
-                                    Icons.Default.OpenInNew,
-                                    stringResource(R.string.topbar_open_external),
-                                )
-                            }
-                            PhotoAction.Rename -> Unit
-                            else -> Unit
-                        }
-                    }
+            outsideActions.filter { isVisible(it) }.forEach { action ->
+                val enabled = isEnabled(action)
+                IconButton(
+                    enabled = enabled,
+                    onClick = { perform(action) },
+                ) {
+                    Icon(
+                        imageVector = action.icon,
+                        contentDescription = topBarActionLabel(
+                            action = action,
+                            actionContext = actionContext,
+                            groupMode = groupMode,
+                            openedGroup = openedGroup,
+                            groupLayout = groupLayout,
+                        ),
+                    )
                 }
             }
             Box {
@@ -507,508 +406,28 @@ internal fun PhotosTopBar(
                     expanded = overflowOpen,
                     onDismissRequest = { overflowOpen = false },
                 ) {
-                    DropdownMenuItem(
-                        text = {
-                            Text(
-                                stringResource(
-                                    if (groupLayout == GroupLayout.Groups) {
-                                        R.string.menu_show_sections
-                                    } else {
-                                        R.string.menu_show_groups
-                                    },
-                                ),
-                            )
-                        },
-                        leadingIcon = {
-                            Icon(
-                                imageVector = if (groupLayout == GroupLayout.Groups) {
-                                    Icons.Default.ViewAgenda
-                                } else {
-                                    Icons.Default.GridView
-                                },
-                                contentDescription = null,
-                            )
-                        },
-                        onClick = {
-                            overflowOpen = false
-                            onToggleGroupLayout()
-                        },
-                    )
-                    HorizontalDivider()
-                    if (selectedGroups.isNotEmpty()) {
-                        val singleKey = selectedGroups.singleOrNull()
-                        val selectedEvent = singleKey?.let { key ->
-                            events.firstOrNull { it.name == key }
-                        }
-                        val movieEvent = singleKey?.let { key ->
-                            events.firstOrNull { it.name == key && it.kind == "movie" }
-                        }
-                        val groupActions = if (groupMode == GroupMode.Event) {
-                            displayConfig.eventGroupActions
-                        } else {
-                            displayConfig.otherGroupActions
-                        }
-                        fun placementOf(action: GroupAction): String {
-                            return if (groupMode == GroupMode.Event) {
-                                displayConfig.eventGroupPlacement(action)
-                            } else {
-                                displayConfig.otherGroupPlacement(action)
-                            }
-                        }
-                        groupActions
-                            .filter { placementOf(it) == "more" }
-                            .forEach { action ->
-                                when (action) {
-                                    GroupAction.SelectAll -> DropdownMenuItem(
-                                        text = { Text(stringResource(R.string.selection_all)) },
-                                        leadingIcon = {
-                                            Icon(Icons.Default.CheckCircleOutline, null)
-                                        },
-                                        onClick = {
-                                            overflowOpen = false
-                                            onSelectedChange(
-                                                visiblePhotos.map { it.relPath }.toSet(),
-                                            )
-                                        },
-                                    )
-                                    GroupAction.External -> DropdownMenuItem(
-                                        enabled = movieEvent != null,
-                                        text = {
-                                            Text(stringResource(R.string.topbar_open_external))
-                                        },
-                                        leadingIcon = { Icon(Icons.Default.OpenInNew, null) },
-                                        onClick = {
-                                            overflowOpen = false
-                                            movieEvent?.let {
-                                                externalChoice = ExternalChoice(
-                                                    selectedGroupPhotos,
-                                                    it,
-                                                )
-                                            }
-                                        },
-                                    )
-                                    GroupAction.Edit -> {
-                                        if (groupMode == GroupMode.Event) {
-                                            DropdownMenuItem(
-                                                text = {
-                                                    Text(stringResource(R.string.event_edit_title))
-                                                },
-                                                leadingIcon = { Icon(Icons.Default.Edit, null) },
-                                                onClick = {
-                                                    overflowOpen = false
-                                                    onEditEventGroups(
-                                                        groupMode,
-                                                        selectedGroups,
-                                                    )
-                                                },
-                                            )
-                                        } else if (
-                                            groupMode == GroupMode.Folder &&
-                                            singleKey != null
-                                        ) {
-                                            DropdownMenuItem(
-                                                text = {
-                                                    Text(stringResource(R.string.album_rename))
-                                                },
-                                                leadingIcon = { Icon(Icons.Default.Edit, null) },
-                                                onClick = {
-                                                    overflowOpen = false
-                                                    onRenameAlbum(singleKey)
-                                                },
-                                            )
-                                        }
-                                    }
-                                    GroupAction.Share -> DropdownMenuItem(
-                                        text = { Text(stringResource(R.string.menu_share_group)) },
-                                        leadingIcon = { Icon(Icons.Default.Share, null) },
-                                        onClick = {
-                                            overflowOpen = false
-                                            onShareMany(selectedGroupPhotos)
-                                        },
-                                    )
-                                    GroupAction.Copy -> DropdownMenuItem(
-                                        text = { Text(stringResource(R.string.action_copy)) },
-                                        leadingIcon = { Icon(Icons.Default.ContentCopy, null) },
-                                        onClick = {
-                                            overflowOpen = false
-                                            copyFiles(selectedGroupPhotos)
-                                        },
-                                    )
-                                    GroupAction.CopyPath -> DropdownMenuItem(
-                                        text = { Text(stringResource(R.string.action_copy_path)) },
-                                        leadingIcon = { Icon(Icons.Default.ContentCopy, null) },
-                                        onClick = {
-                                            overflowOpen = false
-                                            copyText(
-                                                selectedGroupPhotos.joinToString("\n") {
-                                                    it.relPath
-                                                },
-                                            )
-                                        },
-                                    )
-                                    GroupAction.CopyToAlbum -> DropdownMenuItem(
-                                        text = {
-                                            Text(stringResource(R.string.viewer_copy_to_album))
-                                        },
-                                        leadingIcon = { Icon(Icons.Default.ContentCopy, null) },
-                                        onClick = {
-                                            overflowOpen = false
-                                            onTransferMany(selectedGroupPhotos, true)
-                                        },
-                                    )
-                                    GroupAction.MoveToAlbum -> DropdownMenuItem(
-                                        text = {
-                                            Text(stringResource(R.string.viewer_move_to_album))
-                                        },
-                                        leadingIcon = { Icon(Icons.Default.DriveFileMove, null) },
-                                        onClick = {
-                                            overflowOpen = false
-                                            onTransferMany(selectedGroupPhotos, false)
-                                        },
-                                    )
-                                    GroupAction.Delete -> DropdownMenuItem(
-                                        text = { Text(stringResource(R.string.selection_delete)) },
-                                        leadingIcon = { Icon(Icons.Default.Delete, null) },
-                                        onClick = {
-                                            overflowOpen = false
-                                            onDeleteMany(selectedGroupPhotos)
-                                            onSelectedGroupsChange(emptySet())
-                                            onSelectedChange(emptySet())
-                                        },
-                                    )
-                                    GroupAction.LeaveEvent -> if (
-                                        groupMode == GroupMode.Event &&
-                                        singleKey != null &&
-                                        singleKey != "未分组事件"
-                                    ) {
-                                        DropdownMenuItem(
-                                            text = { Text(stringResource(R.string.event_leave)) },
-                                            leadingIcon = { Icon(Icons.Default.Close, null) },
-                                            onClick = {
-                                                overflowOpen = false
-                                                onLeaveEventPhotos(groupMode, singleKey, selectedGroupPhotos)
-                                            },
-                                        )
-                                    }
-                                    GroupAction.ClearEventCover -> if (
-                                        groupMode == GroupMode.Event &&
-                                        singleKey != null &&
-                                        selectedEvent?.coverUri != null
-                                    ) {
-                                        DropdownMenuItem(
-                                            text = {
-                                                Text(stringResource(R.string.event_clear_cover))
-                                            },
-                                            leadingIcon = {
-                                                Icon(Icons.Default.Wallpaper, null)
-                                            },
-                                            onClick = {
-                                                overflowOpen = false
-                                                onClearEventCoverGroup(groupMode, singleKey)
-                                            },
-                                        )
-                                    }
-                                }
-                            }
-                    } else if (selected.isNotEmpty()) {
-                        val single = selectedPhotos.singleOrNull()
-                        val movieEvent = single?.let { photo ->
-                            events.firstOrNull { it.id == photo.eventId && it.kind == "movie" }
-                        }
-                        displayConfig.photoSelectionActions
-                            .filter { displayConfig.photoSelectionPlacement(it) == "more" }
-                            .forEach { action ->
-                            when (action) {
-                                PhotoAction.Share -> DropdownMenuItem(
-                                    text = { Text(stringResource(R.string.viewer_share)) },
-                                    leadingIcon = { Icon(Icons.Default.Share, null) },
-                                    onClick = {
-                                        overflowOpen = false
-                                        onShareMany(selectedPhotos)
-                                    },
-                                )
-                                PhotoAction.Copy -> DropdownMenuItem(
-                                    text = { Text(stringResource(R.string.action_copy)) },
-                                    leadingIcon = { Icon(Icons.Default.ContentCopy, null) },
-                                    onClick = {
-                                        overflowOpen = false
-                                        copyFiles(selectedPhotos)
-                                    },
-                                )
-                                PhotoAction.CopyPath -> DropdownMenuItem(
-                                    text = { Text(stringResource(R.string.action_copy_path)) },
-                                    leadingIcon = { Icon(Icons.Default.ContentCopy, null) },
-                                    onClick = {
-                                        overflowOpen = false
-                                        copyText(selectedPhotos.joinToString("\n") { it.relPath })
-                                    },
-                                )
-                                PhotoAction.CopyToAlbum -> DropdownMenuItem(
-                                    text = { Text(stringResource(R.string.viewer_copy_to_album)) },
-                                    leadingIcon = { Icon(Icons.Default.ContentCopy, null) },
-                                    onClick = {
-                                        overflowOpen = false
-                                        onTransferMany(selectedPhotos, true)
-                                    },
-                                )
-                                PhotoAction.MoveToAlbum -> DropdownMenuItem(
-                                    text = { Text(stringResource(R.string.viewer_move_to_album)) },
-                                    leadingIcon = { Icon(Icons.Default.DriveFileMove, null) },
-                                    onClick = {
-                                        overflowOpen = false
-                                        onTransferMany(selectedPhotos, false)
-                                    },
-                                )
-                                PhotoAction.Delete -> DropdownMenuItem(
-                                    text = { Text(stringResource(R.string.selection_delete)) },
-                                    leadingIcon = { Icon(Icons.Default.Delete, null) },
-                                    onClick = {
-                                        overflowOpen = false
-                                        onDeleteMany(selectedPhotos)
-                                        onSelectedChange(emptySet())
-                                    },
-                                )
-                                PhotoAction.AssignEvent -> DropdownMenuItem(
-                                    text = { Text(stringResource(R.string.event_assign)) },
-                                    leadingIcon = { Icon(Icons.Default.Celebration, null) },
-                                    onClick = {
-                                        overflowOpen = false
-                                        onAssignEvent(selectedPhotos)
-                                    },
-                                )
-                                PhotoAction.SetEventCover -> if (single?.eventId != null) {
-                                    DropdownMenuItem(
-                                        text = { Text(stringResource(R.string.event_set_cover)) },
-                                        leadingIcon = { Icon(Icons.Default.Wallpaper, null) },
-                                        onClick = {
-                                            overflowOpen = false
-                                            onSetCoverTarget(single)
-                                        },
-                                    )
-                                }
-                                PhotoAction.Search -> DropdownMenuItem(
-                                    text = { Text(stringResource(R.string.tab_search)) },
-                                    leadingIcon = { Icon(Icons.Default.Search, null) },
-                                    onClick = {
-                                        overflowOpen = false
-                                        onOpenSearch()
-                                    },
-                                )
-                                PhotoAction.Rename -> if (single != null) {
-                                    DropdownMenuItem(
-                                        text = { Text(stringResource(R.string.viewer_rename)) },
-                                        leadingIcon = { Icon(Icons.Default.Edit, null) },
-                                        onClick = {
-                                            overflowOpen = false
-                                            onRenamePhoto(single)
-                                        },
-                                    )
-                                }
-                                PhotoAction.SelectAll -> DropdownMenuItem(
-                                    text = { Text(stringResource(R.string.selection_all)) },
-                                    leadingIcon = {
-                                        Icon(Icons.Default.CheckCircleOutline, null)
-                                    },
-                                    onClick = {
-                                        overflowOpen = false
-                                        onSelectedChange(
-                                            visiblePhotos.map { it.relPath }.toSet(),
-                                        )
-                                    },
-                                )
-                                PhotoAction.External -> if (single != null) {
-                                    DropdownMenuItem(
-                                        text = {
-                                            Text(stringResource(R.string.topbar_open_external))
-                                        },
-                                        leadingIcon = { Icon(Icons.Default.OpenInNew, null) },
-                                        onClick = {
-                                            overflowOpen = false
-                                            if (movieEvent != null) {
-                                                externalChoice = ExternalChoice(
-                                                    selectedPhotos,
-                                                    movieEvent,
-                                                )
-                                            } else {
-                                                openExternal(selectedPhotos)
-                                            }
-                                        },
-                                    )
-                                }
-                                else -> Unit
-                            }
-                        }
-                    } else if (openedGroup != null) {
-                        if (openedGroup.first == GroupMode.Event) {
-                            val openedEvent = events.firstOrNull {
-                                it.name == openedGroup.second
-                            }
-                            DropdownMenuItem(
-                                text = { Text(stringResource(R.string.event_set_cover)) },
-                                leadingIcon = {
-                                    Icon(Icons.Default.Wallpaper, contentDescription = null)
-                                },
-                                onClick = {
-                                    overflowOpen = false
-                                    onSetEventCoverGroup(
-                                        openedGroup.first,
-                                        openedGroup.second,
-                                    )
-                                },
-                            )
-                            if (openedEvent?.coverUri != null) {
-                                DropdownMenuItem(
-                                    text = { Text(stringResource(R.string.event_clear_cover)) },
-                                    leadingIcon = {
-                                        Icon(Icons.Default.Wallpaper, contentDescription = null)
-                                    },
-                                    onClick = {
-                                        overflowOpen = false
-                                        onClearEventCoverGroup(
-                                            openedGroup.first,
-                                            openedGroup.second,
-                                        )
-                                    },
-                                )
-                            }
-                        } else if (openedGroup.first == GroupMode.Folder) {
-                            DropdownMenuItem(
-                                text = { Text(stringResource(R.string.album_new)) },
-                                leadingIcon = {
-                                    Icon(Icons.Default.Add, contentDescription = null)
-                                },
-                                onClick = {
-                                    overflowOpen = false
-                                    onNewAlbum(openedGroup.second)
-                                },
-                            )
-                        }
+                    moreActions.filter { isVisible(it) }.forEach { action ->
                         DropdownMenuItem(
-                            text = { Text(stringResource(R.string.menu_share_group)) },
-                            leadingIcon = {
-                                Icon(Icons.Default.Share, contentDescription = null)
+                            text = {
+                                Text(
+                                    topBarActionLabel(
+                                        action = action,
+                                        actionContext = actionContext,
+                                        groupMode = groupMode,
+                                        openedGroup = openedGroup,
+                                        groupLayout = groupLayout,
+                                    ),
+                                )
                             },
+                            leadingIcon = { Icon(action.icon, contentDescription = null) },
+                            enabled = isEnabled(action),
                             onClick = {
                                 overflowOpen = false
-                                onShareMany(visiblePhotos)
+                                perform(action)
                             },
                         )
-                        DropdownMenuItem(
-                            text = { Text(stringResource(R.string.action_copy)) },
-                            leadingIcon = {
-                                Icon(Icons.Default.ContentCopy, contentDescription = null)
-                            },
-                            onClick = {
-                                overflowOpen = false
-                                copyFiles(visiblePhotos)
-                            },
-                        )
-                        DropdownMenuItem(
-                            text = { Text(stringResource(R.string.action_copy_path)) },
-                            leadingIcon = {
-                                Icon(Icons.Default.ContentCopy, contentDescription = null)
-                            },
-                            onClick = {
-                                overflowOpen = false
-                                copyText(visiblePhotos.joinToString("\n") { it.relPath })
-                            },
-                        )
-                        DropdownMenuItem(
-                            text = { Text(stringResource(R.string.viewer_copy_to_album)) },
-                            leadingIcon = {
-                                Icon(Icons.Default.ContentCopy, contentDescription = null)
-                            },
-                            onClick = {
-                                overflowOpen = false
-                                onTransferMany(visiblePhotos, true)
-                            },
-                        )
-                        DropdownMenuItem(
-                            text = { Text(stringResource(R.string.viewer_move_to_album)) },
-                            leadingIcon = {
-                                Icon(Icons.Default.DriveFileMove, contentDescription = null)
-                            },
-                            onClick = {
-                                overflowOpen = false
-                                onTransferMany(visiblePhotos, false)
-                            },
-                        )
-                        DropdownMenuItem(
-                            text = { Text(stringResource(R.string.selection_delete)) },
-                            leadingIcon = {
-                                Icon(Icons.Default.Delete, contentDescription = null)
-                            },
-                            onClick = {
-                                overflowOpen = false
-                                onDeleteMany(visiblePhotos)
-                            },
-                        )
-                        DropdownMenuItem(
-                            text = { Text(stringResource(R.string.action_copy_filter)) },
-                            leadingIcon = {
-                                Icon(Icons.Default.ContentCopy, contentDescription = null)
-                            },
-                            onClick = {
-                                overflowOpen = false
-                                copyText(filterText)
-                            },
-                        )
-                        DropdownMenuItem(
-                            text = { Text(stringResource(R.string.menu_back_groups)) },
-                            leadingIcon = {
-                                Icon(Icons.Default.GridView, contentDescription = null)
-                            },
-                            onClick = {
-                                overflowOpen = false
-                                onBackToGroups()
-                            },
-                        )
-                    } else {
-                        if (groupMode == GroupMode.Folder) {
-                            DropdownMenuItem(
-                                text = { Text(stringResource(R.string.album_new)) },
-                                leadingIcon = {
-                                    Icon(Icons.Default.Add, contentDescription = null)
-                                },
-                                onClick = {
-                                    overflowOpen = false
-                                    onNewAlbum("")
-                                },
-                            )
-                        }
-                        DropdownMenuItem(
-                            text = { Text(stringResource(R.string.settings_sort)) },
-                            leadingIcon = {
-                                Icon(Icons.Default.Sort, contentDescription = null)
-                            },
-                            onClick = {
-                                overflowOpen = false
-                                onOpenSortDialog()
-                            },
-                        )
-                        DropdownMenuItem(
-                            text = { Text(stringResource(R.string.action_grid_columns)) },
-                            leadingIcon = {
-                                Icon(Icons.Default.GridView, contentDescription = null)
-                            },
-                            onClick = {
-                                overflowOpen = false
-                                onOpenGridDialog()
-                            },
-                        )
-                        if (showGroupCards) {
-                            DropdownMenuItem(
-                                text = {
-                                    Text(stringResource(R.string.action_group_columns))
-                                },
-                                leadingIcon = {
-                                    Icon(Icons.Default.GridView, contentDescription = null)
-                                },
-                                onClick = {
-                                    overflowOpen = false
-                                    onOpenGroupGridDialog()
-                                },
-                            )
+                        if (action == UiAction.ToggleGroupLayout) {
+                            HorizontalDivider()
                         }
                     }
                 }
@@ -1050,6 +469,33 @@ internal fun PhotosTopBar(
             },
         )
     }
+}
+
+@Composable
+private fun topBarActionLabel(
+    action: UiAction,
+    actionContext: ActionContext,
+    groupMode: GroupMode,
+    openedGroup: Pair<GroupMode, String>?,
+    groupLayout: GroupLayout,
+): String = when (action) {
+    UiAction.Edit -> when {
+        actionContext == ActionContext.GroupSelected && groupMode == GroupMode.Folder ->
+            stringResource(R.string.album_rename)
+        actionContext == ActionContext.GroupSelected ->
+            stringResource(R.string.event_edit_title)
+        openedGroup?.first == GroupMode.Folder -> stringResource(R.string.album_rename)
+        openedGroup?.first == GroupMode.Event -> stringResource(R.string.event_edit_title)
+        else -> stringResource(R.string.viewer_edit)
+    }
+    UiAction.ToggleGroupLayout -> stringResource(
+        if (groupLayout == GroupLayout.Groups) {
+            R.string.menu_show_sections
+        } else {
+            R.string.menu_show_groups
+        },
+    )
+    else -> stringResource(action.label)
 }
 
 private data class ExternalChoice(

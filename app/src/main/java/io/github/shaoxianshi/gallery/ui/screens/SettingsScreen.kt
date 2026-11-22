@@ -23,6 +23,11 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.DragIndicator
+import androidx.compose.material.icons.filled.Description
+import androidx.compose.material.icons.filled.FlightTakeoff
+import androidx.compose.material.icons.filled.Movie
+import androidx.compose.material.icons.filled.SportsEsports
+import androidx.compose.material.icons.filled.TheaterComedy
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material3.Card
@@ -64,9 +69,8 @@ import io.github.shaoxianshi.gallery.R
 import io.github.shaoxianshi.gallery.core.data.events.EventKind
 import io.github.shaoxianshi.gallery.core.data.settings.NavigationConfig
 import io.github.shaoxianshi.gallery.core.data.settings.ActionPlacement
-import io.github.shaoxianshi.gallery.core.data.settings.GroupAction
-import io.github.shaoxianshi.gallery.core.data.settings.PhotoAction
-import io.github.shaoxianshi.gallery.core.data.settings.ViewerAction
+import io.github.shaoxianshi.gallery.core.data.settings.ActionContext
+import io.github.shaoxianshi.gallery.ui.gallery.NavItem
 import kotlin.math.roundToInt
 
 private enum class SettingsPage(@param:StringRes val label: Int) {
@@ -259,15 +263,22 @@ fun SettingsScreen(
                                     ),
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
+                                Icon(
+                                    imageVector = navIcon(tabKey),
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.size(22.dp),
+                                )
+                                Spacer(Modifier.width(10.dp))
+                                Text(
+                                    text = navLabel(tabKey),
+                                    modifier = Modifier.weight(1f),
+                                )
                                 Checkbox(
                                     checked = true,
                                     onCheckedChange = { value ->
                                         if (!value) commitTabs(selectedTabs - tabKey)
                                     },
-                                )
-                                Text(
-                                    text = navLabel(tabKey),
-                                    modifier = Modifier.weight(1f),
                                 )
                                 Icon(
                                     imageVector = Icons.Default.DragIndicator,
@@ -342,6 +353,17 @@ fun SettingsScreen(
                                 .height(rowHeight),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
+                            Icon(
+                                imageVector = navIcon(tabKey),
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(22.dp),
+                            )
+                            Spacer(Modifier.width(10.dp))
+                            Text(
+                                text = navLabel(tabKey),
+                                modifier = Modifier.weight(1f),
+                            )
                             Checkbox(
                                 checked = false,
                                 enabled = !atLimit,
@@ -349,7 +371,6 @@ fun SettingsScreen(
                                     if (value) commitTabs(selectedTabs + tabKey)
                                 },
                             )
-                            Text(navLabel(tabKey))
                         }
                     }
                     if (unselectedTabs.isNotEmpty()) {
@@ -363,6 +384,12 @@ fun SettingsScreen(
                             },
                             modifier = Modifier.fillMaxWidth(),
                         ) {
+                            Icon(
+                                imageVector = eventKindIcon(kind),
+                                contentDescription = null,
+                                modifier = Modifier.size(22.dp),
+                            )
+                            Spacer(Modifier.width(10.dp))
                             Text(
                                 text = stringResource(kind.label),
                                 modifier = Modifier.weight(1f),
@@ -389,6 +416,18 @@ fun SettingsScreen(
                                         },
                                     verticalAlignment = Alignment.CenterVertically,
                                 ) {
+                                    Icon(
+                                        imageVector = navIcon(key),
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.size(22.dp),
+                                    )
+                                    Spacer(Modifier.width(10.dp))
+                                    Text(
+                                        text = "${stringResource(kind.label)} · " +
+                                            stringResource(label),
+                                        modifier = Modifier.weight(1f),
+                                    )
                                     Checkbox(
                                         checked = selected,
                                         enabled = !atLimit || selected,
@@ -402,10 +441,6 @@ fun SettingsScreen(
                                                 },
                                             )
                                         },
-                                    )
-                                    Text(
-                                        text = "${stringResource(kind.label)} · " +
-                                            stringResource(label),
                                     )
                                 }
                             }
@@ -501,141 +536,45 @@ fun SettingsScreen(
                         Text(stringResource(R.string.settings_reset_defaults))
                     }
                 }
-                Surface(
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(16.dp),
-                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                ) {
-                    Column(
-                        modifier = Modifier.padding(12.dp),
-                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                ActionContext.entries.forEach { context ->
+                    val actionConfig = config.actionConfig(context)
+                    Surface(
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(16.dp),
+                        color = MaterialTheme.colorScheme.surfaceContainerHigh,
                     ) {
-                ActionPlacementSection(
-                    title = stringResource(R.string.settings_photo_default),
-                    items = config.photoDefaultActions,
-                    placements = config.photoDefaultPlacements,
-                    label = { stringResource(it.label) },
-                    icon = { it.icon },
-                    name = { it.name },
-                    onPlacement = { action, placement ->
-                        onConfigChange(
-                            config.copy(
-                                photoDefaultPlacements = config.photoDefaultPlacements +
-                                    (action.name to placement.name.lowercase()),
-                            ).normalized(),
-                        )
-                    },
-                    onOrder = {
-                        onConfigChange(config.copy(photoDefaultActions = it).normalized())
-                    },
-                )
-                    }
-                }
-                Surface(
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(16.dp),
-                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                ) {
-                    Column(
-                        modifier = Modifier.padding(12.dp),
-                        verticalArrangement = Arrangement.spacedBy(4.dp),
-                    ) {
-                ActionPlacementSection(
-                    title = stringResource(R.string.settings_photo_selection),
-                    items = config.photoSelectionActions,
-                    placements = config.photoSelectionPlacements,
-                    label = { stringResource(it.label) },
-                    icon = { it.icon },
-                    name = { it.name },
-                    onPlacement = { action, placement ->
-                        onConfigChange(
-                            config.copy(
-                                photoSelectionPlacements = config.photoSelectionPlacements +
-                                    (action.name to placement.name.lowercase()),
-                            ).normalized(),
-                        )
-                    },
-                    onOrder = {
-                        onConfigChange(config.copy(photoSelectionActions = it).normalized())
-                    },
-                )
-                    }
-                }
-                Surface(
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(16.dp),
-                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                ) {
-                    Column(
-                        modifier = Modifier.padding(12.dp),
-                        verticalArrangement = Arrangement.spacedBy(4.dp),
-                    ) {
-                ActionPlacementSection(
-                    title = stringResource(R.string.settings_event_group_actions),
-                    items = config.eventGroupActions,
-                    placements = config.eventGroupPlacements,
-                    label = { stringResource(it.label) },
-                    icon = { it.icon },
-                    name = { it.name },
-                    onPlacement = { action, placement ->
-                        onConfigChange(
-                            config.copy(
-                                eventGroupPlacements = config.eventGroupPlacements +
-                                    (action.name to placement.name.lowercase()),
-                            ).normalized(),
-                        )
-                    },
-                    onOrder = {
-                        onConfigChange(config.copy(eventGroupActions = it).normalized())
-                    },
-                )
-                ActionPlacementSection(
-                    title = stringResource(R.string.settings_other_group_actions),
-                    items = config.otherGroupActions,
-                    placements = config.otherGroupPlacements,
-                    label = { stringResource(it.label) },
-                    icon = { it.icon },
-                    name = { it.name },
-                    onPlacement = { action, placement ->
-                        onConfigChange(
-                            config.copy(
-                                otherGroupPlacements = config.otherGroupPlacements +
-                                    (action.name to placement.name.lowercase()),
-                            ).normalized(),
-                        )
-                    },
-                    onOrder = {
-                        onConfigChange(config.copy(otherGroupActions = it).normalized())
-                    },
-                )
-                    }
-                }
-                Surface(
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(16.dp),
-                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                ) {
-                    Column(
-                        modifier = Modifier.padding(12.dp),
-                        verticalArrangement = Arrangement.spacedBy(4.dp),
-                    ) {
-                ActionPlacementSection(
-                    title = stringResource(R.string.settings_viewer_actions),
-                    items = config.viewerActions,
-                    placements = config.viewerPlacements,
-                    label = { stringResource(it.label) },
-                    icon = { it.icon },
-                    name = { it.name },
-                    onPlacement = { action, placement ->
-                        onConfigChange(
-                            config.copy(
-                                viewerPlacements = config.viewerPlacements +
-                                    (action.name to placement.name.lowercase()),
-                            ).normalized(),
-                        )
-                    },
-                    onOrder = { onConfigChange(config.copy(viewerActions = it).normalized()) },
-                )
+                        Column(
+                            modifier = Modifier.padding(12.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            ActionPlacementSection(
+                                title = stringResource(context.label),
+                                items = actionConfig.order,
+                                placements = actionConfig.placements,
+                                label = { stringResource(it.label) },
+                                icon = { it.icon },
+                                name = { it.name },
+                                onPlacement = { action, placement ->
+                                    onConfigChange(
+                                        config.withActionConfig(
+                                            context,
+                                            actionConfig.copy(
+                                                placements = actionConfig.placements +
+                                                    (action.name to placement.name.lowercase()),
+                                            ),
+                                        ).normalized(),
+                                    )
+                                },
+                                onOrder = { order ->
+                                    onConfigChange(
+                                        config.withActionConfig(
+                                            context,
+                                            actionConfig.copy(order = order),
+                                        ).normalized(),
+                                    )
+                                },
+                            )
+                        }
                     }
                 }
         }
@@ -854,4 +793,14 @@ private fun navLabel(key: String): String {
         NavigationConfig.CALENDAR -> stringResource(R.string.tab_calendar)
         else -> key
     }
+}
+
+private fun navIcon(key: String): ImageVector =
+    NavItem.byKey(key)?.icon ?: Icons.Default.Description
+
+private fun eventKindIcon(kind: EventKind): ImageVector = when (kind) {
+    EventKind.Trip -> Icons.Default.FlightTakeoff
+    EventKind.Show -> Icons.Default.TheaterComedy
+    EventKind.Movie -> Icons.Default.Movie
+    EventKind.Game -> Icons.Default.SportsEsports
 }

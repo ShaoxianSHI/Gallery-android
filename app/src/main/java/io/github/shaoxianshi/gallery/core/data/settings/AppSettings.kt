@@ -19,6 +19,9 @@ private val Context.galleryDataStore by preferencesDataStore(name = "gallery")
  * 与桌面端的 app-level / library-level 拆分保持一致。
  */
 object AppSettings {
+    /** 动作配置模型版本；旧数据无法一一映射时按新默认值重置。 */
+    private const val ACTION_CONFIG_VERSION = 2
+
     private val LIBRARY_URI = stringPreferencesKey("library_uri")
     private val NAV_TABS = stringPreferencesKey("nav_tabs")
     private val GRID_COLUMNS = intPreferencesKey("grid_columns")
@@ -127,16 +130,18 @@ object AppSettings {
             put("photoSort", config.photoSort)
             put("photoGroup", config.photoGroup)
             put("movieAdultSources", config.movieAdultSources)
-            put("photoDefaultActions", JSONArray(config.photoDefaultActions.map { it.name }))
-            put("photoDefaultPlacements", JSONObject(config.photoDefaultPlacements as Map<*, *>))
-            put("photoSelectionActions", JSONArray(config.photoSelectionActions.map { it.name }))
-            put("photoSelectionPlacements", JSONObject(config.photoSelectionPlacements as Map<*, *>))
-            put("viewerActions", JSONArray(config.viewerActions.map { it.name }))
-            put("viewerPlacements", JSONObject(config.viewerPlacements as Map<*, *>))
-            put("eventGroupActions", JSONArray(config.eventGroupActions.map { it.name }))
-            put("eventGroupPlacements", JSONObject(config.eventGroupPlacements as Map<*, *>))
-            put("otherGroupActions", JSONArray(config.otherGroupActions.map { it.name }))
-            put("otherGroupPlacements", JSONObject(config.otherGroupPlacements as Map<*, *>))
+            put("actionVersion", ACTION_CONFIG_VERSION)
+            put("actionConfigs", JSONObject().apply {
+                config.actionConfigs.forEach { (context, actionConfig) ->
+                    put(context, JSONObject().apply {
+                        put("order", JSONArray(actionConfig.order.map { it.name }))
+                        put(
+                            "placements",
+                            JSONObject(actionConfig.placements as Map<*, *>),
+                        )
+                    })
+                }
+            })
         }
     }
 
@@ -153,9 +158,22 @@ object AppSettings {
             val obj = json.optJSONObject(key) ?: return emptyMap()
             return obj.keys().asSequence().associateWith { obj.optBoolean(it) }
         }
-        fun <T : Enum<T>> enums(key: String, values: Array<T>, fallback: List<T>): List<T> {
-            if (!json.has(key)) return fallback
-            return names(key).mapNotNull { name -> values.firstOrNull { it.name == name } }
+        fun actionConfigs(): Map<String, ActionConfig> {
+            val root = json.optJSONObject("actionConfigs") ?: return emptyMap()
+            return root.keys().asSequence().mapNotNull { context ->
+                val entry = root.optJSONObject(context) ?: return@mapNotNull null
+                val order = (0 until (entry.optJSONArray("order")?.length() ?: 0))
+                    .mapNotNull { index ->
+                        val name = entry.optJSONArray("order")?.optString(index).orEmpty()
+                        UiAction.entries.firstOrNull { it.name == name }
+                    }
+                val placements = entry.optJSONObject("placements")
+                    ?.let { obj ->
+                        obj.keys().asSequence().associateWith { obj.optString(it) }
+                    }
+                    .orEmpty()
+                context to ActionConfig(order = order, placements = placements)
+            }.toMap()
         }
         return NavigationConfig(
             tabs = names("tabs").ifEmpty { NavigationConfig.DEFAULT_TABS },
@@ -170,36 +188,11 @@ object AppSettings {
             photoSort = json.optBoolean("photoSort", true),
             photoGroup = json.optBoolean("photoGroup", true),
             movieAdultSources = json.optBoolean("movieAdultSources", false),
-            photoDefaultActions = enums(
-                "photoDefaultActions",
-                PhotoAction.entries.toTypedArray(),
-                NavigationConfig.DEFAULT_PHOTO_DEFAULT_ACTIONS,
-            ),
-            photoDefaultPlacements = stringMap("photoDefaultPlacements"),
-            photoSelectionActions = enums(
-                "photoSelectionActions",
-                PhotoAction.entries.toTypedArray(),
-                NavigationConfig.DEFAULT_PHOTO_SELECTION_ACTIONS,
-            ),
-            photoSelectionPlacements = stringMap("photoSelectionPlacements"),
-            viewerActions = enums(
-                "viewerActions",
-                ViewerAction.entries.toTypedArray(),
-                NavigationConfig.DEFAULT_VIEWER_ACTIONS,
-            ),
-            viewerPlacements = stringMap("viewerPlacements"),
-            eventGroupActions = enums(
-                "eventGroupActions",
-                GroupAction.entries.toTypedArray(),
-                NavigationConfig.DEFAULT_EVENT_GROUP_ACTIONS,
-            ),
-            eventGroupPlacements = stringMap("eventGroupPlacements"),
-            otherGroupActions = enums(
-                "otherGroupActions",
-                GroupAction.entries.toTypedArray(),
-                NavigationConfig.DEFAULT_OTHER_GROUP_ACTIONS,
-            ),
-            otherGroupPlacements = stringMap("otherGroupPlacements"),
+            actionConfigs = if (json.optInt("actionVersion", 0) >= ACTION_CONFIG_VERSION) {
+                actionConfigs()
+            } else {
+                emptyMap()
+            },
         ).normalized()
     }
 

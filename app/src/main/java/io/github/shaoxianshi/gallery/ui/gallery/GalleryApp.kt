@@ -68,6 +68,7 @@ import io.github.shaoxianshi.gallery.ui.dialogs.GridColumnsDialog
 import io.github.shaoxianshi.gallery.ui.dialogs.PhotoRenameDialog
 import io.github.shaoxianshi.gallery.ui.dialogs.SettingsOverlay
 import io.github.shaoxianshi.gallery.ui.dialogs.SortDialog
+import io.github.shaoxianshi.gallery.core.data.settings.ActionContext
 import io.github.shaoxianshi.gallery.core.data.settings.AppSettings
 import io.github.shaoxianshi.gallery.core.data.settings.NavigationConfig
 import kotlinx.coroutines.Dispatchers
@@ -932,8 +933,8 @@ fun GalleryApp() {
         onToggleFavorite = toggleFavorite,
         onAssignEvent = { photo -> assignEventRequest = listOf(photo) },
         onSetEventCover = { event, uri -> eventActions.setCover(event, uri) },
-        viewerActions = navConfig.viewerActions,
-        viewerPlacements = navConfig.viewerPlacements,
+        viewerActions = navConfig.actions(ActionContext.Viewer),
+        viewerPlacements = navConfig.placements(ActionContext.Viewer),
         onCopyToAlbum = copyToAlbum,
         onMoveToAlbum = moveToAlbum,
     )
