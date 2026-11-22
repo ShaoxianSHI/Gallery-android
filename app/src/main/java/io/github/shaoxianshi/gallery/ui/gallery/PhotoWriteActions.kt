@@ -162,21 +162,6 @@ internal class PhotoWriteActions(
     }
 
 
-    fun duplicateMany(items: List<ScannedPhoto>) {
-        if (items.isEmpty()) return
-        scope.launch {
-            val copied = withContext(Dispatchers.IO) {
-                items.count { photo -> copyFile(photo, photoParent(photo), duplicateName(photo.name)) }
-            }
-            if (copied > 0) {
-                onToast(R.string.duplicate_done)
-                onScan()
-            } else {
-                onToast(R.string.duplicate_failed)
-            }
-        }
-    }
-
     fun copyMany(items: List<ScannedPhoto>, folder: String) {
         if (items.isEmpty()) return
         val parent = albumParent(folder)
@@ -195,23 +180,6 @@ internal class PhotoWriteActions(
                 onToast(R.string.copy_failed)
             }
         }
-    }
-
-    private fun duplicateName(name: String): String {
-        val dot = name.lastIndexOf('.')
-        val base = if (dot > 0) name.substring(0, dot) else name
-        val extension = if (dot > 0) name.substring(dot) else ""
-        return context.getString(R.string.duplicate_name, base) + extension
-    }
-
-    private fun photoParent(photo: ScannedPhoto): Uri? {
-        return runCatching {
-            val tree = Uri.parse(libraryUri())
-            val sourceId = DocumentsContract.getDocumentId(photo.uri)
-            val parentId = sourceId.substringBeforeLast('/', "")
-            if (parentId.isBlank()) null
-            else DocumentsContract.buildDocumentUriUsingTree(tree, parentId)
-        }.getOrNull()
     }
 
     private fun copyFile(photo: ScannedPhoto, parent: Uri?, name: String): Boolean {

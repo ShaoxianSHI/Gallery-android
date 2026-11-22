@@ -146,7 +146,6 @@
     <string name="action_more">More</string>
     <string name="action_copy_path">Copy path</string>
     <string name="action_copy_filter">Copy filter</string>
-    <string name="action_show_info">Show info</string>
     <string name="action_group_columns">Group columns</string>
     <string name="action_grid_columns">Grid columns</string>
     <string name="copied">Copied</string>
@@ -154,9 +153,6 @@
     <string name="action_open_group">Open group</string>
     <string name="action_open_default">Open in default app</string>
     <string name="action_copy">Copy</string>
-    <string name="action_duplicate">Duplicate</string>
-    <string name="action_copy_metadata">Copy metadata</string>
-    <string name="action_copy_group">Copy group criteria</string>
     <string name="open_failed">Could not open</string>
     <string name="event_leave">Remove from event</string>
     <string name="event_clear_cover">Clear event cover</string>
@@ -183,9 +179,6 @@
     <string name="album_create_failed">Could not create album</string>
     <string name="album_renamed">Album renamed</string>
     <string name="album_rename_failed">Could not rename album</string>
-    <string name="duplicate_name">%1$s copy</string>
-    <string name="duplicate_done">Duplicated</string>
-    <string name="duplicate_failed">Could not duplicate</string>
     <string name="group_event">By event</string>
     <string name="nav_event">Events</string>
     <string name="topbar_open_external">Open in another app</string>

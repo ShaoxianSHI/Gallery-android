@@ -104,7 +104,6 @@ fun GalleryApp() {
 
     var pendingPermissionDelete by remember { mutableStateOf<List<ScannedPhoto>>(emptyList()) }
     var lastScanAt by remember { mutableStateOf(0L) }
-    var viewerInitialInfo by remember { mutableStateOf(false) }
     var showSortDialog by remember { mutableStateOf(false) }
     var showGridDialog by remember { mutableStateOf(false) }
     var albumDialog by remember { mutableStateOf<AlbumNameRequest?>(null) }
@@ -539,7 +538,6 @@ fun GalleryApp() {
         photoActions.moveMany(items, folder)
     }
 
-    val duplicateMany: (List<ScannedPhoto>) -> Unit = photoActions::duplicateMany
     val copyMany: (List<ScannedPhoto>, String) -> Unit = photoActions::copyMany
 
     val albumOptions = remember(photos, folders) {
@@ -799,21 +797,12 @@ fun GalleryApp() {
                     nav.selectedPaths = emptySet()
                     viewerPhotos = list
                     viewerIndex = index
-                    viewerInitialInfo = false
-                },
-                onShowInfo = { photo ->
-                    viewerPhotos = listOf(photo) + photos.filterNot {
-                        it.relPath == photo.relPath
-                    }
-                    viewerIndex = 0
-                    viewerInitialInfo = true
                 },
                 onShareMany = shareMany,
                 onDeleteMany = { items -> requestDelete(items) },
                 onAssignEvent = { items -> assignEventRequest = items },
                 onMoveMany = { items, folder -> moveManyToAlbum(items, folder) },
                 onCopyMany = copyMany,
-                onDuplicateMany = duplicateMany,
                 onLeaveEventGroups = { mode, keys -> leaveEventGroups(mode, keys) },
                 onClearEventCoverGroup = { mode, key -> clearEventCoverForGroup(mode, key) },
                 onScan = startScan,
@@ -976,7 +965,7 @@ fun GalleryApp() {
         photos = viewerPhotos,
         events = events,
         initialIndex = viewerIndex,
-        initialInfo = viewerInitialInfo,
+        initialInfo = false,
         imageLoader = imageLoader,
         showShare = navConfig.viewerShare,
         showEdit = navConfig.viewerEdit,
@@ -984,7 +973,6 @@ fun GalleryApp() {
         albumOptions = albumOptions,
         onDismiss = {
             viewerIndex = null
-            viewerInitialInfo = false
         },
         onShare = { photo -> sharePhoto(context, photo) },
         onEdit = editPhoto,
