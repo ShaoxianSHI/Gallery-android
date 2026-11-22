@@ -27,6 +27,8 @@ internal fun PhotoViewerOverlay(
     onDelete: (ScannedPhoto) -> Unit,
     onRename: (ScannedPhoto, String) -> Unit,
     onToggleFavorite: (ScannedPhoto) -> Unit,
+    onAssignEvent: (ScannedPhoto) -> Unit,
+    onSetEventCover: (EventEntity, String) -> Unit,
     onCopyToAlbum: (ScannedPhoto, String) -> Unit,
     onMoveToAlbum: (ScannedPhoto, String) -> Unit,
 ) {
@@ -47,6 +49,8 @@ internal fun PhotoViewerOverlay(
         onDelete = onDelete,
         onRename = onRename,
         onToggleFavorite = onToggleFavorite,
+        onAssignEvent = onAssignEvent,
+        onSetEventCover = onSetEventCover,
         onCopyToAlbum = onCopyToAlbum,
         onMoveToAlbum = onMoveToAlbum,
     )

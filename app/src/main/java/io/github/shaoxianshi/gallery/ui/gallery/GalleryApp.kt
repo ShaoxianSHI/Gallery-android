@@ -993,6 +993,8 @@ fun GalleryApp() {
         onDelete = { photo -> requestDelete(listOf(photo)) },
         onRename = renamePhoto,
         onToggleFavorite = toggleFavorite,
+        onAssignEvent = { photo -> assignEventRequest = listOf(photo) },
+        onSetEventCover = { event, uri -> eventActions.setCover(event, uri) },
         onCopyToAlbum = copyToAlbum,
         onMoveToAlbum = moveToAlbum,
     )

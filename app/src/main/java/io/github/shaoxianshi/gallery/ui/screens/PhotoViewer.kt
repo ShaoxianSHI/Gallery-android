@@ -1,6 +1,10 @@
 package io.github.shaoxianshi.gallery.ui.screens
 
 import io.github.shaoxianshi.gallery.R
+import android.content.ClipData
+import android.content.Context
+import android.content.ClipboardManager
+import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.tween
@@ -63,6 +67,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
@@ -99,6 +104,8 @@ internal fun PhotoViewer(
     onDelete: (ScannedPhoto) -> Unit,
     onRename: (ScannedPhoto, String) -> Unit,
     onToggleFavorite: (ScannedPhoto) -> Unit,
+    onAssignEvent: (ScannedPhoto) -> Unit,
+    onSetEventCover: (EventEntity, String) -> Unit,
     onCopyToAlbum: (ScannedPhoto, String) -> Unit,
     onMoveToAlbum: (ScannedPhoto, String) -> Unit,
 ) {
@@ -107,6 +114,8 @@ internal fun PhotoViewer(
         initialPage = start,
         pageCount = { photos.size },
     )
+    val context = LocalContext.current
+    val copiedLabel = stringResource(R.string.copied)
     var showInfo by remember { mutableStateOf(initialInfo) }
     // 顶部信息条与底部操作条覆盖在照片上；单击照片切换显示。
     var showChrome by remember { mutableStateOf(true) }
@@ -122,6 +131,18 @@ internal fun PhotoViewer(
         "${current.width} × ${current.height}"
     } else {
         "—"
+    }
+
+    fun copyText(text: String) {
+        val manager = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+        manager.setPrimaryClip(ClipData.newPlainText("Gallery", text))
+        Toast.makeText(context, copiedLabel, Toast.LENGTH_SHORT).show()
+    }
+
+    fun copyFile(photo: ScannedPhoto) {
+        val manager = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+        manager.setPrimaryClip(ClipData.newUri(context.contentResolver, "Gallery", photo.uri))
+        Toast.makeText(context, copiedLabel, Toast.LENGTH_SHORT).show()
     }
 
     Dialog(
@@ -277,6 +298,20 @@ internal fun PhotoViewer(
                             onDismissRequest = { moreOpen = false },
                         ) {
                             DropdownMenuItem(
+                                text = { Text(stringResource(R.string.action_copy)) },
+                                onClick = {
+                                    moreOpen = false
+                                    copyFile(current)
+                                },
+                            )
+                            DropdownMenuItem(
+                                text = { Text(stringResource(R.string.action_copy_path)) },
+                                onClick = {
+                                    moreOpen = false
+                                    copyText(current.relPath)
+                                },
+                            )
+                            DropdownMenuItem(
                                 text = { Text(stringResource(R.string.viewer_copy_to_album)) },
                                 onClick = {
                                     moreOpen = false
@@ -290,6 +325,25 @@ internal fun PhotoViewer(
                                     albumAction = AlbumAction.Move
                                 },
                             )
+                            DropdownMenuItem(
+                                text = { Text(stringResource(R.string.event_assign)) },
+                                onClick = {
+                                    moreOpen = false
+                                    onAssignEvent(current)
+                                },
+                            )
+                            if (current.eventId != null) {
+                                val event = events.firstOrNull { it.id == current.eventId }
+                                if (event != null) {
+                                    DropdownMenuItem(
+                                        text = { Text(stringResource(R.string.event_set_cover)) },
+                                        onClick = {
+                                            moreOpen = false
+                                            onSetEventCover(event, current.uri.toString())
+                                        },
+                                    )
+                                }
+                            }
                         }
                     }
                 }
