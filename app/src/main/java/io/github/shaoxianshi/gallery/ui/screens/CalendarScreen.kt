@@ -254,9 +254,7 @@ fun CalendarScreen(
     var swipeX by remember { mutableFloatStateOf(0f) }
 
     Column(
-        modifier = modifier
-            .fillMaxSize()
-            .padding(vertical = 8.dp),
+        modifier = modifier.fillMaxSize(),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         CalendarTopBar(
