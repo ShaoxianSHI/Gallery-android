@@ -994,4 +994,30 @@ fun GalleryApp() {
         )
     }
 
+    val openIndex = viewerIndex
+    if (openIndex != null && viewerPhotos.isNotEmpty()) {
+        PhotoViewer(
+            photos = viewerPhotos,
+            events = events,
+            initialIndex = openIndex,
+            imageLoader = imageLoader,
+            initialInfo = viewerInitialInfo,
+            showShare = navConfig.viewerShare,
+            showEdit = navConfig.viewerEdit,
+            showDelete = navConfig.viewerDelete,
+            albumOptions = albumOptions,
+            onDismiss = {
+                viewerIndex = null
+                viewerInitialInfo = false
+            },
+            onShare = { photo -> sharePhoto(context, photo) },
+            onEdit = editPhoto,
+            onDelete = { photo -> requestDelete(listOf(photo)) },
+            onRename = renamePhoto,
+            onToggleFavorite = toggleFavorite,
+            onCopyToAlbum = copyToAlbum,
+            onMoveToAlbum = moveToAlbum,
+        )
+    }
+
 }
