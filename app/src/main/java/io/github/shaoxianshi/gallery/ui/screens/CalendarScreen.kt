@@ -1,36 +1,34 @@
 package io.github.shaoxianshi.gallery.ui.screens
 
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.grid.GridCells
-import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Menu
-import androidx.compose.material3.Card
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -47,34 +45,58 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLocale
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil3.ImageLoader
 import io.github.shaoxianshi.gallery.R
-import io.github.shaoxianshi.gallery.ui.components.CachedPhotoImage
 import io.github.shaoxianshi.gallery.core.data.saf.ScannedPhoto
 import io.github.shaoxianshi.gallery.core.data.saf.displayTime
 import io.github.shaoxianshi.gallery.core.data.saf.localDate
+import io.github.shaoxianshi.gallery.core.data.settings.NavigationConfig
+import io.github.shaoxianshi.gallery.core.data.settings.UiAction
+import io.github.shaoxianshi.gallery.ui.components.CachedPhotoImage
+import io.github.shaoxianshi.gallery.ui.components.CalendarTopBar
 import java.time.DayOfWeek
 import java.time.Instant
-import java.time.ZoneId
 import java.time.LocalDate
 import java.time.YearMonth
+import java.time.ZoneId
 import java.time.format.TextStyle
 import java.time.temporal.TemporalAdjusters
 import java.util.Locale
 
 enum class CalendarLevel { Week, Month }
 
+private data class CalendarAlbumTransfer(
+    val photos: List<ScannedPhoto>,
+    val copy: Boolean,
+)
+
+private fun cellKey(date: LocalDate, hour: Int? = null): String {
+    return if (hour == null) date.toString() else "$date#$hour"
+}
+
 @Composable
 fun CalendarScreen(
     photos: List<ScannedPhoto>,
     imageLoader: ImageLoader,
+    albumOptions: List<String>,
+    displayConfig: NavigationConfig,
     onOpenDay: (LocalDate) -> Unit,
     onOpenDrawer: () -> Unit,
+    onOpenSearch: () -> Unit,
+    onOpenSortDialog: () -> Unit,
+    onOpenGridDialog: () -> Unit,
+    onShareMany: (List<ScannedPhoto>) -> Unit,
+    onDeleteMany: (List<ScannedPhoto>) -> Unit,
+    onMoveMany: (List<ScannedPhoto>, String) -> Unit,
+    onCopyMany: (List<ScannedPhoto>, String) -> Unit,
     onExit: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -87,16 +109,122 @@ fun CalendarScreen(
         )
     }
     var levelName by rememberSaveable { mutableStateOf(CalendarLevel.Month.name) }
+    var selectedKeys by remember { mutableStateOf<Set<String>>(emptySet()) }
+    var albumTransfer by remember { mutableStateOf<CalendarAlbumTransfer?>(null) }
     val level = CalendarLevel.valueOf(levelName)
     val month = remember(monthText) { YearMonth.parse(monthText) }
     val weekStart = remember(weekStartText) { LocalDate.parse(weekStartText) }
     val byDate = remember(photos) { photos.groupBy { it.localDate() } }
+    val byHour = remember(byDate) {
+        val map = HashMap<Pair<LocalDate, Int>, List<ScannedPhoto>>()
+        byDate.forEach { (date, items) ->
+            items.groupBy { photo ->
+                Instant.ofEpochMilli(photo.displayTime)
+                    .atZone(ZoneId.systemDefault())
+                    .hour
+            }.forEach { (hour, photosAtHour) ->
+                map[date to hour] = photosAtHour
+            }
+        }
+        map
+    }
     val today = LocalDate.now()
     val locale = LocalLocale.current.platformLocale
+    val context = LocalContext.current
+    val copiedLabel = stringResource(R.string.copied)
+    val hasSelection = selectedKeys.isNotEmpty()
 
-    BackHandler { onExit() }
+    val selectableKeys = remember(level, month, weekStart, byDate, byHour) {
+        when (level) {
+            CalendarLevel.Month -> (1..month.lengthOfMonth()).mapNotNull { day ->
+                val date = month.atDay(day)
+                date.toString().takeIf { byDate[date].orEmpty().isNotEmpty() }
+            }.toSet()
+
+            CalendarLevel.Week -> buildSet {
+                for (offset in 0..6) {
+                    val date = weekStart.plusDays(offset.toLong())
+                    for (hour in 0..23) {
+                        if (byHour[date to hour].orEmpty().isNotEmpty()) {
+                            add(cellKey(date, hour))
+                        }
+                    }
+                }
+            }
+        }
+    }
+    val selectedPhotos = remember(selectedKeys, level, byDate, byHour) {
+        buildList {
+            selectedKeys.forEach { key ->
+                when (level) {
+                    CalendarLevel.Month -> byDate[LocalDate.parse(key)]?.let(::addAll)
+                    CalendarLevel.Week -> {
+                        val parts = key.split('#')
+                        val date = parts.getOrNull(0)?.let { runCatching { LocalDate.parse(it) }.getOrNull() }
+                        val hour = parts.getOrNull(1)?.toIntOrNull()
+                        if (date != null && hour != null) {
+                            byHour[date to hour]?.let(::addAll)
+                        }
+                    }
+                }
+            }
+        }
+    }
+    val allSelected = selectableKeys.isNotEmpty() && selectedKeys.containsAll(selectableKeys)
+
+    fun clearSelection() {
+        selectedKeys = emptySet()
+    }
+
+    fun toggleCell(key: String) {
+        selectedKeys = if (key in selectedKeys) selectedKeys - key else selectedKeys + key
+    }
+
+    fun copyText(text: String) {
+        val manager = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+        manager.setPrimaryClip(ClipData.newPlainText("Gallery", text))
+        android.widget.Toast.makeText(context, copiedLabel, android.widget.Toast.LENGTH_SHORT).show()
+    }
+
+    fun copyFiles(items: List<ScannedPhoto>) {
+        val first = items.firstOrNull() ?: return
+        val manager = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+        val clip = ClipData.newUri(context.contentResolver, "Gallery", first.uri)
+        items.drop(1).forEach { clip.addItem(ClipData.Item(it.uri)) }
+        manager.setPrimaryClip(clip)
+        android.widget.Toast.makeText(context, copiedLabel, android.widget.Toast.LENGTH_SHORT).show()
+    }
+
+    fun performAction(action: UiAction) {
+        when (action) {
+            UiAction.Search -> onOpenSearch()
+            UiAction.SelectAll -> selectedKeys = selectableKeys
+            UiAction.External -> Unit
+            UiAction.ToggleGroupLayout -> {
+                levelName = if (level == CalendarLevel.Month) {
+                    CalendarLevel.Week.name
+                } else {
+                    CalendarLevel.Month.name
+                }
+                clearSelection()
+            }
+            UiAction.Sort -> onOpenSortDialog()
+            UiAction.GridColumns -> onOpenGridDialog()
+            UiAction.ShareGroup -> onShareMany(selectedPhotos)
+            UiAction.Copy -> copyFiles(selectedPhotos)
+            UiAction.CopyPath -> copyText(selectedPhotos.joinToString("\n") { it.relPath })
+            UiAction.CopyToAlbum -> albumTransfer = CalendarAlbumTransfer(selectedPhotos, true)
+            UiAction.MoveToAlbum -> albumTransfer = CalendarAlbumTransfer(selectedPhotos, false)
+            UiAction.Delete -> {
+                onDeleteMany(selectedPhotos)
+                clearSelection()
+            }
+            else -> Unit
+        }
+    }
 
     fun previousPeriod() {
+        clearSelection()
         when (level) {
             CalendarLevel.Week -> weekStartText = weekStart.minusWeeks(1).toString()
             CalendarLevel.Month -> monthText = month.minusMonths(1).toString()
@@ -104,10 +232,23 @@ fun CalendarScreen(
     }
 
     fun nextPeriod() {
+        clearSelection()
         when (level) {
             CalendarLevel.Week -> weekStartText = weekStart.plusWeeks(1).toString()
             CalendarLevel.Month -> monthText = month.plusMonths(1).toString()
         }
+    }
+
+    fun goToday() {
+        clearSelection()
+        monthText = YearMonth.now().toString()
+        weekStartText = today
+            .with(TemporalAdjusters.previousOrSame(DayOfWeek.SUNDAY))
+            .toString()
+    }
+
+    BackHandler {
+        if (hasSelection) clearSelection() else onExit()
     }
 
     var swipeX by remember { mutableFloatStateOf(0f) }
@@ -115,31 +256,39 @@ fun CalendarScreen(
     Column(
         modifier = modifier
             .fillMaxSize()
-            .padding(16.dp),
+            .padding(vertical = 8.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
+        CalendarTopBar(
+            title = if (hasSelection) {
+                stringResource(R.string.selected_count, selectedKeys.size)
+            } else {
+                stringResource(R.string.calendar_title)
+            },
+            hasSelection = hasSelection,
+            level = level,
+            config = displayConfig,
+            selectAllEnabled = selectableKeys.isNotEmpty() && !allSelected,
+            onOpenDrawer = onOpenDrawer,
+            onCancelSelection = ::clearSelection,
+            onSelectAll = { selectedKeys = selectableKeys },
+            onToday = ::goToday,
+            onAction = ::performAction,
+        )
         Row(
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            IconButton(onClick = onOpenDrawer) {
-                Icon(
-                    imageVector = Icons.Default.Menu,
-                    contentDescription = stringResource(R.string.drawer_open),
-                )
-            }
-            Text(
-                text = stringResource(R.string.calendar_title),
-                style = MaterialTheme.typography.headlineSmall,
-            )
-        }
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            IconButton(onClick = { previousPeriod() }) {
-                Text("◀", fontSize = 26.sp)
+            TextButton(
+                onClick = { previousPeriod() },
+                modifier = Modifier
+                    .width(28.dp)
+                    .height(36.dp),
+                contentPadding = PaddingValues(0.dp),
+            ) {
+                Text("◀", fontSize = 20.sp)
             }
             Text(
                 text = when (level) {
@@ -154,36 +303,94 @@ fun CalendarScreen(
                     CalendarLevel.Month ->
                         stringResource(R.string.calendar_month, month.year, month.monthValue)
                 },
+                modifier = Modifier.weight(1f),
                 style = MaterialTheme.typography.titleMedium,
+                textAlign = TextAlign.Center,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
             )
-            IconButton(onClick = { nextPeriod() }) {
-                Text("▶", fontSize = 26.sp)
-            }
             TextButton(
-                onClick = {
-                    monthText = YearMonth.now().toString()
-                    weekStartText = today
-                        .with(TemporalAdjusters.previousOrSame(DayOfWeek.SUNDAY))
-                        .toString()
-                },
+                onClick = { nextPeriod() },
+                modifier = Modifier
+                    .width(28.dp)
+                    .height(36.dp),
+                contentPadding = PaddingValues(0.dp),
             ) {
-                Text(stringResource(R.string.calendar_today))
+                Text("▶", fontSize = 20.sp)
             }
-        }
-        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-            CalendarLevel.entries.forEach { entry ->
-                TextButton(onClick = { levelName = entry.name }) {
+            Row(
+                modifier = Modifier.padding(start = 12.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                TextButton(
+                    onClick = {
+                        if (level != CalendarLevel.Month) {
+                            levelName = CalendarLevel.Month.name
+                            clearSelection()
+                        }
+                    },
+                    modifier = Modifier
+                        .width(32.dp)
+                        .height(36.dp),
+                    contentPadding = PaddingValues(0.dp),
+                ) {
                     Text(
-                        text = when (entry) {
-                            CalendarLevel.Week -> stringResource(R.string.calendar_week_view)
-                            CalendarLevel.Month -> stringResource(R.string.calendar_month_view)
+                        text = stringResource(R.string.calendar_month_view),
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = if (level == CalendarLevel.Month) {
+                            FontWeight.Bold
+                        } else {
+                            FontWeight.Normal
                         },
-                        fontWeight = if (entry == level) FontWeight.Bold else FontWeight.Normal,
-                        color = if (entry == level) {
+                        color = if (level == CalendarLevel.Month) {
                             MaterialTheme.colorScheme.primary
                         } else {
                             MaterialTheme.colorScheme.onSurfaceVariant
                         },
+                    )
+                }
+                TextButton(
+                    onClick = {
+                        if (level != CalendarLevel.Week) {
+                            levelName = CalendarLevel.Week.name
+                            clearSelection()
+                        }
+                    },
+                    modifier = Modifier
+                        .width(32.dp)
+                        .height(36.dp),
+                    contentPadding = PaddingValues(0.dp),
+                ) {
+                    Text(
+                        text = stringResource(R.string.calendar_week_view),
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = if (level == CalendarLevel.Week) {
+                            FontWeight.Bold
+                        } else {
+                            FontWeight.Normal
+                        },
+                        color = if (level == CalendarLevel.Week) {
+                            MaterialTheme.colorScheme.primary
+                        } else {
+                            MaterialTheme.colorScheme.onSurfaceVariant
+                        },
+                    )
+                }
+                Box(
+                    modifier = Modifier
+                        .width(44.dp)
+                        .height(26.dp)
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(
+                            MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f),
+                        )
+                        .clickable(onClick = ::goToday),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        text = stringResource(R.string.calendar_today),
+                        style = MaterialTheme.typography.labelLarge,
                     )
                 }
             }
@@ -193,6 +400,7 @@ fun CalendarScreen(
             modifier = Modifier
                 .fillMaxWidth()
                 .weight(1f)
+                .padding(horizontal = 16.dp)
                 .pointerInput(level, monthText, weekStartText) {
                     detectHorizontalDragGestures(
                         onDragEnd = {
@@ -209,7 +417,10 @@ fun CalendarScreen(
             when (level) {
                 CalendarLevel.Week -> WeekView(
                     start = weekStart,
-                    byDate = byDate,
+                    byHour = byHour,
+                    selectedKeys = selectedKeys,
+                    selectionActive = hasSelection,
+                    onToggleCell = ::toggleCell,
                     imageLoader = imageLoader,
                     locale = locale,
                     onOpenDay = onOpenDay,
@@ -220,12 +431,62 @@ fun CalendarScreen(
                     month = month,
                     today = today,
                     byDate = byDate,
+                    selectedKeys = selectedKeys,
+                    selectionActive = hasSelection,
+                    onToggleCell = ::toggleCell,
                     imageLoader = imageLoader,
                     locale = locale,
                     onOpenDay = onOpenDay,
                 )
             }
         }
+    }
+
+    albumTransfer?.let { transfer ->
+        AlertDialog(
+            onDismissRequest = { albumTransfer = null },
+            title = {
+                Text(
+                    stringResource(
+                        if (transfer.copy) {
+                            R.string.viewer_copy_to_album
+                        } else {
+                            R.string.viewer_move_to_album
+                        },
+                    ),
+                )
+            },
+            text = {
+                Column(
+                    modifier = Modifier
+                        .heightIn(max = 360.dp)
+                        .verticalScroll(rememberScrollState()),
+                ) {
+                    albumOptions.forEach { folder ->
+                        TextButton(
+                            onClick = {
+                                albumTransfer = null
+                                clearSelection()
+                                if (transfer.copy) {
+                                    onCopyMany(transfer.photos, folder)
+                                } else {
+                                    onMoveMany(transfer.photos, folder)
+                                }
+                            },
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Text(folder.ifBlank { stringResource(R.string.folders_root) })
+                        }
+                    }
+                }
+            },
+            confirmButton = {},
+            dismissButton = {
+                TextButton(onClick = { albumTransfer = null }) {
+                    Text(stringResource(R.string.cancel))
+                }
+            },
+        )
     }
 }
 
@@ -234,6 +495,9 @@ private fun MonthView(
     month: YearMonth,
     today: LocalDate,
     byDate: Map<LocalDate, List<ScannedPhoto>>,
+    selectedKeys: Set<String>,
+    selectionActive: Boolean,
+    onToggleCell: (String) -> Unit,
     imageLoader: ImageLoader,
     locale: Locale,
     onOpenDay: (LocalDate) -> Unit,
@@ -268,12 +532,18 @@ private fun MonthView(
                     val dayNumber = row * 7 + column - leading + 1
                     if (dayNumber in 1..month.lengthOfMonth()) {
                         val date = month.atDay(dayNumber)
+                        val key = cellKey(date)
                         DayCell(
                             date = date,
                             isToday = date == today,
                             photos = byDate[date].orEmpty(),
+                            selected = key in selectedKeys,
+                            selectionActive = selectionActive,
+                            onClick = {
+                                if (selectionActive) onToggleCell(key) else onOpenDay(date)
+                            },
+                            onLongClick = { onToggleCell(key) },
                             imageLoader = imageLoader,
-                            onClick = { onOpenDay(date) },
                             modifier = Modifier.weight(1f),
                         )
                     } else {
@@ -288,32 +558,22 @@ private fun MonthView(
 @Composable
 private fun WeekView(
     start: LocalDate,
-    byDate: Map<LocalDate, List<ScannedPhoto>>,
+    byHour: Map<Pair<LocalDate, Int>, List<ScannedPhoto>>,
+    selectedKeys: Set<String>,
+    selectionActive: Boolean,
+    onToggleCell: (String) -> Unit,
     imageLoader: ImageLoader,
     locale: Locale,
     onOpenDay: (LocalDate) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val today = LocalDate.now()
-    val byHour = remember(byDate) {
-        val map = HashMap<Pair<LocalDate, Int>, List<ScannedPhoto>>()
-        byDate.forEach { (date, photos) ->
-            photos.groupBy { photo ->
-                Instant.ofEpochMilli(photo.displayTime)
-                    .atZone(ZoneId.systemDefault())
-                    .hour
-            }.forEach { (hour, items) ->
-                map[date to hour] = items
-            }
-        }
-        map
-    }
     val firstHour = remember(byHour, start) {
         (0..23).firstOrNull { hour ->
             (0..6).any { offset ->
                 byHour.containsKey(start.plusDays(offset.toLong()) to hour)
             }
-        } ?: 0
+        } ?: 8
     }
     val listState = rememberLazyListState()
 
@@ -366,12 +626,15 @@ private fun WeekView(
                     for (offset in 0..6) {
                         val date = start.plusDays(offset.toLong())
                         val photos = byHour[date to hour].orEmpty()
+                        val key = cellKey(date, hour)
+                        val selected = key in selectedKeys
+                        val shape = RoundedCornerShape(5.dp)
                         Box(
                             modifier = Modifier
                                 .weight(1f)
-                                .height(56.dp)
+                                .height(44.dp)
                                 .padding(1.dp)
-                                .clip(RoundedCornerShape(5.dp))
+                                .clip(shape)
                                 .background(
                                     if (date == today) {
                                         MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.35f)
@@ -379,9 +642,17 @@ private fun WeekView(
                                         MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f)
                                     },
                                 )
-                                .clickable(enabled = photos.isNotEmpty()) {
-                                    onOpenDay(date)
-                                },
+                                .combinedClickable(
+                                    enabled = photos.isNotEmpty(),
+                                    onClick = {
+                                        if (selectionActive) {
+                                            onToggleCell(key)
+                                        } else {
+                                            onOpenDay(date)
+                                        }
+                                    },
+                                    onLongClick = { onToggleCell(key) },
+                                ),
                         ) {
                             val cover = photos.firstOrNull()
                             if (cover != null) {
@@ -405,6 +676,17 @@ private fun WeekView(
                                     )
                                 }
                             }
+                            if (selected) {
+                                Box(
+                                    modifier = Modifier
+                                        .matchParentSize()
+                                        .border(
+                                            2.dp,
+                                            MaterialTheme.colorScheme.primary,
+                                            shape,
+                                        ),
+                                )
+                            }
                         }
                     }
                 }
@@ -418,19 +700,27 @@ private fun DayCell(
     date: LocalDate,
     isToday: Boolean,
     photos: List<ScannedPhoto>,
-    imageLoader: ImageLoader,
+    selected: Boolean,
+    selectionActive: Boolean,
     onClick: () -> Unit,
+    onLongClick: () -> Unit,
+    imageLoader: ImageLoader,
     modifier: Modifier = Modifier,
 ) {
+    val shape = RoundedCornerShape(6.dp)
     Box(
         modifier = modifier
             .aspectRatio(1f)
-            .clip(RoundedCornerShape(6.dp))
+            .clip(shape)
             .background(
                 if (isToday) MaterialTheme.colorScheme.primaryContainer
                 else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
             )
-            .clickable(enabled = photos.isNotEmpty(), onClick = onClick),
+            .combinedClickable(
+                enabled = photos.isNotEmpty(),
+                onClick = onClick,
+                onLongClick = onLongClick,
+            ),
     ) {
         if (photos.isNotEmpty()) {
             CachedPhotoImage(
@@ -465,6 +755,13 @@ private fun DayCell(
                     .padding(4.dp),
                 style = MaterialTheme.typography.labelSmall,
                 color = Color.White,
+            )
+        }
+        if (selected) {
+            Box(
+                modifier = Modifier
+                    .matchParentSize()
+                    .border(2.dp, MaterialTheme.colorScheme.primary, shape),
             )
         }
     }

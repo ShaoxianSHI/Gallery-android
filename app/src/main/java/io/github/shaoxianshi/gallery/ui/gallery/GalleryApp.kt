@@ -736,6 +736,8 @@ fun GalleryApp() {
                     pushCurrentLevel()
                     nav.pageName = Page.Search.name
                 },
+                onOpenSortDialog = { showSortDialog = true },
+                onOpenGridDialog = { showGridDialog = true },
                 onOpenFolderExternal = ::openFolderExternal,
                 onPick = { picker.launch(null) },
                 onClearFilters = { nav.clearFiltersOrPop() },

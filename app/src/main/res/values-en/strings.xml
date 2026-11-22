@@ -113,6 +113,8 @@
     <string name="calendar_week_range">%1$d/%2$d – %3$d/%4$d</string>
     <string name="calendar_week_view">Week</string>
     <string name="calendar_month_view">Month</string>
+    <string name="calendar_switch_week">Switch to week view</string>
+    <string name="calendar_switch_month">Switch to month view</string>
     <string name="calendar_today">Today</string>
     <string name="viewer_edit">Edit</string>
     <string name="viewer_delete">Delete</string>
