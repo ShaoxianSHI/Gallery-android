@@ -58,6 +58,7 @@
     <string name="settings_action_toggle_layout">切换分组 / 分区</string>
     <string name="settings_context_viewer">照片大图</string>
     <string name="settings_context_thumb_unselected">照片缩略图（未选中）</string>
+    <string name="settings_context_group_inner_unselected">组内照片缩略图（未选中）</string>
     <string name="settings_context_thumb_selected">照片缩略图（选中）</string>
     <string name="settings_context_group_unselected">分组缩略图（未选中）</string>
     <string name="settings_context_group_selected">分组缩略图（选中）</string>

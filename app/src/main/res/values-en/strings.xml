@@ -58,6 +58,7 @@
     <string name="settings_action_toggle_layout">Switch groups / sections</string>
     <string name="settings_context_viewer">Photo viewer</string>
     <string name="settings_context_thumb_unselected">Photo thumbnails (no selection)</string>
+    <string name="settings_context_group_inner_unselected">Group photo thumbnails (no selection)</string>
     <string name="settings_context_thumb_selected">Photo thumbnails (selected)</string>
     <string name="settings_context_group_unselected">Group thumbnails (no selection)</string>
     <string name="settings_context_group_selected">Group thumbnails (selected)</string>

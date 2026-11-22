@@ -37,6 +37,7 @@ enum class ActionPlacement(@param:StringRes val label: Int) {
 enum class ActionContext(@param:StringRes val label: Int) {
     Viewer(R.string.settings_context_viewer),
     ThumbUnselected(R.string.settings_context_thumb_unselected),
+    GroupInnerUnselected(R.string.settings_context_group_inner_unselected),
     ThumbSelected(R.string.settings_context_thumb_selected),
     GroupUnselected(R.string.settings_context_group_unselected),
     GroupSelected(R.string.settings_context_group_selected),
@@ -247,6 +248,14 @@ data class NavigationConfig(
             UiAction.SetEventCover,
         )
         private val THUMB_UNSELECTED_ACTIONS = listOf(
+            UiAction.Search,
+            UiAction.SelectAll,
+            UiAction.External,
+            UiAction.ToggleGroupLayout,
+            UiAction.Sort,
+            UiAction.GridColumns,
+        )
+        private val GROUP_INNER_UNSELECTED_ACTIONS = listOf(
             UiAction.Edit,
             UiAction.SelectAll,
             UiAction.External,
@@ -302,6 +311,7 @@ data class NavigationConfig(
         private fun allowedActions(context: ActionContext): List<UiAction> = when (context) {
             ActionContext.Viewer -> VIEWER_ACTIONS
             ActionContext.ThumbUnselected -> THUMB_UNSELECTED_ACTIONS
+            ActionContext.GroupInnerUnselected -> GROUP_INNER_UNSELECTED_ACTIONS
             ActionContext.ThumbSelected -> THUMB_SELECTED_ACTIONS
             ActionContext.GroupUnselected -> GROUP_UNSELECTED_ACTIONS
             ActionContext.GroupSelected -> GROUP_SELECTED_ACTIONS
@@ -316,6 +326,11 @@ data class NavigationConfig(
                 UiAction.Delete,
             )
             ActionContext.ThumbUnselected -> listOf(
+                UiAction.Search,
+                UiAction.SelectAll,
+                UiAction.External,
+            )
+            ActionContext.GroupInnerUnselected -> listOf(
                 UiAction.Edit,
                 UiAction.SelectAll,
                 UiAction.External,

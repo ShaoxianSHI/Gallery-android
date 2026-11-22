@@ -93,8 +93,9 @@ internal fun PhotosTopBar(
     val actionContext = when {
         selectedGroups.isNotEmpty() -> ActionContext.GroupSelected
         selected.isNotEmpty() -> ActionContext.ThumbSelected
-        openedGroup != null -> ActionContext.ThumbUnselected
-        else -> ActionContext.GroupUnselected
+        openedGroup != null -> ActionContext.GroupInnerUnselected
+        showGroupCards -> ActionContext.GroupUnselected
+        else -> ActionContext.ThumbUnselected
     }
     val outsideActions = displayConfig.outsideActions(actionContext)
     val moreActions = displayConfig.moreActions(actionContext)
@@ -118,6 +119,7 @@ internal fun PhotosTopBar(
         ActionContext.GroupSelected -> selectedGroupPhotos
         ActionContext.ThumbSelected -> selectedPhotos
         ActionContext.ThumbUnselected -> visiblePhotos
+        ActionContext.GroupInnerUnselected -> visiblePhotos
         ActionContext.GroupUnselected -> visiblePhotos
         ActionContext.Viewer -> emptyList()
     }
@@ -155,12 +157,13 @@ internal fun PhotosTopBar(
     }
 
     fun isVisible(action: UiAction): Boolean = when (action) {
-        UiAction.Search -> actionContext == ActionContext.GroupUnselected
+        UiAction.Search -> actionContext == ActionContext.ThumbUnselected ||
+            actionContext == ActionContext.GroupUnselected
         UiAction.Rename -> actionContext == ActionContext.ThumbSelected && singlePhoto != null
         UiAction.Edit -> when (actionContext) {
             ActionContext.GroupSelected -> groupMode == GroupMode.Event ||
                 (groupMode == GroupMode.Folder && selectedGroupKey != null)
-            ActionContext.ThumbUnselected -> openedGroup != null &&
+            ActionContext.GroupInnerUnselected -> openedGroup != null &&
                 (openedGroup.first == GroupMode.Event ||
                     openedGroup.first == GroupMode.Folder)
             else -> false
@@ -170,13 +173,14 @@ internal fun PhotosTopBar(
             ActionContext.GroupSelected -> selectedGroupMovieEvent != null
             ActionContext.ThumbSelected -> singlePhoto != null
             ActionContext.ThumbUnselected,
+            ActionContext.GroupInnerUnselected,
             ActionContext.GroupUnselected,
             -> true
             ActionContext.Viewer -> false
         }
         UiAction.Share -> actionContext == ActionContext.ThumbSelected
         UiAction.ShareGroup -> actionContext == ActionContext.GroupSelected ||
-            actionContext == ActionContext.ThumbUnselected
+            actionContext == ActionContext.GroupInnerUnselected
         UiAction.Copy,
         UiAction.CopyPath,
         UiAction.CopyToAlbum,
@@ -184,17 +188,17 @@ internal fun PhotosTopBar(
         UiAction.Delete,
         -> actionContext == ActionContext.GroupSelected ||
             actionContext == ActionContext.ThumbSelected ||
-            actionContext == ActionContext.ThumbUnselected
+            actionContext == ActionContext.GroupInnerUnselected
         UiAction.AssignEvent -> actionContext == ActionContext.ThumbSelected
         UiAction.SetEventCover -> when (actionContext) {
             ActionContext.ThumbSelected -> singlePhoto?.eventId != null
-            ActionContext.ThumbUnselected -> openedGroup?.first == GroupMode.Event &&
+            ActionContext.GroupInnerUnselected -> openedGroup?.first == GroupMode.Event &&
                 openedEvent != null
             else -> false
         }
         UiAction.ClearEventCover -> when (actionContext) {
             ActionContext.GroupSelected -> selectedGroupEvent?.coverUri != null
-            ActionContext.ThumbUnselected -> openedEvent?.coverUri != null
+            ActionContext.GroupInnerUnselected -> openedEvent?.coverUri != null
             else -> false
         }
         UiAction.LeaveEvent -> actionContext == ActionContext.ThumbSelected &&
@@ -205,15 +209,16 @@ internal fun PhotosTopBar(
         UiAction.ToggleGroupLayout,
         UiAction.Sort,
         UiAction.GridColumns,
-        -> actionContext == ActionContext.GroupUnselected
+        -> actionContext == ActionContext.ThumbUnselected ||
+            actionContext == ActionContext.GroupUnselected
         UiAction.GroupColumns -> actionContext == ActionContext.GroupUnselected &&
             showGroupCards
         UiAction.CopyFilter,
         UiAction.BackToGroups,
-        -> actionContext == ActionContext.ThumbUnselected && openedGroup != null
+        -> actionContext == ActionContext.GroupInnerUnselected && openedGroup != null
         UiAction.NewAlbum -> when (actionContext) {
             ActionContext.GroupUnselected -> groupMode == GroupMode.Folder
-            ActionContext.ThumbUnselected -> openedGroup?.first == GroupMode.Folder
+            ActionContext.GroupInnerUnselected -> openedGroup?.first == GroupMode.Folder
             else -> false
         }
     }
@@ -222,7 +227,8 @@ internal fun PhotosTopBar(
         UiAction.External -> when (actionContext) {
             ActionContext.GroupSelected -> selectedGroupMovieEvent != null
             ActionContext.ThumbSelected -> singlePhoto != null
-            ActionContext.ThumbUnselected -> openedEvent != null && openedEvent.kind == "movie"
+            ActionContext.ThumbUnselected -> false
+            ActionContext.GroupInnerUnselected -> openedEvent != null && openedEvent.kind == "movie"
             ActionContext.GroupUnselected -> false
             ActionContext.Viewer -> false
         }
@@ -241,9 +247,11 @@ internal fun PhotosTopBar(
                     groupMode == GroupMode.Folder &&
                     selectedGroupKey != null ->
                     onRenameAlbum(selectedGroupKey)
-                openedGroup != null && openedGroup.first == GroupMode.Event ->
+                actionContext == ActionContext.GroupInnerUnselected &&
+                    openedGroup != null && openedGroup.first == GroupMode.Event ->
                     onEditEventGroup(openedGroup.first, openedGroup.second)
-                openedGroup != null && openedGroup.first == GroupMode.Folder ->
+                actionContext == ActionContext.GroupInnerUnselected &&
+                    openedGroup != null && openedGroup.first == GroupMode.Folder ->
                     onRenameAlbum(openedGroup.second)
                 else -> Unit
             }
@@ -260,7 +268,7 @@ internal fun PhotosTopBar(
                         openExternal(selectedPhotos)
                     }
                 }
-                actionContext == ActionContext.ThumbUnselected &&
+                actionContext == ActionContext.GroupInnerUnselected &&
                     openedEvent != null &&
                     openedEvent.kind == "movie" ->
                     externalChoice = ExternalChoice(visiblePhotos, openedEvent)
@@ -287,7 +295,7 @@ internal fun PhotosTopBar(
             }
             UiAction.SetEventCover -> when (actionContext) {
                 ActionContext.ThumbSelected -> singlePhoto?.let(onSetCoverTarget)
-                ActionContext.ThumbUnselected -> openedGroup?.let {
+                ActionContext.GroupInnerUnselected -> openedGroup?.let {
                     onSetEventCoverGroup(it.first, it.second)
                 }
                 else -> Unit
@@ -296,7 +304,7 @@ internal fun PhotosTopBar(
                 ActionContext.GroupSelected -> selectedGroupKey?.let {
                     onClearEventCoverGroup(groupMode, it)
                 }
-                ActionContext.ThumbUnselected -> openedGroup?.let {
+                ActionContext.GroupInnerUnselected -> openedGroup?.let {
                     onClearEventCoverGroup(it.first, it.second)
                 }
                 else -> Unit
@@ -318,7 +326,7 @@ internal fun PhotosTopBar(
             UiAction.CopyFilter -> copyText(filterText)
             UiAction.BackToGroups -> onBackToGroups()
             UiAction.NewAlbum -> when {
-                actionContext == ActionContext.ThumbUnselected &&
+                actionContext == ActionContext.GroupInnerUnselected &&
                     openedGroup != null &&
                     openedGroup.first == GroupMode.Folder ->
                     onNewAlbum(openedGroup.second)

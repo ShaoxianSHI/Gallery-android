@@ -20,7 +20,11 @@ class NavigationActionsTest {
     fun eachContextOnlyExposesItsOwnActions() {
         val config = NavigationConfig().normalized()
 
+        assertTrue(UiAction.Search in config.actions(ActionContext.ThumbUnselected))
         assertTrue(UiAction.Search in config.actions(ActionContext.GroupUnselected))
+        assertFalse(UiAction.Edit in config.actions(ActionContext.ThumbUnselected))
+        assertTrue(UiAction.Edit in config.actions(ActionContext.GroupInnerUnselected))
+        assertTrue(UiAction.SetEventCover in config.actions(ActionContext.GroupInnerUnselected))
         assertFalse(UiAction.Search in config.actions(ActionContext.ThumbSelected))
         assertTrue(UiAction.Favorite in config.actions(ActionContext.Viewer))
         assertFalse(UiAction.Favorite in config.actions(ActionContext.ThumbSelected))
@@ -29,6 +33,21 @@ class NavigationActionsTest {
         assertEquals(
             UiAction.LeaveEvent,
             config.moreActions(ActionContext.ThumbSelected).last(),
+        )
+    }
+
+    @Test
+    fun outerPhotoThumbnailsKeepMoreMenuSmall() {
+        val config = NavigationConfig().normalized()
+        val more = config.moreActions(ActionContext.ThumbUnselected)
+
+        assertEquals(
+            setOf(
+                UiAction.ToggleGroupLayout,
+                UiAction.Sort,
+                UiAction.GridColumns,
+            ),
+            more.toSet(),
         )
     }
 
