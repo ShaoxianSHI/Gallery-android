@@ -840,7 +840,9 @@ internal fun PhotosScreen(
                                 }
                                 itemsIndexed(
                                     items,
-                                    key = { _, photo -> photo.uri.toString() },
+                                    key = { _, photo ->
+                                        "$groupTitle\u0000${photo.uri}"
+                                    },
                                 ) { index, photo ->
                                     PhotoTile(
                                         photo = photo,
