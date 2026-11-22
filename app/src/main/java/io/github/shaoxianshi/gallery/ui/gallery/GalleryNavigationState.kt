@@ -39,7 +39,6 @@ internal class GalleryNavigationState(
     var selectedGroupKey by mutableStateOf(initialSelectedGroupKey)
     var selectedPaths by mutableStateOf<Set<String>>(emptySet())
     var selectedGroupKeys by mutableStateOf<Set<String>>(emptySet())
-    var drawerEntry by mutableStateOf(DrawerEntry.AllMedia)
     var returnToCalendarOnBack by mutableStateOf(false)
     var levelStack by mutableStateOf<List<PhotoLevel>>(emptyList())
     var pendingScroll by mutableStateOf<GridScroll?>(null)
@@ -86,7 +85,6 @@ internal class GalleryNavigationState(
             },
             groupCards = cards,
             returnToCalendarOnBack = returnToCalendarOnBack,
-            drawerEntry = drawerEntry,
         )
     }
 
@@ -110,7 +108,6 @@ internal class GalleryNavigationState(
         sortIndex = level.sortIndex
         pendingScroll = GridScroll(level.gridIndex, level.gridOffset, level.groupCards)
         returnToCalendarOnBack = level.returnToCalendarOnBack
-        drawerEntry = level.drawerEntry
     }
 
     fun popLevel(): Boolean {
@@ -170,7 +167,6 @@ internal class GalleryNavigationState(
         selectedPaths = emptySet()
         sortIndex = PhotoSort.Date.ordinal
         groupIndex = GroupMode.None.ordinal
-        drawerEntry = DrawerEntry.AllMedia
         dateFilter = day
         returnToCalendarOnBack = true
     }
@@ -241,55 +237,6 @@ internal class GalleryNavigationState(
                 ),
             ) { GalleryNavigationState() }
         }
-    }
-    fun openAllMedia() {
-        pageName = Page.Photos.name
-        folderFilter = null
-        dateFilter = null
-        eventFilterName = null
-        facetFilterModeName = null
-        facetFilterKey = null
-        favoriteOnly = false
-        kindFilter = MediaKind.All
-        placeOnly = false
-        sortIndex = PhotoSort.Date.ordinal
-        groupIndex = GroupMode.Date.ordinal
-        levelStack = emptyList()
-        drawerEntry = DrawerEntry.AllMedia
-        returnToCalendarOnBack = false
-    }
-
-    fun openRecent() {
-        openAllMedia()
-        sortIndex = PhotoSort.Added.ordinal
-        drawerEntry = DrawerEntry.Recent
-    }
-
-    fun openImages() {
-        openAllMedia()
-        kindFilter = MediaKind.Images
-        groupIndex = GroupMode.None.ordinal
-        drawerEntry = DrawerEntry.Images
-    }
-
-    fun openVideos() {
-        openAllMedia()
-        kindFilter = MediaKind.Videos
-        groupIndex = GroupMode.None.ordinal
-        drawerEntry = DrawerEntry.Videos
-    }
-
-    fun openSearch() {
-        pageName = Page.Search.name
-        levelStack = emptyList()
-        drawerEntry = DrawerEntry.Search
-        returnToCalendarOnBack = false
-    }
-
-    fun openFavorites() {
-        openAllMedia()
-        favoriteOnly = true
-        drawerEntry = DrawerEntry.Favorites
     }
 
 }

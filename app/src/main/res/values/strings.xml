@@ -117,12 +117,7 @@
     <string name="date_header">%1$d月%2$d日 · %3$s</string>
 
     <string name="drawer_open">打开菜单</string>
-    <string name="drawer_all_media">所有媒体</string>
-    <string name="drawer_recent">最近添加</string>
-    <string name="drawer_images">图像</string>
-    <string name="drawer_videos">视频</string>
     <string name="drawer_places">地点</string>
-    <string name="drawer_search">搜索</string>
     <string name="drawer_about">关于</string>
     <string name="about_text">Gallery Android %1$s\n本地优先，不联网，不上传。</string>
     <string name="sort_added">最近添加</string>
@@ -171,8 +166,6 @@
     <string name="move_failed">移动失败</string>
     <string name="group_event">按事件</string>
     <string name="nav_event">事件</string>
-    <string name="drawer_new_event">新增事件</string>
-    <string name="drawer_edit_events">编辑事件</string>
     <string name="topbar_open_external">外部应用打开</string>
     <string name="menu_show_groups">分组显示</string>
     <string name="menu_show_sections">分区显示</string>
@@ -195,11 +188,9 @@
     <string name="groups_selected">%1$d 个分组</string>
     <string name="event_none">还没有事件</string>
     <string name="event_choose">选择事件</string>
-    <string name="drawer_section_browse">浏览</string>
     <string name="drawer_section_organize">整理</string>
     <string name="drawer_section_display">显示</string>
     <string name="drawer_section_library">库</string>
-    <string name="drawer_favorites">收藏</string>
     <string name="drawer_library_summary">%1$d 张照片 · %2$d 个文件夹</string>
 
     <!-- 事件类型与字段 -->

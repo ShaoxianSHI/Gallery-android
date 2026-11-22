@@ -3,8 +3,10 @@ package io.github.shaoxianshi.gallery.ui.gallery
 import io.github.shaoxianshi.gallery.core.data.settings.NavigationConfig
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.time.LocalDate
 
 class GalleryModelsTest {
     @Test
@@ -60,21 +62,21 @@ class GalleryModelsTest {
     }
 
     @Test
-    fun imageAndVideoDrawerActionsDoNotFallBackToBottomTab() {
+    fun selectNavItemClearsTemporaryBrowseFilters() {
         val nav = GalleryNavigationState()
-        nav.openImages()
+        nav.kindFilter = MediaKind.Images
+        nav.folderFilter = "TestAlbum"
+        nav.dateFilter = LocalDate.of(2026, 11, 14)
+        assertTrue(nav.temporaryLevel)
+
+        nav.selectNavItem(NavItem.Date)
+
         assertEquals(Page.Photos, nav.page)
-        assertEquals(MediaKind.Images, nav.kindFilter)
-        assertEquals(GroupMode.None.ordinal, nav.groupIndex)
-        assertTrue(nav.temporaryLevel)
-
-        nav.openVideos()
-        assertEquals(MediaKind.Videos, nav.kindFilter)
-        assertEquals(GroupMode.None.ordinal, nav.groupIndex)
-        assertTrue(nav.temporaryLevel)
-
-        nav.openAllMedia()
+        assertEquals(GroupMode.Date.ordinal, nav.groupIndex)
         assertEquals(MediaKind.All, nav.kindFilter)
+        assertNull(nav.folderFilter)
+        assertNull(nav.dateFilter)
         assertFalse(nav.temporaryLevel)
     }
+
 }

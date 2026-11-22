@@ -20,10 +20,11 @@ import androidx.compose.material.icons.filled.DeleteSweep
 import androidx.compose.material.icons.filled.FilterAltOff
 import androidx.compose.material.icons.filled.GridView
 import androidx.compose.material.icons.filled.FolderOpen
+import androidx.compose.material.icons.filled.AddCircle
+import androidx.compose.material.icons.filled.EditCalendar
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.PhotoLibrary
 import androidx.compose.material.icons.filled.Refresh
-import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Sort
 import androidx.compose.material.icons.filled.ViewAgenda
@@ -46,20 +47,14 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
-import io.github.shaoxianshi.gallery.ui.gallery.DrawerEntry
 import io.github.shaoxianshi.gallery.ui.gallery.GroupLayout
 
 
 @Composable
 internal fun GalleryDrawer(
-    selected: DrawerEntry,
     libraryName: String,
     photoCount: Int,
-    imageCount: Int,
-    videoCount: Int,
     albumCount: Int,
-    eventCount: Int,
-    favoriteCount: Int,
     groupLayout: GroupLayout,
     onToggleGroupLayout: () -> Unit,
     onSort: () -> Unit,
@@ -69,7 +64,8 @@ internal fun GalleryDrawer(
     onPick: () -> Unit,
     onClearLibrary: () -> Unit,
     onSettings: () -> Unit,
-    onSelect: (DrawerEntry) -> Unit,
+    onNewEvent: () -> Unit,
+    onEditEvents: () -> Unit,
 ) {
     val context = LocalContext.current
     var showAbout by remember { mutableStateOf(false) }
@@ -151,17 +147,17 @@ internal fun GalleryDrawer(
                 .verticalScroll(rememberScrollState())
                 .padding(vertical = 4.dp),
         ) {
-            DrawerSection(R.string.drawer_section_browse)
-            DrawerItem(DrawerEntry.AllMedia, selected, photoCount, onSelect)
-            DrawerItem(DrawerEntry.Recent, selected, null, onSelect)
-            DrawerItem(DrawerEntry.Images, selected, imageCount, onSelect)
-            DrawerItem(DrawerEntry.Videos, selected, videoCount, onSelect)
-            DrawerItem(DrawerEntry.Favorites, selected, favoriteCount, onSelect)
-            DrawerItem(DrawerEntry.Search, selected, null, onSelect)
-
             DrawerSection(R.string.drawer_section_organize)
-            DrawerItem(DrawerEntry.NewEvent, selected, null, onSelect)
-            DrawerItem(DrawerEntry.EditEvents, selected, eventCount, onSelect)
+            DrawerAction(
+                icon = Icons.Default.AddCircle,
+                label = stringResource(R.string.event_new_title),
+                onClick = onNewEvent,
+            )
+            DrawerAction(
+                icon = Icons.Default.EditCalendar,
+                label = stringResource(R.string.event_edit_title),
+                onClick = onEditEvents,
+            )
 
             DrawerSection(R.string.drawer_section_display)
             DrawerAction(
@@ -252,25 +248,3 @@ internal fun DrawerAction(
         modifier = Modifier.padding(horizontal = 12.dp),
     )
 }
-
-@Composable
-internal fun DrawerItem(
-    entry: DrawerEntry,
-    selected: DrawerEntry,
-    count: Int?,
-    onSelect: (DrawerEntry) -> Unit,
-) {
-    NavigationDrawerItem(
-        label = { Text(stringResource(entry.label)) },
-        icon = { Icon(entry.icon, contentDescription = null) },
-        badge = if (count != null) {
-            { Text(count.toString()) }
-        } else {
-            null
-        },
-        selected = entry == selected,
-        onClick = { onSelect(entry) },
-        modifier = Modifier.padding(horizontal = 12.dp),
-    )
-}
-

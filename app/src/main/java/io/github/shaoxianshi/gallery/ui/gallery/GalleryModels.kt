@@ -3,23 +3,17 @@ package io.github.shaoxianshi.gallery.ui.gallery
 import android.content.IntentSender
 import androidx.annotation.StringRes
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.AddCircle
 import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.CalendarToday
 import androidx.compose.material.icons.filled.CameraAlt
 import androidx.compose.material.icons.filled.Celebration
 import androidx.compose.material.icons.filled.Description
-import androidx.compose.material.icons.filled.EditCalendar
 import androidx.compose.material.icons.filled.Folder
-import androidx.compose.material.icons.filled.Image
-import androidx.compose.material.icons.filled.Movie
 import androidx.compose.material.icons.filled.PhotoCamera
 import androidx.compose.material.icons.filled.PhotoLibrary
 import androidx.compose.material.icons.filled.Place
 import androidx.compose.material.icons.filled.Public
-import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.filled.Search
-import androidx.compose.material.icons.filled.Star
 import androidx.compose.ui.graphics.vector.ImageVector
 import io.github.shaoxianshi.gallery.R
 import io.github.shaoxianshi.gallery.core.collation.PinyinKey
@@ -65,7 +59,6 @@ internal data class PhotoLevel(
     val gridOffset: Int,
     val groupCards: Boolean,
     val returnToCalendarOnBack: Boolean,
-    val drawerEntry: DrawerEntry,
 )
 
 /** 底部导航项：桌面端能用来“分组”的字段都可以放到这里。 */
@@ -117,17 +110,6 @@ internal enum class GroupMode(@param:StringRes val label: Int) {
 }
 
 internal enum class MediaKind { All, Images, Videos }
-
-internal enum class DrawerEntry(@param:StringRes val label: Int, val icon: ImageVector) {
-    AllMedia(R.string.drawer_all_media, Icons.Default.PhotoLibrary),
-    Recent(R.string.drawer_recent, Icons.Default.Schedule),
-    Images(R.string.drawer_images, Icons.Default.Image),
-    Videos(R.string.drawer_videos, Icons.Default.Movie),
-    Search(R.string.drawer_search, Icons.Default.Search),
-    Favorites(R.string.drawer_favorites, Icons.Default.Star),
-    NewEvent(R.string.drawer_new_event, Icons.Default.AddCircle),
-    EditEvents(R.string.drawer_edit_events, Icons.Default.EditCalendar),
-}
 
 internal enum class GroupLayout { Sections, Groups }
 

@@ -1,18 +1,12 @@
 package io.github.shaoxianshi.gallery.ui.components
 
 import androidx.compose.runtime.Composable
-import io.github.shaoxianshi.gallery.ui.gallery.DrawerEntry
 import io.github.shaoxianshi.gallery.ui.gallery.GroupLayout
 
 internal data class GalleryDrawerModel(
-    val selected: DrawerEntry,
     val libraryName: String,
     val photoCount: Int,
-    val imageCount: Int,
-    val videoCount: Int,
     val albumCount: Int,
-    val eventCount: Int,
-    val favoriteCount: Int,
     val groupLayout: GroupLayout,
 )
 
@@ -25,12 +19,6 @@ internal enum class GalleryDrawerAction {
     Pick,
     ClearLibrary,
     Settings,
-    AllMedia,
-    Recent,
-    Images,
-    Videos,
-    Search,
-    Favorites,
     NewEvent,
     EditEvents,
 }
@@ -48,14 +36,9 @@ internal fun GalleryDrawerHost(
     }
 
     GalleryDrawer(
-        selected = model.selected,
         libraryName = model.libraryName,
         photoCount = model.photoCount,
-        imageCount = model.imageCount,
-        videoCount = model.videoCount,
         albumCount = model.albumCount,
-        eventCount = model.eventCount,
-        favoriteCount = model.favoriteCount,
         groupLayout = model.groupLayout,
         onToggleGroupLayout = { act(GalleryDrawerAction.ToggleGroupLayout) },
         onSort = { act(GalleryDrawerAction.Sort) },
@@ -65,20 +48,7 @@ internal fun GalleryDrawerHost(
         onPick = { act(GalleryDrawerAction.Pick) },
         onClearLibrary = { act(GalleryDrawerAction.ClearLibrary) },
         onSettings = { act(GalleryDrawerAction.Settings) },
-        onSelect = { entry ->
-            onClose()
-            onAction(
-                when (entry) {
-                    DrawerEntry.AllMedia -> GalleryDrawerAction.AllMedia
-                    DrawerEntry.Recent -> GalleryDrawerAction.Recent
-                    DrawerEntry.Images -> GalleryDrawerAction.Images
-                    DrawerEntry.Videos -> GalleryDrawerAction.Videos
-                    DrawerEntry.Search -> GalleryDrawerAction.Search
-                    DrawerEntry.Favorites -> GalleryDrawerAction.Favorites
-                    DrawerEntry.NewEvent -> GalleryDrawerAction.NewEvent
-                    DrawerEntry.EditEvents -> GalleryDrawerAction.EditEvents
-                },
-            )
-        },
+        onNewEvent = { act(GalleryDrawerAction.NewEvent) },
+        onEditEvents = { act(GalleryDrawerAction.EditEvents) },
     )
 }

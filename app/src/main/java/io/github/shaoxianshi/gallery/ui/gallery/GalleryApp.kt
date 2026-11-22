@@ -659,12 +659,6 @@ fun GalleryApp() {
             GalleryDrawerAction.Pick -> picker.launch(null)
             GalleryDrawerAction.ClearLibrary -> clearLibrary()
             GalleryDrawerAction.Settings -> showSettings = true
-            GalleryDrawerAction.AllMedia -> nav.openAllMedia()
-            GalleryDrawerAction.Recent -> nav.openRecent()
-            GalleryDrawerAction.Images -> nav.openImages()
-            GalleryDrawerAction.Videos -> nav.openVideos()
-            GalleryDrawerAction.Search -> nav.openSearch()
-            GalleryDrawerAction.Favorites -> nav.openFavorites()
             GalleryDrawerAction.NewEvent -> {
                 eventNamePrefill = ""
                 pendingEventGroup = null
@@ -677,14 +671,9 @@ fun GalleryApp() {
     val drawerContent: @Composable () -> Unit = {
         GalleryDrawerHost(
             model = GalleryDrawerModel(
-                selected = nav.drawerEntry,
                 libraryName = probe?.displayName.orEmpty(),
                 photoCount = photos.size,
-                imageCount = photos.count { !it.isVideo },
-                videoCount = photos.count { it.isVideo },
                 albumCount = folderCount,
-                eventCount = events.size,
-                favoriteCount = photos.count { it.favorite },
                 groupLayout = navConfig.groupLayoutFor(GroupMode.entries[nav.groupIndex]),
             ),
             onClose = { closeDrawer() },

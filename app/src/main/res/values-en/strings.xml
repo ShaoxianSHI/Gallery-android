@@ -117,12 +117,7 @@
     <string name="date_header">%3$s · %2$d/%1$d</string>
 
     <string name="drawer_open">Open menu</string>
-    <string name="drawer_all_media">All media</string>
-    <string name="drawer_recent">Recently added</string>
-    <string name="drawer_images">Images</string>
-    <string name="drawer_videos">Videos</string>
     <string name="drawer_places">Places</string>
-    <string name="drawer_search">Search</string>
     <string name="drawer_about">About</string>
     <string name="about_text">Gallery Android %1$s\nLocal-first. No network, no uploads.</string>
     <string name="sort_added">Recently added</string>
@@ -171,8 +166,6 @@
     <string name="move_failed">Move failed</string>
     <string name="group_event">By event</string>
     <string name="nav_event">Events</string>
-    <string name="drawer_new_event">New event</string>
-    <string name="drawer_edit_events">Edit events</string>
     <string name="topbar_open_external">Open in another app</string>
     <string name="menu_show_groups">Show groups</string>
     <string name="menu_show_sections">Show sections</string>
@@ -195,11 +188,9 @@
     <string name="groups_selected">%1$d groups</string>
     <string name="event_none">No events yet</string>
     <string name="event_choose">Choose event</string>
-    <string name="drawer_section_browse">Browse</string>
     <string name="drawer_section_organize">Organize</string>
     <string name="drawer_section_display">Display</string>
     <string name="drawer_section_library">Library</string>
-    <string name="drawer_favorites">Favorites</string>
     <string name="drawer_library_summary">%1$d photos · %2$d folders</string>
 
     <!-- Event kinds and fields -->
