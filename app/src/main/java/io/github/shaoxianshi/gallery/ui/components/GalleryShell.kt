@@ -58,7 +58,10 @@ internal fun GalleryShell(
                             .background(MaterialTheme.colorScheme.surfaceContainer),
                     )
                     NavigationBar(
-                        modifier = Modifier.fillMaxWidth(),
+                        // 留出与圆角底板的内边距，避免首尾选中指示条贴住底板边缘。
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 8.dp),
                         containerColor = Color.Transparent,
                         tonalElevation = 0.dp,
                     ) {
