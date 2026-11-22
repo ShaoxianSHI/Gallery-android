@@ -50,6 +50,7 @@ import io.github.shaoxianshi.gallery.ui.gallery.photoHasEvent
 @Composable
 internal fun PhotosTopBar(
     title: String,
+    titleCompact: Boolean = false,
     selectedGroups: Set<String>,
     visibleGroupKeys: List<String>,
     onSelectedGroupsChange: (Set<String>) -> Unit,
@@ -399,7 +400,11 @@ internal fun PhotosTopBar(
             }
             Text(
                 text = title,
-                style = MaterialTheme.typography.titleLarge,
+                style = if (titleCompact) {
+                    MaterialTheme.typography.titleSmall
+                } else {
+                    MaterialTheme.typography.titleLarge
+                },
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier

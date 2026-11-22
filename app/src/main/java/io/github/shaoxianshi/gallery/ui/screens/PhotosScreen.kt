@@ -456,6 +456,14 @@ internal fun PhotosScreen(
     } else {
         null
     }
+    // 从日历点进来的单日视图：只保留日期筛选，不显示筛选胶囊，标题直接显示日期。
+    val calendarDayView = dateFilter != null &&
+        groupMode == GroupMode.None &&
+        openedGroup == null &&
+        folderFilter == null &&
+        eventFilterName == null &&
+        facetFilterMode == null &&
+        facetFilterKey == null
     val title = when {
         selected.isNotEmpty() -> stringResource(R.string.selected_count, selected.size)
         selectedGroups.isNotEmpty() -> if (selectedGroups.size == 1) {
@@ -465,6 +473,7 @@ internal fun PhotosScreen(
         }
 
         openedGroup != null -> openedGroup.second
+        calendarDayView -> dateFilter.toString()
         else -> probe?.displayName ?: stringResource(R.string.photos_title)
     }
     val filterText = buildString {
@@ -528,6 +537,7 @@ internal fun PhotosScreen(
     Column(modifier = modifier.fillMaxSize()) {
         PhotosTopBar(
             title = title,
+            titleCompact = calendarDayView,
             selectedGroups = selectedGroups,
             visibleGroupKeys = groups.map { it.first },
             onSelectedGroupsChange = onSelectedGroupsChange,
@@ -568,7 +578,7 @@ internal fun PhotosScreen(
         )
 
         // 进入分组后，分组名已经在顶栏标题里；不再重复显示筛选胶囊。
-        if (hasFilter && openedGroup == null) {
+        if (hasFilter && openedGroup == null && !calendarDayView) {
             Row(
                 modifier = Modifier.padding(horizontal = 16.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
