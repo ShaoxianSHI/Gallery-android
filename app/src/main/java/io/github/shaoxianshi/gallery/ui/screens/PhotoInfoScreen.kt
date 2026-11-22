@@ -6,8 +6,6 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.widget.Toast
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -19,9 +17,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.Map
-import androidx.compose.material.icons.filled.PhotoCamera
 import androidx.compose.material.icons.filled.Place
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -29,14 +25,12 @@ import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLocale
 import androidx.compose.ui.res.stringResource
@@ -130,7 +124,11 @@ internal fun PhotoInfoScreen(
             style = MaterialTheme.typography.titleLarge,
         )
         InfoRow(stringResource(R.string.info_title_row), title)
-        InfoRow(stringResource(R.string.info_date), dateText)
+        InfoRow(stringResource(R.string.info_date), "$dateText · $weekday")
+        if (format.isNotBlank()) InfoRow(stringResource(R.string.info_format), format)
+        photo.lens?.takeIf { it.isNotBlank() }?.let {
+            InfoRow(stringResource(R.string.info_lens), it)
+        }
         resolution?.let { InfoRow(stringResource(R.string.info_resolution), it) }
         photo.durationMs?.takeIf { it > 0 }?.let {
             InfoRow(stringResource(R.string.info_duration), formatVideoDuration(it))
@@ -159,18 +157,6 @@ internal fun PhotoInfoScreen(
             }
         }
 
-        Row(
-            modifier = Modifier.horizontalScroll(rememberScrollState()),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            if (format.isNotBlank()) InfoChip(format)
-            owner?.let { InfoChip(it, Icons.Default.PhotoCamera) }
-            photo.lens?.takeIf { it.isNotBlank() }?.let {
-                InfoChip(it, Icons.Default.PhotoCamera)
-            }
-            InfoChip(dateText.substringBefore(' '), Icons.Default.CalendarMonth)
-            InfoChip(weekday, Icons.Default.CalendarMonth)
-        }
 
         if (latitude != null && longitude != null) {
             HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
@@ -207,33 +193,6 @@ private fun InfoRow(label: String, value: String, maxLines: Int = Int.MAX_VALUE)
             maxLines = maxLines,
             overflow = TextOverflow.Ellipsis,
         )
-    }
-}
-
-@Composable
-private fun InfoChip(text: String, icon: ImageVector? = null) {
-    Surface(
-        shape = RoundedCornerShape(50),
-        color = MaterialTheme.colorScheme.surfaceVariant,
-    ) {
-        Row(
-            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            icon?.let {
-                Icon(
-                    imageVector = it,
-                    contentDescription = null,
-                    modifier = Modifier.size(16.dp),
-                )
-            }
-            Text(
-                text = text,
-                style = MaterialTheme.typography.labelLarge,
-                maxLines = 1,
-            )
-        }
     }
 }
 

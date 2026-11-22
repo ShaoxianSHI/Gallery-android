@@ -125,6 +125,8 @@
     <string name="info_title">Info</string>
     <string name="info_title_row">Title</string>
     <string name="info_date">Date</string>
+    <string name="info_format">Format</string>
+    <string name="info_lens">Lens</string>
     <string name="info_resolution">Resolution</string>
     <string name="info_size">Size</string>
     <string name="info_duration">Duration</string>
