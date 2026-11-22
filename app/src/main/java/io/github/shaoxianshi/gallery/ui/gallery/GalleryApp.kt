@@ -40,6 +40,7 @@ import io.github.shaoxianshi.gallery.core.data.saf.SafLibraryProbe
 import io.github.shaoxianshi.gallery.core.data.saf.DesktopEventSync
 import io.github.shaoxianshi.gallery.core.data.saf.DesktopIndexSync
 import io.github.shaoxianshi.gallery.core.data.saf.ScannedPhoto
+import io.github.shaoxianshi.gallery.core.data.saf.SafFolders
 import io.github.shaoxianshi.gallery.core.data.saf.isVideo
 import io.github.shaoxianshi.gallery.core.data.events.EventKind
 import io.github.shaoxianshi.gallery.core.data.events.MovieLinks
@@ -439,6 +440,13 @@ fun GalleryApp() {
         Toast.makeText(context, resources.getString(resId), Toast.LENGTH_SHORT).show()
     }
 
+    fun openFolderExternal(folder: String?) {
+        val tree = libraryUri.takeIf { it.isNotBlank() }?.let(Uri::parse) ?: return
+        if (!SafFolders.openFolder(context, tree, folder)) {
+            toast(R.string.folder_open_failed)
+        }
+    }
+
     fun openMovie(event: EventEntity) {
         val target = MovieLinks.target(
             event = event,
@@ -728,6 +736,7 @@ fun GalleryApp() {
                     pushCurrentLevel()
                     nav.pageName = Page.Search.name
                 },
+                onOpenFolderExternal = ::openFolderExternal,
                 onPick = { picker.launch(null) },
                 onClearFilters = { nav.clearFiltersOrPop() },
                 onOpenGroup = { mode, key -> nav.openGroup(mode, key) { pushCurrentLevel() } },

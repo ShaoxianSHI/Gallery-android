@@ -76,6 +76,7 @@ internal fun PhotosTopBar(
     onEditEventGroup: (GroupMode, String) -> Unit,
     onSetEventCoverGroup: (GroupMode, String) -> Unit,
     onOpenSearch: () -> Unit,
+    onOpenFolderExternal: (String?) -> Unit,
     onSetCoverTarget: (ScannedPhoto) -> Unit,
     onAssignEvent: (List<ScannedPhoto>) -> Unit,
     onToggleGroupLayout: () -> Unit,
@@ -117,6 +118,13 @@ internal fun PhotosTopBar(
     val openedEvent = openedGroup
         ?.takeIf { it.first == GroupMode.Event }
         ?.let { (_, key) -> events.firstOrNull { it.name == key } }
+    val externalFolder = when (actionContext) {
+        ActionContext.GroupInnerUnselected ->
+            openedGroup?.takeIf { it.first == GroupMode.Folder }?.second
+        ActionContext.GroupSelected ->
+            if (groupMode == GroupMode.Folder) selectedGroupKey else null
+        else -> null
+    }
 
     fun targetPhotos(): List<ScannedPhoto> = when (actionContext) {
         ActionContext.GroupSelected -> selectedGroupPhotos
@@ -173,13 +181,9 @@ internal fun PhotosTopBar(
         }
         UiAction.SelectAll -> actionContext != ActionContext.Viewer
         UiAction.External -> when (actionContext) {
-            ActionContext.GroupSelected -> selectedGroupMovieEvent != null
             ActionContext.ThumbSelected -> singlePhoto != null
-            ActionContext.ThumbUnselected,
-            ActionContext.GroupInnerUnselected,
-            ActionContext.GroupUnselected,
-            -> true
             ActionContext.Viewer -> false
+            else -> true
         }
         UiAction.Share -> actionContext == ActionContext.ThumbSelected
         UiAction.ShareGroup -> actionContext == ActionContext.GroupSelected ||
@@ -226,12 +230,9 @@ internal fun PhotosTopBar(
 
     fun isEnabled(action: UiAction): Boolean = when (action) {
         UiAction.External -> when (actionContext) {
-            ActionContext.GroupSelected -> selectedGroupMovieEvent != null
             ActionContext.ThumbSelected -> singlePhoto != null
-            ActionContext.ThumbUnselected -> false
-            ActionContext.GroupInnerUnselected -> openedEvent != null && openedEvent.kind == "movie"
-            ActionContext.GroupUnselected -> false
             ActionContext.Viewer -> false
+            else -> true
         }
         else -> true
     }
@@ -258,10 +259,14 @@ internal fun PhotosTopBar(
             }
             UiAction.SelectAll -> onSelectedChange(visiblePhotos.map { it.relPath }.toSet())
             UiAction.External -> when {
-                actionContext == ActionContext.GroupSelected ->
-                    selectedGroupMovieEvent?.let {
-                        externalChoice = ExternalChoice(selectedGroupPhotos, it)
+                actionContext == ActionContext.GroupSelected -> {
+                    val movie = selectedGroupMovieEvent
+                    if (movie != null) {
+                        externalChoice = ExternalChoice(selectedGroupPhotos, movie)
+                    } else {
+                        onOpenFolderExternal(externalFolder)
                     }
+                }
                 actionContext == ActionContext.ThumbSelected -> {
                     if (singlePhotoMovieEvent != null) {
                         externalChoice = ExternalChoice(selectedPhotos, singlePhotoMovieEvent)
@@ -269,10 +274,17 @@ internal fun PhotosTopBar(
                         openExternal(selectedPhotos)
                     }
                 }
-                actionContext == ActionContext.GroupInnerUnselected &&
-                    openedEvent != null &&
-                    openedEvent.kind == "movie" ->
-                    externalChoice = ExternalChoice(visiblePhotos, openedEvent)
+                actionContext == ActionContext.GroupInnerUnselected -> {
+                    val movie = openedEvent?.takeIf { it.kind == "movie" }
+                    if (movie != null) {
+                        externalChoice = ExternalChoice(visiblePhotos, movie)
+                    } else {
+                        onOpenFolderExternal(externalFolder)
+                    }
+                }
+                actionContext == ActionContext.ThumbUnselected ||
+                    actionContext == ActionContext.GroupUnselected ->
+                    onOpenFolderExternal(null)
                 else -> Unit
             }
             UiAction.Share -> if (actionContext == ActionContext.ThumbSelected) {

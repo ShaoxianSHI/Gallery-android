@@ -52,6 +52,7 @@
     <string name="external_open_title">Open externally</string>
     <string name="external_open_image">Open image in another app</string>
     <string name="external_open_movie_link">Open movie link in another app</string>
+    <string name="folder_open_failed">No file manager available</string>
     <string name="settings_action_outside">Button</string>
     <string name="settings_action_more">More</string>
     <string name="settings_action_hidden">Hidden</string>
