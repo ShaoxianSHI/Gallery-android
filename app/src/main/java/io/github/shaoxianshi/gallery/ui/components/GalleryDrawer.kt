@@ -17,7 +17,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Sort
 import androidx.compose.material.icons.filled.DeleteSweep
-import androidx.compose.material.icons.filled.FilterAltOff
 import androidx.compose.material.icons.filled.GridView
 import androidx.compose.material.icons.filled.FolderOpen
 import androidx.compose.material.icons.filled.AddCircle
@@ -59,7 +58,6 @@ internal fun GalleryDrawer(
     onToggleGroupLayout: () -> Unit,
     onSort: () -> Unit,
     onGridColumns: () -> Unit,
-    onClearFilters: () -> Unit,
     onRescan: () -> Unit,
     onPick: () -> Unit,
     onClearLibrary: () -> Unit,
@@ -184,11 +182,6 @@ internal fun GalleryDrawer(
                 icon = Icons.Default.GridView,
                 label = stringResource(R.string.action_grid_columns),
                 onClick = onGridColumns,
-            )
-            DrawerAction(
-                icon = Icons.Default.FilterAltOff,
-                label = stringResource(R.string.folder_clear),
-                onClick = onClearFilters,
             )
             DrawerAction(
                 icon = Icons.Default.Refresh,

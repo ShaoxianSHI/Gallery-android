@@ -636,7 +636,6 @@ fun GalleryApp() {
             GalleryDrawerAction.ToggleGroupLayout -> navConfig = nav.toggledGroupLayout(navConfig)
             GalleryDrawerAction.Sort -> showSortDialog = true
             GalleryDrawerAction.GridColumns -> showGridDialog = true
-            GalleryDrawerAction.ClearFilters -> nav.clearFiltersOrPop()
             GalleryDrawerAction.Rescan -> startScan()
             GalleryDrawerAction.Pick -> picker.launch(null)
             GalleryDrawerAction.ClearLibrary -> clearLibrary()
