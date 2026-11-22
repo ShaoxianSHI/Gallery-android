@@ -158,6 +158,7 @@ internal fun PhotosScreen(
     onOpenDrawer: () -> Unit,
     onOpenSearch: () -> Unit,
     onOpenFolderExternal: (String?) -> Unit,
+    onOpenCalendarExternal: (LocalDate) -> Unit,
     onPick: () -> Unit,
     onClearFilters: () -> Unit,
     onOpenGroup: (GroupMode, String) -> Unit,
@@ -542,7 +543,7 @@ internal fun PhotosScreen(
     Column(modifier = modifier.fillMaxSize()) {
         PhotosTopBar(
             title = title,
-            folderExternalEnabled = !calendarDayView,
+            folderExternalEnabled = true,
             selectedGroups = selectedGroups,
             visibleGroupKeys = groups.map { it.first },
             onSelectedGroupsChange = onSelectedGroupsChange,
@@ -571,7 +572,13 @@ internal fun PhotosScreen(
             onEditEventGroup = onEditEventGroup,
             onSetEventCoverGroup = onSetEventCoverGroup,
             onOpenSearch = onOpenSearch,
-            onOpenFolderExternal = onOpenFolderExternal,
+            onOpenFolderExternal = { folder ->
+                if (calendarDayView) {
+                    dateFilter?.let(onOpenCalendarExternal)
+                } else {
+                    onOpenFolderExternal(folder)
+                }
+            },
             onSetCoverTarget = { coverTarget = it },
             onAssignEvent = onAssignEvent,
             onToggleGroupLayout = onToggleGroupLayout,

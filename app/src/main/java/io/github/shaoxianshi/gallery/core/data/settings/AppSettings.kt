@@ -130,6 +130,7 @@ object AppSettings {
             put("photoSort", config.photoSort)
             put("photoGroup", config.photoGroup)
             put("movieAdultSources", config.movieAdultSources)
+            put("calendarApp", config.calendarApp)
             put("actionVersion", ACTION_CONFIG_VERSION)
             put("actionConfigs", JSONObject().apply {
                 config.actionConfigs.forEach { (context, actionConfig) ->
@@ -188,6 +189,10 @@ object AppSettings {
             photoSort = json.optBoolean("photoSort", true),
             photoGroup = json.optBoolean("photoGroup", true),
             movieAdultSources = json.optBoolean("movieAdultSources", false),
+            calendarApp = json.optString(
+                "calendarApp",
+                NavigationConfig.CALENDAR_APP_SYSTEM,
+            ),
             actionConfigs = if (json.optInt("actionVersion", 0) >= ACTION_CONFIG_VERSION) {
                 actionConfigs()
             } else {

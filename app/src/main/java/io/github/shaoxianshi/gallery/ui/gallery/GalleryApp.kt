@@ -42,6 +42,7 @@ import io.github.shaoxianshi.gallery.core.data.saf.DesktopIndexSync
 import io.github.shaoxianshi.gallery.core.data.saf.ScannedPhoto
 import io.github.shaoxianshi.gallery.core.data.saf.SafFolders
 import io.github.shaoxianshi.gallery.core.data.saf.isVideo
+import io.github.shaoxianshi.gallery.core.data.calendar.CalendarLauncher
 import io.github.shaoxianshi.gallery.core.data.events.EventKind
 import io.github.shaoxianshi.gallery.core.data.events.MovieLinks
 import io.github.shaoxianshi.gallery.core.data.index.EventEntity
@@ -79,6 +80,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.time.LocalDate
+import java.time.ZoneId
 
 private data class AlbumNameRequest(
     val isNew: Boolean,
@@ -447,6 +450,16 @@ fun GalleryApp() {
         }
     }
 
+    fun openCalendarExternal(date: LocalDate) {
+        val millis = date.atTime(12, 0)
+            .atZone(ZoneId.systemDefault())
+            .toInstant()
+            .toEpochMilli()
+        if (!CalendarLauncher.openAt(context, millis, navConfig.calendarApp)) {
+            toast(R.string.calendar_open_failed)
+        }
+    }
+
     fun openMovie(event: EventEntity) {
         val target = MovieLinks.target(
             event = event,
@@ -739,6 +752,7 @@ fun GalleryApp() {
                 onOpenSortDialog = { showSortDialog = true },
                 onOpenGridDialog = { showGridDialog = true },
                 onOpenFolderExternal = ::openFolderExternal,
+                onOpenCalendarExternal = ::openCalendarExternal,
                 onPick = { picker.launch(null) },
                 onClearFilters = { nav.clearFiltersOrPop() },
                 onOpenGroup = { mode, key -> nav.openGroup(mode, key) { pushCurrentLevel() } },

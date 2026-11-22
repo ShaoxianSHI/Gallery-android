@@ -47,6 +47,11 @@
     <string name="settings_viewer">Viewer buttons</string>
     <string name="settings_movies">Movies</string>
     <string name="settings_movie_adult_sources">Allow JavDB / Pornhub links</string>
+    <string name="settings_calendar">Calendar</string>
+    <string name="settings_calendar_app">External calendar app</string>
+    <string name="settings_calendar_system">System calendar</string>
+    <string name="settings_calendar_google">Google Calendar</string>
+    <string name="calendar_open_failed">No calendar app available</string>
     <string name="movie_link_unavailable">No movie link available. Check the source, code, or settings.</string>
     <string name="movie_link_open_failed">Could not open the movie link</string>
     <string name="external_open_title">Open externally</string>

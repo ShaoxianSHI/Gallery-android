@@ -520,6 +520,47 @@ fun SettingsScreen(
         }
 
 
+        if (page == SettingsPage.Main)         Card(modifier = Modifier.fillMaxWidth()) {
+            Column(
+                modifier = Modifier.padding(12.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Text(
+                    text = stringResource(R.string.settings_calendar),
+                    style = MaterialTheme.typography.titleMedium,
+                )
+                Text(
+                    text = stringResource(R.string.settings_calendar_app),
+                    style = MaterialTheme.typography.bodyMedium,
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FilterChip(
+                        selected = config.calendarApp == NavigationConfig.CALENDAR_APP_SYSTEM,
+                        onClick = {
+                            onConfigChange(
+                                config.copy(
+                                    calendarApp = NavigationConfig.CALENDAR_APP_SYSTEM,
+                                ),
+                            )
+                        },
+                        label = { Text(stringResource(R.string.settings_calendar_system)) },
+                    )
+                    FilterChip(
+                        selected = config.calendarApp == NavigationConfig.CALENDAR_APP_GOOGLE,
+                        onClick = {
+                            onConfigChange(
+                                config.copy(
+                                    calendarApp = NavigationConfig.CALENDAR_APP_GOOGLE,
+                                ),
+                            )
+                        },
+                        label = { Text(stringResource(R.string.settings_calendar_google)) },
+                    )
+                }
+            }
+        }
+
+
         if (page == SettingsPage.Actions) Column(
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {

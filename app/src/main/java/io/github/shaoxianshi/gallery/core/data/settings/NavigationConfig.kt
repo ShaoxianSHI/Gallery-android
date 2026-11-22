@@ -94,6 +94,8 @@ data class NavigationConfig(
     val viewerDelete: Boolean = true,
     /** 是否允许打开 JavDB / Pornhub 的影片链接；默认关闭。 */
     val movieAdultSources: Boolean = false,
+    /** 外部日历：system / google。 */
+    val calendarApp: String = CALENDAR_APP_SYSTEM,
     /** 五个界面状态各自的按钮与菜单配置，key 是 [ActionContext] 名。 */
     val actionConfigs: Map<String, ActionConfig> = DEFAULT_ACTION_CONFIGS,
     val photoSort: Boolean = true,
@@ -162,12 +164,17 @@ data class NavigationConfig(
                 key.isNotBlank() && (value == "sections" || value == "groups")
             },
             sortDirections = sortDirections.filterKeys { it.isNotBlank() },
+            calendarApp = calendarApp.takeIf { it in CALENDAR_APPS } ?: CALENDAR_APP_SYSTEM,
             actionConfigs = normalizedActions,
         )
     }
 
     companion object {
         const val MAX_TABS = 5
+
+        const val CALENDAR_APP_SYSTEM = "system"
+        const val CALENDAR_APP_GOOGLE = "google"
+        val CALENDAR_APPS = setOf(CALENDAR_APP_SYSTEM, CALENDAR_APP_GOOGLE)
 
         const val ALL = "all"
         const val DATE = "date"

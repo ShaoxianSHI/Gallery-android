@@ -91,6 +91,7 @@ fun CalendarScreen(
     onOpenDay: (LocalDate) -> Unit,
     onOpenDrawer: () -> Unit,
     onOpenSearch: () -> Unit,
+    onOpenCalendarExternal: (LocalDate) -> Unit,
     onOpenSortDialog: () -> Unit,
     onOpenGridDialog: () -> Unit,
     onShareMany: (List<ScannedPhoto>) -> Unit,
@@ -199,7 +200,12 @@ fun CalendarScreen(
         when (action) {
             UiAction.Search -> onOpenSearch()
             UiAction.SelectAll -> selectedKeys = selectableKeys
-            UiAction.External -> Unit
+            UiAction.External -> onOpenCalendarExternal(
+                when (level) {
+                    CalendarLevel.Month -> month.atDay(1)
+                    CalendarLevel.Week -> weekStart
+                },
+            )
             UiAction.ToggleGroupLayout -> {
                 levelName = if (level == CalendarLevel.Month) {
                     CalendarLevel.Week.name

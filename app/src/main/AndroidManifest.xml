@@ -24,6 +24,16 @@
         <package android:name="com.here.app.maps" />
         <package android:name="com.mapswithme.maps.pro" />
         <package android:name="ru.yandex.yandexmaps" />
+        <!-- 日历：外部打开指定日历应用 -->
+        <package android:name="com.google.android.calendar" />
+        <package android:name="com.coloros.calendar" />
+        <package android:name="com.oppo.calendar" />
+        <package android:name="com.android.calendar" />
+        <package android:name="com.samsung.android.calendar" />
+        <package android:name="com.sec.android.app.calendar" />
+        <package android:name="com.miui.calendar" />
+        <package android:name="com.huawei.calendar" />
+        <package android:name="com.vivo.calendar" />
         <!-- 影片 App deep link：抖音 / 腾讯视频 / YouTube / B 站 / TikTok -->
         <package android:name="com.ss.android.ugc.aweme" />
         <package android:name="com.ss.android.ugc.aweme.lite" />

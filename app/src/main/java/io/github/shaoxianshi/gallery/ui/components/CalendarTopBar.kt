@@ -96,8 +96,7 @@ internal fun CalendarTopBar(
             outside.forEach { action ->
                 key(action) {
                     IconButton(
-                        enabled = action != UiAction.External &&
-                            (action != UiAction.SelectAll || selectAllEnabled),
+                        enabled = action != UiAction.SelectAll || selectAllEnabled,
                         onClick = {
                             if (action == UiAction.SelectAll) onSelectAll() else onAction(action)
                         },
@@ -125,8 +124,7 @@ internal fun CalendarTopBar(
                             DropdownMenuItem(
                                 text = { Text(calendarActionLabel(action, level)) },
                                 leadingIcon = { Icon(action.icon, contentDescription = null) },
-                                enabled = action != UiAction.External &&
-                                    (action != UiAction.SelectAll || selectAllEnabled),
+                                enabled = action != UiAction.SelectAll || selectAllEnabled,
                                 onClick = {
                                     moreOpen = false
                                     if (action == UiAction.SelectAll) {
