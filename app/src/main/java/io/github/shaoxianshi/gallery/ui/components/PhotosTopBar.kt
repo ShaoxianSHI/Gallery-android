@@ -277,7 +277,7 @@ internal fun PhotosTopBar(
                 actionContext == ActionContext.GroupSelected -> {
                     val movie = selectedGroupMovieEvent
                     if (movie != null) {
-                        externalChoice = ExternalChoice(selectedGroupPhotos, movie)
+                        onOpenMovie(movie)
                     } else {
                         onOpenFolderExternal(externalFolder)
                     }
@@ -292,7 +292,7 @@ internal fun PhotosTopBar(
                 actionContext == ActionContext.GroupInnerUnselected -> {
                     val movie = openedEvent?.takeIf { it.kind == "movie" }
                     if (movie != null) {
-                        externalChoice = ExternalChoice(visiblePhotos, movie)
+                        onOpenMovie(movie)
                     } else {
                         onOpenFolderExternal(externalFolder)
                     }
