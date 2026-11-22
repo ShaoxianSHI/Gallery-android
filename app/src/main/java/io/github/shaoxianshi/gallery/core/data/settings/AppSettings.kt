@@ -20,7 +20,7 @@ private val Context.galleryDataStore by preferencesDataStore(name = "gallery")
  */
 object AppSettings {
     /** 动作配置模型版本；旧数据无法一一映射时按新默认值重置。 */
-    private const val ACTION_CONFIG_VERSION = 3
+    private const val ACTION_CONFIG_VERSION = 4
 
     private val LIBRARY_URI = stringPreferencesKey("library_uri")
     private val NAV_TABS = stringPreferencesKey("nav_tabs")

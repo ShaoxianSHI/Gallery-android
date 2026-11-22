@@ -24,7 +24,15 @@ class NavigationActionsTest {
         assertTrue(UiAction.Search in config.actions(ActionContext.GroupUnselected))
         assertFalse(UiAction.Edit in config.actions(ActionContext.ThumbUnselected))
         assertTrue(UiAction.Edit in config.actions(ActionContext.GroupInnerUnselected))
-        assertTrue(UiAction.SetEventCover in config.actions(ActionContext.GroupInnerUnselected))
+        assertFalse(
+            UiAction.SetEventCover in config.actions(ActionContext.GroupInnerUnselected),
+        )
+        assertFalse(UiAction.NewAlbum in config.actions(ActionContext.GroupInnerUnselected))
+        assertFalse(UiAction.CopyFilter in config.actions(ActionContext.GroupInnerUnselected))
+        assertEquals(
+            UiAction.ClearEventCover,
+            config.moreActions(ActionContext.GroupInnerUnselected).last(),
+        )
         assertFalse(UiAction.Search in config.actions(ActionContext.ThumbSelected))
         assertTrue(UiAction.Favorite in config.actions(ActionContext.Viewer))
         assertFalse(UiAction.Favorite in config.actions(ActionContext.ThumbSelected))

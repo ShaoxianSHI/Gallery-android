@@ -259,17 +259,14 @@ data class NavigationConfig(
             UiAction.Edit,
             UiAction.SelectAll,
             UiAction.External,
-            UiAction.SetEventCover,
-            UiAction.ClearEventCover,
-            UiAction.NewAlbum,
             UiAction.ShareGroup,
             UiAction.Copy,
             UiAction.CopyPath,
             UiAction.CopyToAlbum,
             UiAction.MoveToAlbum,
             UiAction.Delete,
-            UiAction.CopyFilter,
             UiAction.BackToGroups,
+            UiAction.ClearEventCover,
         )
         private val THUMB_SELECTED_ACTIONS = listOf(
             UiAction.Rename,
