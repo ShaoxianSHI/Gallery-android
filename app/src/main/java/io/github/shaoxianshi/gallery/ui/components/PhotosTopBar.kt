@@ -111,21 +111,27 @@ internal fun PhotosTopBar(
         ) {
             IconButton(
                 onClick = {
+                    val hasSelection = selectedGroups.isNotEmpty() || selected.isNotEmpty()
                     when {
-                        selectedGroups.isNotEmpty() -> onSelectedGroupsChange(emptySet())
+                        hasSelection -> {
+                            onSelectedGroupsChange(emptySet())
+                            onSelectedChange(emptySet())
+                        }
+
                         openedGroup != null -> onBackToGroups()
                         else -> onOpenDrawer()
                     }
                 },
             ) {
+                val hasSelection = selectedGroups.isNotEmpty() || selected.isNotEmpty()
                 Icon(
-                    imageVector = if (selectedGroups.isNotEmpty() || openedGroup != null) {
+                    imageVector = if (hasSelection || openedGroup != null) {
                         Icons.AutoMirrored.Filled.ArrowBack
                     } else {
                         Icons.Default.Menu
                     },
                     contentDescription = when {
-                        selectedGroups.isNotEmpty() ->
+                        selectedGroups.isNotEmpty() || selected.isNotEmpty() ->
                             stringResource(R.string.selection_cancel)
 
                         openedGroup != null -> stringResource(R.string.menu_back_groups)
@@ -349,6 +355,7 @@ internal fun PhotosTopBar(
                             onClick = {
                                 overflowOpen = false
                                 onSelectedGroupsChange(emptySet())
+                                onSelectedChange(emptySet())
                             },
                         )
                         DropdownMenuItem(
