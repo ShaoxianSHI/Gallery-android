@@ -75,6 +75,7 @@ internal fun PhotosTopBar(
     onTransferMany: (List<ScannedPhoto>, Boolean) -> Unit,
     onDeleteMany: (List<ScannedPhoto>) -> Unit,
     onRenamePhoto: (ScannedPhoto) -> Unit,
+    onOpenMovie: (EventEntity) -> Unit,
     onLeaveEventPhotos: (GroupMode, String, List<ScannedPhoto>) -> Unit,
     onClearEventCoverGroup: (GroupMode, String) -> Unit,
     onSelectedChange: (Set<String>) -> Unit,
@@ -210,7 +211,13 @@ internal fun PhotosTopBar(
                             contentDescription = stringResource(R.string.selection_all),
                         )
                     }
-                    IconButton(enabled = false, onClick = {}) {
+                    val movieEvent = selectedGroups.singleOrNull()?.let { key ->
+                        events.firstOrNull { it.name == key && it.kind == "movie" }
+                    }
+                    IconButton(
+                        enabled = movieEvent != null,
+                        onClick = { movieEvent?.let(onOpenMovie) },
+                    ) {
                         Icon(
                             imageVector = Icons.Default.OpenInNew,
                             contentDescription = stringResource(R.string.topbar_open_external),
@@ -239,7 +246,18 @@ internal fun PhotosTopBar(
                         )
                     }
                     if (single != null) {
-                        IconButton(onClick = { openExternal(selectedPhotos) }) {
+                        val movieEvent = events.firstOrNull {
+                            it.id == single.eventId && it.kind == "movie"
+                        }
+                        IconButton(
+                            onClick = {
+                                if (movieEvent != null) {
+                                    onOpenMovie(movieEvent)
+                                } else {
+                                    openExternal(selectedPhotos)
+                                }
+                            },
+                        ) {
                             Icon(
                                 imageVector = Icons.Default.OpenInNew,
                                 contentDescription = stringResource(R.string.topbar_open_external),

@@ -20,6 +20,8 @@ data class NavigationConfig(
     val viewerShare: Boolean = true,
     val viewerEdit: Boolean = true,
     val viewerDelete: Boolean = true,
+    /** 是否允许打开 JavDB / Pornhub 的影片链接；默认关闭。 */
+    val movieAdultSources: Boolean = false,
     val photoSort: Boolean = true,
     val photoGroup: Boolean = true,
 ) {

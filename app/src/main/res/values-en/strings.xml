@@ -41,6 +41,11 @@
     <string name="settings_search">Search</string>
     <string name="settings_search_scope">Default search scope</string>
     <string name="settings_viewer">Viewer buttons</string>
+    <string name="settings_movies">Movies</string>
+    <string name="settings_movie_adult_sources">Allow JavDB / Pornhub links</string>
+    <string name="settings_movie_adult_sources_hint">Off by default; links from these two sources only open when enabled.</string>
+    <string name="movie_link_unavailable">No movie link available. Check the source, code, or settings.</string>
+    <string name="movie_link_open_failed">Could not open the movie link</string>
     <string name="settings_share">Share</string>
     <string name="settings_edit">Edit</string>
     <string name="settings_delete">Delete</string>

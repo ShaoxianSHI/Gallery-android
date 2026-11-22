@@ -27,6 +27,7 @@ object AppSettings {
     private val VIEWER_SHARE = booleanPreferencesKey("viewer_share")
     private val VIEWER_EDIT = booleanPreferencesKey("viewer_edit")
     private val VIEWER_DELETE = booleanPreferencesKey("viewer_delete")
+    private val MOVIE_ADULT_SOURCES = booleanPreferencesKey("movie_adult_sources")
     private val PHOTO_SORT = booleanPreferencesKey("photo_sort")
     private val PHOTO_GROUP = booleanPreferencesKey("photo_group")
     private val SEARCH_HISTORY = stringPreferencesKey("search_history")
@@ -63,6 +64,7 @@ object AppSettings {
             viewerShare = prefs[VIEWER_SHARE] ?: true,
             viewerEdit = prefs[VIEWER_EDIT] ?: true,
             viewerDelete = prefs[VIEWER_DELETE] ?: true,
+            movieAdultSources = prefs[MOVIE_ADULT_SOURCES] ?: false,
             photoSort = prefs[PHOTO_SORT] ?: true,
             photoGroup = prefs[PHOTO_GROUP] ?: true,
         ).normalized()
@@ -80,6 +82,7 @@ object AppSettings {
             prefs[VIEWER_SHARE] = normalized.viewerShare
             prefs[VIEWER_EDIT] = normalized.viewerEdit
             prefs[VIEWER_DELETE] = normalized.viewerDelete
+            prefs[MOVIE_ADULT_SOURCES] = normalized.movieAdultSources
             prefs[PHOTO_SORT] = normalized.photoSort
             prefs[PHOTO_GROUP] = normalized.photoGroup
         }

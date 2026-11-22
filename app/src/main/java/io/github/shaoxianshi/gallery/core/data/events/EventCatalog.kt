@@ -42,7 +42,8 @@ data class EventField(
 private val ratingChoices = (1..5).map { EventChoice(it.toString()) }
 
 private val sourceChoices = listOf(
-    "YouTube", "Bilibili", "腾讯视频", "爱奇艺", "优酷", "芒果TV", "抖音", "TikTok",
+    "爱奇艺", "腾讯视频", "优酷", "芒果TV", "Bilibili", "YouTube", "抖音", "TikTok",
+    "JavDB", "Pornhub",
 ).map { EventChoice(it) }
 
 private val gameStatusChoices = listOf(

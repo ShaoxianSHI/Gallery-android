@@ -41,6 +41,11 @@
     <string name="settings_search">搜索</string>
     <string name="settings_search_scope">默认搜索范围</string>
     <string name="settings_viewer">大图按钮</string>
+    <string name="settings_movies">影片</string>
+    <string name="settings_movie_adult_sources">允许打开 JavDB / Pornhub</string>
+    <string name="settings_movie_adult_sources_hint">默认关闭；开启后才会打开这两个来源的影片链接。</string>
+    <string name="movie_link_unavailable">没有可打开的影片链接，请检查来源、编号或设置</string>
+    <string name="movie_link_open_failed">无法打开影片链接</string>
     <string name="settings_share">分享</string>
     <string name="settings_edit">编辑</string>
     <string name="settings_delete">删除</string>

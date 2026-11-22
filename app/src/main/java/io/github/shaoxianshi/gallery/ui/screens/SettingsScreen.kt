@@ -363,6 +363,28 @@ fun SettingsScreen(
                 )
             }
         }
+
+        Card(modifier = Modifier.fillMaxWidth()) {
+            Column(
+                modifier = Modifier.padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Text(
+                    text = stringResource(R.string.settings_movies),
+                    style = MaterialTheme.typography.titleMedium,
+                )
+                SettingSwitch(
+                    label = stringResource(R.string.settings_movie_adult_sources),
+                    checked = config.movieAdultSources,
+                    onChange = { onConfigChange(config.copy(movieAdultSources = it)) },
+                )
+                Text(
+                    text = stringResource(R.string.settings_movie_adult_sources_hint),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
     }
 }
 

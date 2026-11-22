@@ -24,6 +24,15 @@
         <package android:name="com.here.app.maps" />
         <package android:name="com.mapswithme.maps.pro" />
         <package android:name="ru.yandex.yandexmaps" />
+        <!-- 影片 App deep link：抖音 / 腾讯视频 / YouTube / B 站 / TikTok -->
+        <package android:name="com.ss.android.ugc.aweme" />
+        <package android:name="com.ss.android.ugc.aweme.lite" />
+        <package android:name="com.tencent.qqlive" />
+        <package android:name="com.google.android.youtube" />
+        <package android:name="tv.danmaku.bili" />
+        <package android:name="com.bilibili.app.in" />
+        <package android:name="com.zhiliaoapp.musically" />
+        <package android:name="com.ss.android.ugc.trill" />
     </queries>
 
     <application

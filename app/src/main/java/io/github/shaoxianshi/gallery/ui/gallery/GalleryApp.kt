@@ -42,6 +42,7 @@ import io.github.shaoxianshi.gallery.core.data.saf.DesktopIndexSync
 import io.github.shaoxianshi.gallery.core.data.saf.ScannedPhoto
 import io.github.shaoxianshi.gallery.core.data.saf.SafMobileConfig
 import io.github.shaoxianshi.gallery.core.data.saf.isVideo
+import io.github.shaoxianshi.gallery.core.data.events.MovieLinks
 import io.github.shaoxianshi.gallery.core.data.index.EventEntity
 import io.github.shaoxianshi.gallery.core.data.index.GalleryDatabase
 import io.github.shaoxianshi.gallery.core.data.index.toScannedPhoto
@@ -517,6 +518,34 @@ fun GalleryApp() {
         Toast.makeText(context, resources.getString(resId), Toast.LENGTH_SHORT).show()
     }
 
+    fun openMovie(event: EventEntity) {
+        val target = MovieLinks.target(
+            event = event,
+            movieSite = probe?.sharedConfig?.movieSite,
+            allowAdultSources = navConfig.movieAdultSources,
+        )
+        if (target == null) {
+            toast(R.string.movie_link_unavailable)
+            return
+        }
+        fun launch(intent: Intent): Boolean {
+            return runCatching {
+                context.startActivity(intent)
+                true
+            }.getOrDefault(false)
+        }
+        val pm = context.packageManager
+        val appIntent = target.appLinks.firstNotNullOfOrNull { link ->
+            Intent(Intent.ACTION_VIEW, Uri.parse(link.uri))
+                .setPackage(link.packageName)
+                .takeIf { it.resolveActivity(pm) != null }
+        }
+        if (appIntent != null && launch(appIntent)) return
+        if (!launch(Intent(Intent.ACTION_VIEW, Uri.parse(target.webUrl)))) {
+            toast(R.string.movie_link_open_failed)
+        }
+    }
+
     val photoActions = remember(context, photoDao) {
         PhotoWriteActions(
             context = context,
@@ -827,6 +856,7 @@ fun GalleryApp() {
                     )
                 },
                 onRenamePhoto = { photo -> renamePhotoRequest = photo },
+                onOpenMovie = { event -> openMovie(event) },
                 onRenameAlbum = { folder ->
                     albumDialog = AlbumNameRequest(
                         isNew = false,
