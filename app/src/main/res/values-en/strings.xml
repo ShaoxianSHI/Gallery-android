@@ -149,9 +149,6 @@
     <string name="action_group_columns">Group columns</string>
     <string name="action_grid_columns">Grid columns</string>
     <string name="copied">Copied</string>
-    <string name="action_open">Open</string>
-    <string name="action_open_group">Open group</string>
-    <string name="action_open_default">Open in default app</string>
     <string name="action_copy">Copy</string>
     <string name="open_failed">Could not open</string>
     <string name="event_leave">Remove from event</string>

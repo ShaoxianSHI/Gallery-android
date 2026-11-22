@@ -65,6 +65,7 @@ import io.github.shaoxianshi.gallery.ui.share.sharePhotos
 import io.github.shaoxianshi.gallery.ui.dialogs.AlbumNameDialog
 import io.github.shaoxianshi.gallery.ui.dialogs.DeleteConfirmDialog
 import io.github.shaoxianshi.gallery.ui.dialogs.GridColumnsDialog
+import io.github.shaoxianshi.gallery.ui.dialogs.PhotoRenameDialog
 import io.github.shaoxianshi.gallery.ui.dialogs.SettingsOverlay
 import io.github.shaoxianshi.gallery.ui.dialogs.SortDialog
 import io.github.shaoxianshi.gallery.core.data.settings.AppSettings
@@ -107,6 +108,7 @@ fun GalleryApp() {
     var showSortDialog by remember { mutableStateOf(false) }
     var showGridDialog by remember { mutableStateOf(false) }
     var albumDialog by remember { mutableStateOf<AlbumNameRequest?>(null) }
+    var renamePhotoRequest by remember { mutableStateOf<ScannedPhoto?>(null) }
     fun pushCurrentLevel() {
         nav.pushLevel(nav.currentLevel(photosGridState, groupGridState, navConfig))
     }
@@ -824,6 +826,7 @@ fun GalleryApp() {
                         initialName = "",
                     )
                 },
+                onRenamePhoto = { photo -> renamePhotoRequest = photo },
                 onRenameAlbum = { folder ->
                     albumDialog = AlbumNameRequest(
                         isNew = false,
@@ -939,6 +942,17 @@ fun GalleryApp() {
         },
         onDismissAssign = { assignEventRequest = null },
     )
+
+    renamePhotoRequest?.let { photo ->
+        PhotoRenameDialog(
+            photo = photo,
+            onDismiss = { renamePhotoRequest = null },
+            onConfirm = { name ->
+                renamePhotoRequest = null
+                renamePhoto(photo, name)
+            },
+        )
+    }
 
     albumDialog?.let { request ->
         AlbumNameDialog(

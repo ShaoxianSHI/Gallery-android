@@ -18,7 +18,6 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.DriveFileMove
-import androidx.compose.material.icons.filled.FolderOpen
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.GridView
 import androidx.compose.material.icons.filled.Menu
@@ -70,13 +69,12 @@ internal fun PhotosTopBar(
     showGroupCards: Boolean,
     events: List<EventEntity>,
     onBackToGroups: () -> Unit,
-    onOpenGroup: (GroupMode, String) -> Unit,
     onOpenDrawer: () -> Unit,
     onEditEventGroups: (GroupMode, Set<String>) -> Unit,
     onShareMany: (List<ScannedPhoto>) -> Unit,
     onTransferMany: (List<ScannedPhoto>, Boolean) -> Unit,
     onDeleteMany: (List<ScannedPhoto>) -> Unit,
-    onOpenPhoto: (List<ScannedPhoto>, Int) -> Unit,
+    onRenamePhoto: (ScannedPhoto) -> Unit,
     onLeaveEventGroups: (GroupMode, Set<String>) -> Unit,
     onClearEventCoverGroup: (GroupMode, String) -> Unit,
     onSelectedChange: (Set<String>) -> Unit,
@@ -221,26 +219,32 @@ internal fun PhotosTopBar(
                 }
 
                 selected.isNotEmpty() -> {
-                    IconButton(onClick = { onShareMany(selectedPhotos) }) {
-                        Icon(
-                            imageVector = Icons.Default.Share,
-                            contentDescription = stringResource(R.string.selection_share),
-                        )
-                    }
-                    IconButton(onClick = { onTransferMany(selectedPhotos, false) }) {
-                        Icon(
-                            imageVector = Icons.Default.DriveFileMove,
-                            contentDescription = stringResource(R.string.viewer_move_to_album),
-                        )
+                    val single = selectedPhotos.singleOrNull()
+                    if (single != null) {
+                        IconButton(onClick = { onRenamePhoto(single) }) {
+                            Icon(
+                                imageVector = Icons.Default.Edit,
+                                contentDescription = stringResource(R.string.viewer_rename),
+                            )
+                        }
                     }
                     IconButton(
-                        enabled = selectedPhotos.size == 1,
-                        onClick = { openExternal(selectedPhotos) },
+                        onClick = {
+                            onSelectedChange(visiblePhotos.map { it.relPath }.toSet())
+                        },
                     ) {
                         Icon(
-                            imageVector = Icons.Default.OpenInNew,
-                            contentDescription = stringResource(R.string.topbar_open_external),
+                            imageVector = Icons.Default.CheckCircleOutline,
+                            contentDescription = stringResource(R.string.selection_all),
                         )
+                    }
+                    if (single != null) {
+                        IconButton(onClick = { openExternal(selectedPhotos) }) {
+                            Icon(
+                                imageVector = Icons.Default.OpenInNew,
+                                contentDescription = stringResource(R.string.topbar_open_external),
+                            )
+                        }
                     }
                 }
 
@@ -347,29 +351,7 @@ internal fun PhotosTopBar(
                         val selectedEvent = singleKey?.let { key ->
                             events.firstOrNull { it.name == key }
                         }
-                        if (singleKey != null) {
-                            DropdownMenuItem(
-                                text = { Text(stringResource(R.string.action_open_group)) },
-                                leadingIcon = {
-                                    Icon(Icons.Default.FolderOpen, contentDescription = null)
-                                },
-                                onClick = {
-                                    overflowOpen = false
-                                    onOpenGroup(groupMode, singleKey)
-                                },
-                            )
-                        }
                         if (groupMode == GroupMode.Event) {
-                            DropdownMenuItem(
-                                text = { Text(stringResource(R.string.event_edit_title)) },
-                                leadingIcon = {
-                                    Icon(Icons.Default.Edit, contentDescription = null)
-                                },
-                                onClick = {
-                                    overflowOpen = false
-                                    onEditEventGroups(groupMode, selectedGroups)
-                                },
-                            )
                             val canLeave = selectedGroups.any { key ->
                                 key != "未分组事件" && events.any { it.name == key }
                             }
@@ -397,28 +379,7 @@ internal fun PhotosTopBar(
                                     },
                                 )
                             }
-                        } else if (groupMode == GroupMode.Folder && singleKey != null) {
-                            DropdownMenuItem(
-                                text = { Text(stringResource(R.string.album_rename)) },
-                                leadingIcon = {
-                                    Icon(Icons.Default.Edit, contentDescription = null)
-                                },
-                                onClick = {
-                                    overflowOpen = false
-                                    onRenameAlbum(singleKey)
-                                },
-                            )
                         }
-                        DropdownMenuItem(
-                            text = { Text(stringResource(R.string.selection_all)) },
-                            leadingIcon = {
-                                Icon(Icons.Default.CheckCircleOutline, contentDescription = null)
-                            },
-                            onClick = {
-                                overflowOpen = false
-                                onSelectedChange(visiblePhotos.map { it.relPath }.toSet())
-                            },
-                        )
                         DropdownMenuItem(
                             text = { Text(stringResource(R.string.menu_share_group)) },
                             leadingIcon = {
@@ -482,36 +443,14 @@ internal fun PhotosTopBar(
                             },
                         )
                     } else if (selected.isNotEmpty()) {
-                        if (selectedPhotos.size == 1) {
-                            DropdownMenuItem(
-                                text = { Text(stringResource(R.string.action_open)) },
-                                leadingIcon = {
-                                    Icon(Icons.Default.OpenInNew, contentDescription = null)
-                                },
-                                onClick = {
-                                    overflowOpen = false
-                                    onOpenPhoto(selectedPhotos, 0)
-                                },
-                            )
-                            DropdownMenuItem(
-                                text = { Text(stringResource(R.string.action_open_default)) },
-                                leadingIcon = {
-                                    Icon(Icons.Default.OpenInNew, contentDescription = null)
-                                },
-                                onClick = {
-                                    overflowOpen = false
-                                    openExternal(selectedPhotos)
-                                },
-                            )
-                        }
                         DropdownMenuItem(
-                            text = { Text(stringResource(R.string.selection_all)) },
+                            text = { Text(stringResource(R.string.selection_share)) },
                             leadingIcon = {
-                                Icon(Icons.Default.CheckCircleOutline, contentDescription = null)
+                                Icon(Icons.Default.Share, contentDescription = null)
                             },
                             onClick = {
                                 overflowOpen = false
-                                onSelectedChange(visiblePhotos.map { it.relPath }.toSet())
+                                onShareMany(selectedPhotos)
                             },
                         )
                         DropdownMenuItem(
@@ -534,26 +473,6 @@ internal fun PhotosTopBar(
                                 copyText(selectedPhotos.joinToString("\n") { it.relPath })
                             },
                         )
-                        if (selectedPhotos.size == 1) {
-                            val photo = selectedPhotos.first()
-                            if (photo.eventId != null) {
-                                DropdownMenuItem(
-                                    text = {
-                                        Text(stringResource(R.string.event_set_cover))
-                                    },
-                                    leadingIcon = {
-                                        Icon(
-                                            Icons.Default.Wallpaper,
-                                            contentDescription = null,
-                                        )
-                                    },
-                                    onClick = {
-                                        overflowOpen = false
-                                        onSetCoverTarget(photo)
-                                    },
-                                )
-                            }
-                        }
                         DropdownMenuItem(
                             text = { Text(stringResource(R.string.viewer_copy_to_album)) },
                             leadingIcon = {
@@ -595,18 +514,8 @@ internal fun PhotosTopBar(
                                 onAssignEvent(selectedPhotos)
                             },
                         )
-                    } else if (openedGroup != null) {
-                        if (openedGroup.first == GroupMode.Event) {
-                            DropdownMenuItem(
-                                text = { Text(stringResource(R.string.event_edit_title)) },
-                                leadingIcon = {
-                                    Icon(Icons.Default.Edit, contentDescription = null)
-                                },
-                                onClick = {
-                                    overflowOpen = false
-                                    onEditEventGroup(openedGroup.first, openedGroup.second)
-                                },
-                            )
+                        val single = selectedPhotos.singleOrNull()
+                        if (single?.eventId != null) {
                             DropdownMenuItem(
                                 text = { Text(stringResource(R.string.event_set_cover)) },
                                 leadingIcon = {
@@ -614,9 +523,12 @@ internal fun PhotosTopBar(
                                 },
                                 onClick = {
                                     overflowOpen = false
-                                    onSetEventCoverGroup(openedGroup.first, openedGroup.second)
+                                    onSetCoverTarget(single)
                                 },
                             )
+                        }
+                    } else if (openedGroup != null) {
+                        if (openedGroup.first == GroupMode.Event) {
                             val openedEvent = events.firstOrNull {
                                 it.name == openedGroup.second
                             }
@@ -651,16 +563,6 @@ internal fun PhotosTopBar(
                                 )
                             }
                         } else if (openedGroup.first == GroupMode.Folder) {
-                            DropdownMenuItem(
-                                text = { Text(stringResource(R.string.album_rename)) },
-                                leadingIcon = {
-                                    Icon(Icons.Default.Edit, contentDescription = null)
-                                },
-                                onClick = {
-                                    overflowOpen = false
-                                    onRenameAlbum(openedGroup.second)
-                                },
-                            )
                             DropdownMenuItem(
                                 text = { Text(stringResource(R.string.album_new)) },
                                 leadingIcon = {
