@@ -275,9 +275,9 @@ data class NavigationConfig(
             ) "outside" else "more"
         }
         val DEFAULT_EVENT_GROUP_ACTIONS = listOf(
+            GroupAction.Edit,
             GroupAction.SelectAll,
             GroupAction.External,
-            GroupAction.Edit,
             GroupAction.Share,
             GroupAction.Copy,
             GroupAction.CopyPath,
@@ -296,9 +296,9 @@ data class NavigationConfig(
             ) "outside" else "more"
         }
         val DEFAULT_OTHER_GROUP_ACTIONS = listOf(
+            GroupAction.Edit,
             GroupAction.SelectAll,
             GroupAction.External,
-            GroupAction.Edit,
             GroupAction.Share,
             GroupAction.Copy,
             GroupAction.CopyPath,
