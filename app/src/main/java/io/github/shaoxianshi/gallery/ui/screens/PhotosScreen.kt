@@ -602,8 +602,10 @@ internal fun PhotosScreen(
                     } else {
                         null
                     }
+                    val allPhotosSelected = items.isNotEmpty() &&
+                        items.all { it.relPath in selected }
                     GroupCard(
-                        selected = groupTitle in selectedGroups,
+                        selected = groupTitle in selectedGroups || allPhotosSelected,
                         onLongClick = {
                             onSelectedGroupsChange(
                                 if (groupTitle in selectedGroups) {
