@@ -256,7 +256,8 @@ fun GalleryApp() {
     }
     // 返回键按层级栈走：照片多选 → 分组多选 → 分组内部 → 其他页面。
     BackHandler(
-        enabled = nav.selectedPaths.isNotEmpty() ||
+        enabled = drawerState.isOpen ||
+            nav.selectedPaths.isNotEmpty() ||
             nav.selectedGroupKeys.isNotEmpty() ||
             nav.levelStack.isNotEmpty() ||
             nav.selectedGroupKey != null ||
@@ -264,6 +265,7 @@ fun GalleryApp() {
             page != Page.Photos,
     ) {
         when {
+            drawerState.isOpen -> scope.launch { drawerState.close() }
             nav.selectedPaths.isNotEmpty() -> nav.selectedPaths = emptySet()
             nav.selectedGroupKeys.isNotEmpty() -> nav.selectedGroupKeys = emptySet()
             nav.levelStack.isNotEmpty() -> nav.popLevel()
