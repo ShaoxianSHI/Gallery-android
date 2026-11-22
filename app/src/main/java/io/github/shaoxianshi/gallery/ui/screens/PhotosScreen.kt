@@ -93,6 +93,7 @@ import androidx.compose.ui.unit.dp
 import coil3.ImageLoader
 import io.github.shaoxianshi.gallery.core.data.saf.LibraryProbe
 import io.github.shaoxianshi.gallery.core.data.saf.ScannedPhoto
+import io.github.shaoxianshi.gallery.core.data.settings.NavigationConfig
 import io.github.shaoxianshi.gallery.core.data.saf.isVideo
 import io.github.shaoxianshi.gallery.core.data.saf.localDate
 import io.github.shaoxianshi.gallery.core.data.index.EventEntity
@@ -173,6 +174,7 @@ internal fun PhotosScreen(
     onScan: () -> Unit,
     onNewAlbum: (String) -> Unit,
     onRenameAlbum: (String) -> Unit,
+    displayConfig: NavigationConfig,
     modifier: Modifier = Modifier,
 ) {
     var sortMenuOpen by remember { mutableStateOf(false) }
@@ -426,6 +428,7 @@ internal fun PhotosScreen(
             groupMode = groupMode,
             groupLayout = groupLayout,
             showGroupCards = showGroupCards,
+            displayConfig = displayConfig,
             onBackToGroups = onBackToGroups,
             onOpenDrawer = onOpenDrawer,
             onEditEventGroups = onEditEventGroups,

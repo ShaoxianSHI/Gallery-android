@@ -8,6 +8,8 @@ import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import kotlinx.coroutines.flow.first
+import org.json.JSONArray
+import org.json.JSONObject
 
 private val Context.galleryDataStore by preferencesDataStore(name = "gallery")
 
@@ -86,6 +88,103 @@ object AppSettings {
             prefs[PHOTO_SORT] = normalized.photoSort
             prefs[PHOTO_GROUP] = normalized.photoGroup
         }
+    }
+
+    private fun libraryNavKey(uri: String): String {
+        return "library_navigation_" + Integer.toHexString(uri.hashCode())
+    }
+
+    suspend fun loadLibraryNavigation(context: Context, libraryUri: String): NavigationConfig? {
+        if (libraryUri.isBlank()) return null
+        val raw = context.galleryDataStore.data.first()[stringPreferencesKey(libraryNavKey(libraryUri))]
+            ?: return null
+        return runCatching { decodeNavigation(JSONObject(raw)) }.getOrNull()
+    }
+
+    suspend fun saveLibraryNavigation(
+        context: Context,
+        libraryUri: String,
+        config: NavigationConfig,
+    ) {
+        if (libraryUri.isBlank()) return
+        val key = stringPreferencesKey(libraryNavKey(libraryUri))
+        context.galleryDataStore.edit { prefs ->
+            prefs[key] = encodeNavigation(config.normalized()).toString()
+        }
+    }
+
+    private fun encodeNavigation(config: NavigationConfig): JSONObject {
+        return JSONObject().apply {
+            put("tabs", JSONArray(config.tabs))
+            put("gridColumns", config.gridColumns)
+            put("groupColumns", config.groupColumns)
+            put("searchAllLibrary", config.searchAllLibrary)
+            put("groupLayouts", JSONObject(config.groupLayouts as Map<*, *>))
+            put("sortDirections", JSONObject(config.sortDirections as Map<*, *>))
+            put("viewerShare", config.viewerShare)
+            put("viewerEdit", config.viewerEdit)
+            put("viewerDelete", config.viewerDelete)
+            put("photoSort", config.photoSort)
+            put("photoGroup", config.photoGroup)
+            put("movieAdultSources", config.movieAdultSources)
+            put("photoBarActions", JSONArray(config.photoBarActions.map { it.name }))
+            put("photoMenuActions", JSONArray(config.photoMenuActions.map { it.name }))
+            put("viewerBarActions", JSONArray(config.viewerBarActions.map { it.name }))
+            put("viewerMenuActions", JSONArray(config.viewerMenuActions.map { it.name }))
+        }
+    }
+
+    private fun decodeNavigation(json: JSONObject): NavigationConfig {
+        fun names(key: String): List<String> {
+            val array = json.optJSONArray(key) ?: return emptyList()
+            return (0 until array.length()).map { array.optString(it) }.filter { it.isNotBlank() }
+        }
+        fun stringMap(key: String): Map<String, String> {
+            val obj = json.optJSONObject(key) ?: return emptyMap()
+            return obj.keys().asSequence().associateWith { obj.optString(it) }
+        }
+        fun boolMap(key: String): Map<String, Boolean> {
+            val obj = json.optJSONObject(key) ?: return emptyMap()
+            return obj.keys().asSequence().associateWith { obj.optBoolean(it) }
+        }
+        fun <T : Enum<T>> enums(key: String, values: Array<T>, fallback: List<T>): List<T> {
+            if (!json.has(key)) return fallback
+            return names(key).mapNotNull { name -> values.firstOrNull { it.name == name } }
+        }
+        return NavigationConfig(
+            tabs = names("tabs").ifEmpty { NavigationConfig.DEFAULT_TABS },
+            gridColumns = json.optInt("gridColumns", 3),
+            groupColumns = json.optInt("groupColumns", 2),
+            searchAllLibrary = json.optBoolean("searchAllLibrary", true),
+            groupLayouts = stringMap("groupLayouts"),
+            sortDirections = boolMap("sortDirections"),
+            viewerShare = json.optBoolean("viewerShare", true),
+            viewerEdit = json.optBoolean("viewerEdit", true),
+            viewerDelete = json.optBoolean("viewerDelete", true),
+            photoSort = json.optBoolean("photoSort", true),
+            photoGroup = json.optBoolean("photoGroup", true),
+            movieAdultSources = json.optBoolean("movieAdultSources", false),
+            photoBarActions = enums(
+                "photoBarActions",
+                PhotoBarAction.entries.toTypedArray(),
+                NavigationConfig.DEFAULT_PHOTO_BAR,
+            ),
+            photoMenuActions = enums(
+                "photoMenuActions",
+                PhotoMenuAction.entries.toTypedArray(),
+                NavigationConfig.DEFAULT_PHOTO_MENU,
+            ),
+            viewerBarActions = enums(
+                "viewerBarActions",
+                ViewerBarAction.entries.toTypedArray(),
+                NavigationConfig.DEFAULT_VIEWER_BAR,
+            ),
+            viewerMenuActions = enums(
+                "viewerMenuActions",
+                ViewerMenuAction.entries.toTypedArray(),
+                NavigationConfig.DEFAULT_VIEWER_MENU,
+            ),
+        ).normalized()
     }
 
     suspend fun loadLastScan(context: Context): Long {

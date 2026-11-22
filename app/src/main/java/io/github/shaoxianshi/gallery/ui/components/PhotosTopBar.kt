@@ -4,7 +4,9 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Intent
 import android.content.Context
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -28,6 +30,7 @@ import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Sort
 import androidx.compose.material.icons.filled.ViewAgenda
 import androidx.compose.material.icons.filled.Wallpaper
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -36,6 +39,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -49,6 +53,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import io.github.shaoxianshi.gallery.R
 import io.github.shaoxianshi.gallery.core.data.saf.ScannedPhoto
+import io.github.shaoxianshi.gallery.core.data.settings.NavigationConfig
+import io.github.shaoxianshi.gallery.core.data.settings.PhotoBarAction
+import io.github.shaoxianshi.gallery.core.data.settings.PhotoMenuAction
 import io.github.shaoxianshi.gallery.core.data.index.EventEntity
 import io.github.shaoxianshi.gallery.ui.gallery.GroupLayout
 import io.github.shaoxianshi.gallery.ui.gallery.GroupMode
@@ -67,6 +74,7 @@ internal fun PhotosTopBar(
     groupMode: GroupMode,
     groupLayout: GroupLayout,
     showGroupCards: Boolean,
+    displayConfig: NavigationConfig,
     events: List<EventEntity>,
     onBackToGroups: () -> Unit,
     onOpenDrawer: () -> Unit,
@@ -95,6 +103,7 @@ internal fun PhotosTopBar(
     val copiedLabel = stringResource(R.string.copied)
     val openFailed = stringResource(R.string.open_failed)
     var overflowOpen by remember { mutableStateOf(false) }
+    var externalChoice by remember { mutableStateOf<ExternalChoice?>(null) }
     fun copyText(text: String) {
         val manager = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
         manager.setPrimaryClip(ClipData.newPlainText("Gallery", text))
@@ -216,7 +225,11 @@ internal fun PhotosTopBar(
                     }
                     IconButton(
                         enabled = movieEvent != null,
-                        onClick = { movieEvent?.let(onOpenMovie) },
+                        onClick = {
+                            movieEvent?.let {
+                                externalChoice = ExternalChoice(selectedGroupPhotos, it)
+                            }
+                        },
                     ) {
                         Icon(
                             imageVector = Icons.Default.OpenInNew,
@@ -227,41 +240,46 @@ internal fun PhotosTopBar(
 
                 selected.isNotEmpty() -> {
                     val single = selectedPhotos.singleOrNull()
-                    if (single != null) {
-                        IconButton(onClick = { onRenamePhoto(single) }) {
-                            Icon(
-                                imageVector = Icons.Default.Edit,
-                                contentDescription = stringResource(R.string.viewer_rename),
-                            )
-                        }
+                    val movieEvent = single?.let { photo ->
+                        events.firstOrNull { it.id == photo.eventId && it.kind == "movie" }
                     }
-                    IconButton(
-                        onClick = {
-                            onSelectedChange(visiblePhotos.map { it.relPath }.toSet())
-                        },
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.CheckCircleOutline,
-                            contentDescription = stringResource(R.string.selection_all),
-                        )
-                    }
-                    if (single != null) {
-                        val movieEvent = events.firstOrNull {
-                            it.id == single.eventId && it.kind == "movie"
-                        }
-                        IconButton(
-                            onClick = {
-                                if (movieEvent != null) {
-                                    onOpenMovie(movieEvent)
-                                } else {
-                                    openExternal(selectedPhotos)
+                    displayConfig.photoBarActions.forEach { action ->
+                        when (action) {
+                            PhotoBarAction.Rename -> if (single != null) {
+                                IconButton(onClick = { onRenamePhoto(single) }) {
+                                    Icon(Icons.Default.Edit, stringResource(R.string.viewer_rename))
                                 }
-                            },
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.OpenInNew,
-                                contentDescription = stringResource(R.string.topbar_open_external),
-                            )
+                            }
+                            PhotoBarAction.SelectAll -> IconButton(
+                                onClick = {
+                                    onSelectedChange(visiblePhotos.map { it.relPath }.toSet())
+                                },
+                            ) {
+                                Icon(
+                                    Icons.Default.CheckCircleOutline,
+                                    stringResource(R.string.selection_all),
+                                )
+                            }
+                            PhotoBarAction.External -> if (single != null) {
+                                IconButton(
+                                    onClick = {
+                                        if (movieEvent != null) {
+                                            externalChoice = ExternalChoice(
+                                                selectedPhotos,
+                                                movieEvent,
+                                            )
+                                        } else {
+                                            openExternal(selectedPhotos)
+                                        }
+                                    },
+                                ) {
+                                    Icon(
+                                        Icons.Default.OpenInNew,
+                                        stringResource(R.string.topbar_open_external),
+                                    )
+                                }
+                            }
+                            PhotoBarAction.Search -> Unit
                         }
                     }
                 }
@@ -307,27 +325,29 @@ internal fun PhotosTopBar(
                 }
 
                 else -> {
-                    IconButton(onClick = onOpenSearch) {
-                        Icon(
-                            imageVector = Icons.Default.Search,
-                            contentDescription = stringResource(R.string.tab_search),
-                        )
-                    }
-                    IconButton(
-                        onClick = {
-                            onSelectedChange(visiblePhotos.map { it.relPath }.toSet())
-                        },
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.CheckCircleOutline,
-                            contentDescription = stringResource(R.string.selection_all),
-                        )
-                    }
-                    IconButton(enabled = false, onClick = {}) {
-                        Icon(
-                            imageVector = Icons.Default.OpenInNew,
-                            contentDescription = stringResource(R.string.topbar_open_external),
-                        )
+                    displayConfig.photoBarActions.forEach { action ->
+                        when (action) {
+                            PhotoBarAction.Search -> IconButton(onClick = onOpenSearch) {
+                                Icon(Icons.Default.Search, stringResource(R.string.tab_search))
+                            }
+                            PhotoBarAction.SelectAll -> IconButton(
+                                onClick = {
+                                    onSelectedChange(visiblePhotos.map { it.relPath }.toSet())
+                                },
+                            ) {
+                                Icon(
+                                    Icons.Default.CheckCircleOutline,
+                                    stringResource(R.string.selection_all),
+                                )
+                            }
+                            PhotoBarAction.External -> IconButton(enabled = false, onClick = {}) {
+                                Icon(
+                                    Icons.Default.OpenInNew,
+                                    stringResource(R.string.topbar_open_external),
+                                )
+                            }
+                            PhotoBarAction.Rename -> Unit
+                        }
                     }
                 }
             }
@@ -452,107 +472,77 @@ internal fun PhotosTopBar(
                             },
                         )
                     } else if (selected.isNotEmpty()) {
-                        DropdownMenuItem(
-                            text = { Text(stringResource(R.string.selection_share)) },
-                            leadingIcon = {
-                                Icon(Icons.Default.Share, contentDescription = null)
-                            },
-                            onClick = {
-                                overflowOpen = false
-                                onShareMany(selectedPhotos)
-                            },
-                        )
-                        DropdownMenuItem(
-                            text = { Text(stringResource(R.string.action_copy)) },
-                            leadingIcon = {
-                                Icon(Icons.Default.ContentCopy, contentDescription = null)
-                            },
-                            onClick = {
-                                overflowOpen = false
-                                copyFiles(selectedPhotos)
-                            },
-                        )
-                        DropdownMenuItem(
-                            text = { Text(stringResource(R.string.action_copy_path)) },
-                            leadingIcon = {
-                                Icon(Icons.Default.ContentCopy, contentDescription = null)
-                            },
-                            onClick = {
-                                overflowOpen = false
-                                copyText(selectedPhotos.joinToString("\n") { it.relPath })
-                            },
-                        )
-                        DropdownMenuItem(
-                            text = { Text(stringResource(R.string.viewer_copy_to_album)) },
-                            leadingIcon = {
-                                Icon(Icons.Default.ContentCopy, contentDescription = null)
-                            },
-                            onClick = {
-                                overflowOpen = false
-                                onTransferMany(selectedPhotos, true)
-                            },
-                        )
-                        DropdownMenuItem(
-                            text = { Text(stringResource(R.string.viewer_move_to_album)) },
-                            leadingIcon = {
-                                Icon(Icons.Default.DriveFileMove, contentDescription = null)
-                            },
-                            onClick = {
-                                overflowOpen = false
-                                onTransferMany(selectedPhotos, false)
-                            },
-                        )
-                        DropdownMenuItem(
-                            text = { Text(stringResource(R.string.selection_delete)) },
-                            leadingIcon = {
-                                Icon(Icons.Default.Delete, contentDescription = null)
-                            },
-                            onClick = {
-                                overflowOpen = false
-                                onDeleteMany(selectedPhotos)
-                                onSelectedChange(emptySet())
-                            },
-                        )
-                        DropdownMenuItem(
-                            text = { Text(stringResource(R.string.event_assign)) },
-                            leadingIcon = {
-                                Icon(Icons.Default.Celebration, contentDescription = null)
-                            },
-                            onClick = {
-                                overflowOpen = false
-                                onAssignEvent(selectedPhotos)
-                            },
-                        )
                         val single = selectedPhotos.singleOrNull()
-                        if (single?.eventId != null) {
-                            DropdownMenuItem(
-                                text = { Text(stringResource(R.string.event_set_cover)) },
-                                leadingIcon = {
-                                    Icon(Icons.Default.Wallpaper, contentDescription = null)
-                                },
-                                onClick = {
-                                    overflowOpen = false
-                                    onSetCoverTarget(single)
-                                },
-                            )
-                        }
-                        if (openedGroup?.first == GroupMode.Event &&
-                            openedGroup.second != "未分组事件"
-                        ) {
-                            DropdownMenuItem(
-                                text = { Text(stringResource(R.string.event_leave)) },
-                                leadingIcon = {
-                                    Icon(Icons.Default.Close, contentDescription = null)
-                                },
-                                onClick = {
-                                    overflowOpen = false
-                                    onLeaveEventPhotos(
-                                        openedGroup.first,
-                                        openedGroup.second,
-                                        selectedPhotos,
+                        displayConfig.photoMenuActions.forEach { action ->
+                            when (action) {
+                                PhotoMenuAction.Share -> DropdownMenuItem(
+                                    text = { Text(stringResource(R.string.viewer_share)) },
+                                    leadingIcon = { Icon(Icons.Default.Share, null) },
+                                    onClick = {
+                                        overflowOpen = false
+                                        onShareMany(selectedPhotos)
+                                    },
+                                )
+                                PhotoMenuAction.Copy -> DropdownMenuItem(
+                                    text = { Text(stringResource(R.string.action_copy)) },
+                                    leadingIcon = { Icon(Icons.Default.ContentCopy, null) },
+                                    onClick = {
+                                        overflowOpen = false
+                                        copyFiles(selectedPhotos)
+                                    },
+                                )
+                                PhotoMenuAction.CopyPath -> DropdownMenuItem(
+                                    text = { Text(stringResource(R.string.action_copy_path)) },
+                                    leadingIcon = { Icon(Icons.Default.ContentCopy, null) },
+                                    onClick = {
+                                        overflowOpen = false
+                                        copyText(selectedPhotos.joinToString("\n") { it.relPath })
+                                    },
+                                )
+                                PhotoMenuAction.CopyToAlbum -> DropdownMenuItem(
+                                    text = { Text(stringResource(R.string.viewer_copy_to_album)) },
+                                    leadingIcon = { Icon(Icons.Default.ContentCopy, null) },
+                                    onClick = {
+                                        overflowOpen = false
+                                        onTransferMany(selectedPhotos, true)
+                                    },
+                                )
+                                PhotoMenuAction.MoveToAlbum -> DropdownMenuItem(
+                                    text = { Text(stringResource(R.string.viewer_move_to_album)) },
+                                    leadingIcon = { Icon(Icons.Default.DriveFileMove, null) },
+                                    onClick = {
+                                        overflowOpen = false
+                                        onTransferMany(selectedPhotos, false)
+                                    },
+                                )
+                                PhotoMenuAction.Delete -> DropdownMenuItem(
+                                    text = { Text(stringResource(R.string.selection_delete)) },
+                                    leadingIcon = { Icon(Icons.Default.Delete, null) },
+                                    onClick = {
+                                        overflowOpen = false
+                                        onDeleteMany(selectedPhotos)
+                                        onSelectedChange(emptySet())
+                                    },
+                                )
+                                PhotoMenuAction.AssignEvent -> DropdownMenuItem(
+                                    text = { Text(stringResource(R.string.event_assign)) },
+                                    leadingIcon = { Icon(Icons.Default.Celebration, null) },
+                                    onClick = {
+                                        overflowOpen = false
+                                        onAssignEvent(selectedPhotos)
+                                    },
+                                )
+                                PhotoMenuAction.SetEventCover -> if (single?.eventId != null) {
+                                    DropdownMenuItem(
+                                        text = { Text(stringResource(R.string.event_set_cover)) },
+                                        leadingIcon = { Icon(Icons.Default.Wallpaper, null) },
+                                        onClick = {
+                                            overflowOpen = false
+                                            onSetCoverTarget(single)
+                                        },
                                     )
-                                },
-                            )
+                                }
+                            }
                         }
                     } else if (openedGroup != null) {
                         if (openedGroup.first == GroupMode.Event) {
@@ -732,4 +722,43 @@ internal fun PhotosTopBar(
         }
     }
 
+    externalChoice?.let { choice ->
+        AlertDialog(
+            onDismissRequest = { externalChoice = null },
+            title = { Text(stringResource(R.string.external_open_title)) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    TextButton(
+                        onClick = {
+                            externalChoice = null
+                            openExternal(choice.photos)
+                        },
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Text(stringResource(R.string.external_open_image))
+                    }
+                    TextButton(
+                        onClick = {
+                            externalChoice = null
+                            onOpenMovie(choice.event)
+                        },
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Text(stringResource(R.string.external_open_movie_link))
+                    }
+                }
+            },
+            confirmButton = {},
+            dismissButton = {
+                TextButton(onClick = { externalChoice = null }) {
+                    Text(stringResource(R.string.cancel))
+                }
+            },
+        )
+    }
 }
+
+private data class ExternalChoice(
+    val photos: List<ScannedPhoto>,
+    val event: EventEntity,
+)

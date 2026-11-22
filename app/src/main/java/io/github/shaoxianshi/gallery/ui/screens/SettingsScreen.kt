@@ -18,6 +18,8 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.DragIndicator
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material3.Card
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.FilterChip
@@ -29,6 +31,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -50,6 +53,10 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
 import io.github.shaoxianshi.gallery.R
 import io.github.shaoxianshi.gallery.core.data.settings.NavigationConfig
+import io.github.shaoxianshi.gallery.core.data.settings.PhotoBarAction
+import io.github.shaoxianshi.gallery.core.data.settings.PhotoMenuAction
+import io.github.shaoxianshi.gallery.core.data.settings.ViewerBarAction
+import io.github.shaoxianshi.gallery.core.data.settings.ViewerMenuAction
 import kotlin.math.roundToInt
 
 @Composable
@@ -378,10 +385,54 @@ fun SettingsScreen(
                     checked = config.movieAdultSources,
                     onChange = { onConfigChange(config.copy(movieAdultSources = it)) },
                 )
-                Text(
-                    text = stringResource(R.string.settings_movie_adult_sources_hint),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+            }
+        }
+
+        Card(modifier = Modifier.fillMaxWidth()) {
+            Column(
+                modifier = Modifier.padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = stringResource(R.string.settings_buttons),
+                        style = MaterialTheme.typography.titleMedium,
+                    )
+                    TextButton(onClick = { onConfigChange(NavigationConfig()) }) {
+                        Text(stringResource(R.string.settings_reset_defaults))
+                    }
+                }
+                ActionOrderSection(
+                    title = stringResource(R.string.settings_photo_bar),
+                    items = PhotoBarAction.entries,
+                    selected = config.photoBarActions,
+                    label = { stringResource(it.label) },
+                    onChange = { onConfigChange(config.copy(photoBarActions = it)) },
+                )
+                ActionOrderSection(
+                    title = stringResource(R.string.settings_photo_menu),
+                    items = PhotoMenuAction.entries,
+                    selected = config.photoMenuActions,
+                    label = { stringResource(it.label) },
+                    onChange = { onConfigChange(config.copy(photoMenuActions = it)) },
+                )
+                ActionOrderSection(
+                    title = stringResource(R.string.settings_viewer_bar),
+                    items = ViewerBarAction.entries,
+                    selected = config.viewerBarActions,
+                    label = { stringResource(it.label) },
+                    onChange = { onConfigChange(config.copy(viewerBarActions = it)) },
+                )
+                ActionOrderSection(
+                    title = stringResource(R.string.settings_viewer_menu),
+                    items = ViewerMenuAction.entries,
+                    selected = config.viewerMenuActions,
+                    label = { stringResource(it.label) },
+                    onChange = { onConfigChange(config.copy(viewerMenuActions = it)) },
                 )
             }
         }
@@ -401,6 +452,68 @@ private fun SettingSwitch(
     ) {
         Text(label)
         Switch(checked = checked, onCheckedChange = onChange)
+    }
+}
+
+
+@Composable
+private fun <T> ActionOrderSection(
+    title: String,
+    items: List<T>,
+    selected: List<T>,
+    label: @Composable (T) -> String,
+    onChange: (List<T>) -> Unit,
+) {
+    Text(
+        text = title,
+        style = MaterialTheme.typography.labelLarge,
+        color = MaterialTheme.colorScheme.primary,
+    )
+    items.forEach { item ->
+        val index = selected.indexOf(item)
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Checkbox(
+                checked = index >= 0,
+                onCheckedChange = { checked ->
+                    onChange(if (checked) selected + item else selected - item)
+                },
+            )
+            Text(
+                text = label(item),
+                modifier = Modifier.weight(1f),
+            )
+            IconButton(
+                enabled = index > 0,
+                onClick = {
+                    val next = selected.toMutableList()
+                    val at = next.indexOf(item)
+                    if (at > 0) {
+                        next[at] = next[at - 1]
+                        next[at - 1] = item
+                        onChange(next)
+                    }
+                },
+            ) {
+                Icon(Icons.Default.KeyboardArrowUp, contentDescription = null)
+            }
+            IconButton(
+                enabled = index >= 0 && index < selected.lastIndex,
+                onClick = {
+                    val next = selected.toMutableList()
+                    val at = next.indexOf(item)
+                    if (at >= 0 && at < next.lastIndex) {
+                        next[at] = next[at + 1]
+                        next[at + 1] = item
+                        onChange(next)
+                    }
+                },
+            ) {
+                Icon(Icons.Default.KeyboardArrowDown, contentDescription = null)
+            }
+        }
     }
 }
 

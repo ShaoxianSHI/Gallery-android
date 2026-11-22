@@ -40,7 +40,6 @@ import io.github.shaoxianshi.gallery.core.data.saf.SafLibraryProbe
 import io.github.shaoxianshi.gallery.core.data.saf.DesktopEventSync
 import io.github.shaoxianshi.gallery.core.data.saf.DesktopIndexSync
 import io.github.shaoxianshi.gallery.core.data.saf.ScannedPhoto
-import io.github.shaoxianshi.gallery.core.data.saf.SafMobileConfig
 import io.github.shaoxianshi.gallery.core.data.saf.isVideo
 import io.github.shaoxianshi.gallery.core.data.events.MovieLinks
 import io.github.shaoxianshi.gallery.core.data.index.EventEntity
@@ -142,7 +141,11 @@ fun GalleryApp() {
             libraryUri = uri.toString()
             photos = emptyList()
             lastScanAt = 0L
+            navConfigLoaded = false
             scope.launch {
+                navConfig = AppSettings.loadLibraryNavigation(context, uri.toString())
+                    ?: NavigationConfig()
+                navConfigLoaded = true
                 photoDao.clear()
                 AppSettings.saveLibraryUri(context, uri.toString())
                 AppSettings.saveLastScan(context, 0L)
@@ -153,7 +156,12 @@ fun GalleryApp() {
 
     LaunchedEffect(Unit) {
         libraryUri = AppSettings.loadLibraryUri(context)
-        val loadedNav = AppSettings.loadNavigation(context)
+        val loadedNav = if (libraryUri.isNotBlank()) {
+            AppSettings.loadLibraryNavigation(context, libraryUri)
+                ?: AppSettings.loadNavigation(context)
+        } else {
+            AppSettings.loadNavigation(context)
+        }
         navConfig = loadedNav
         navConfigLoaded = true
         // 首次进入按底栏第一项落位，不要再停在“全部”这种可能不在底栏的模式上。
@@ -321,116 +329,14 @@ fun GalleryApp() {
         }
     }
 
-    LaunchedEffect(libraryUri, probe?.ok) {
-        if (probe?.ok != true) return@LaunchedEffect
-        val mobile = withContext(Dispatchers.IO) {
-            SafMobileConfig.read(context, Uri.parse(libraryUri))
-        } ?: return@LaunchedEffect
-        mobile.columns?.let {
-            navConfig = navConfig.copy(gridColumns = it.coerceIn(2, 6)).normalized()
-        }
-        mobile.sortFacet?.let { facet ->
-            nav.sortIndex = when (facet) {
-                "name" -> 0
-                "captured" -> 1
-                "size" -> 2
-                "camera" -> 3
-                "lens" -> 4
-                "format" -> 5
-                "place" -> 6
-                "added" -> 7
-                else -> nav.sortIndex
-            }
-        }
-        mobile.groupColumns?.let {
-            navConfig = navConfig.copy(groupColumns = it.coerceIn(2, 4)).normalized()
-        }
-        mobile.sortDirections?.let { raw ->
-            val parsed = parseSortDirections(raw)
-            if (parsed.isNotEmpty()) {
-                navConfig = navConfig.copy(sortDirections = parsed).normalized()
-            }
-        }
-        mobile.groupFacet?.let { facet ->
-            nav.groupIndex = when (facet) {
-                "" -> 0
-                "date" -> 1
-                "folder" -> 2
-                "camera" -> 3
-                "lens" -> 4
-                "format" -> 5
-                "place" -> 6
-                "region" -> 7
-                "event" -> 8
-                else -> nav.groupIndex
-            }
-        }
-    }
-
-    // 配置变化先落到内存，再合并写盘；避免拖动排序时多个并发写把旧顺序最后写回去。
-    LaunchedEffect(navConfig, navConfigLoaded) {
+    // 显示设置按库保存：切库时各自读取，互不覆盖。
+    LaunchedEffect(navConfig, navConfigLoaded, libraryUri) {
         if (!navConfigLoaded) return@LaunchedEffect
         delay(250)
-        AppSettings.saveNavigation(context, navConfig)
-    }
-
-    LaunchedEffect(
-        libraryUri,
-        navConfig.gridColumns,
-        navConfig.groupColumns,
-        navConfig.searchAllLibrary,
-        navConfig.groupLayouts,
-        navConfig.sortDirections,
-        nav.sortIndex,
-        nav.groupIndex,
-        probe?.ok,
-    ) {
-        if (libraryUri.isNotBlank() && probe?.ok == true) {
-            delay(500)
-            withContext(Dispatchers.IO) {
-                SafMobileConfig.write(
-                    context = context,
-                    treeUri = Uri.parse(libraryUri),
-                    columns = navConfig.gridColumns,
-                    groupColumns = navConfig.groupColumns,
-                    sortDescending = navConfig.sortDescendingFor(GroupMode.entries[nav.groupIndex]),
-                    sortDirections = navConfig.sortDirections.entries.joinToString(";") {
-                        (mode, descending) -> "$mode=$descending"
-                    },
-                    sortFacet = when (PhotoSort.entries[nav.sortIndex]) {
-                        PhotoSort.Name -> "name"
-                        PhotoSort.Date -> "captured"
-                        PhotoSort.Size -> "size"
-                        PhotoSort.Camera -> "camera"
-                        PhotoSort.Lens -> "lens"
-                        PhotoSort.Format -> "format"
-                        PhotoSort.Place -> "place"
-                        PhotoSort.Added -> "added"
-                    },
-                    groupFacet = when (GroupMode.entries[nav.groupIndex]) {
-                        GroupMode.None -> ""
-                        GroupMode.Date -> "date"
-                        GroupMode.Folder -> "folder"
-                        GroupMode.Camera -> "camera"
-                        GroupMode.Lens -> "lens"
-                        GroupMode.Format -> "format"
-                        GroupMode.Place -> "place"
-                        GroupMode.Region -> "region"
-                        GroupMode.Event -> "event"
-                    },
-                    searchScope = if (navConfig.searchAllLibrary) "library" else "level",
-                    groupLayout = if (
-                        navConfig.groupLayoutFor(GroupMode.entries[nav.groupIndex]) == GroupLayout.Groups
-                    ) {
-                        "groups"
-                    } else {
-                        "sections"
-                    },
-                    groupLayouts = navConfig.groupLayouts.entries.joinToString(";") {
-                        (mode, layout) -> "$mode=$layout"
-                    },
-                )
-            }
+        if (libraryUri.isNotBlank()) {
+            AppSettings.saveLibraryNavigation(context, libraryUri, navConfig)
+        } else {
+            AppSettings.saveNavigation(context, navConfig)
         }
     }
 
@@ -791,6 +697,7 @@ fun GalleryApp() {
                 imageLoader = imageLoader,
                 albumOptions = albumOptions,
                 searchAllLibrary = navConfig.searchAllLibrary,
+                displayConfig = navConfig,
                 ftsSearch = ftsSearch,
             ),
             actions = GalleryPageActions(
@@ -1025,6 +932,8 @@ fun GalleryApp() {
         onToggleFavorite = toggleFavorite,
         onAssignEvent = { photo -> assignEventRequest = listOf(photo) },
         onSetEventCover = { event, uri -> eventActions.setCover(event, uri) },
+        viewerBarActions = navConfig.viewerBarActions,
+        viewerMenuActions = navConfig.viewerMenuActions,
         onCopyToAlbum = copyToAlbum,
         onMoveToAlbum = moveToAlbum,
     )

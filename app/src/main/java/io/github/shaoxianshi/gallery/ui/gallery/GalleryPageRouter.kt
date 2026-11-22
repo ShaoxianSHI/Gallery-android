@@ -13,6 +13,7 @@ import io.github.shaoxianshi.gallery.core.data.saf.LibraryProbe
 import io.github.shaoxianshi.gallery.core.data.saf.ScannedPhoto
 import io.github.shaoxianshi.gallery.core.data.saf.isVideo
 import io.github.shaoxianshi.gallery.core.data.saf.localDate
+import io.github.shaoxianshi.gallery.core.data.settings.NavigationConfig
 import io.github.shaoxianshi.gallery.ui.screens.CalendarScreen
 import io.github.shaoxianshi.gallery.ui.screens.FoldersScreen
 import io.github.shaoxianshi.gallery.ui.screens.PhotosScreen
@@ -52,6 +53,7 @@ internal data class GalleryPageState(
     val imageLoader: ImageLoader,
     val albumOptions: List<String>,
     val searchAllLibrary: Boolean,
+    val displayConfig: NavigationConfig,
     val ftsSearch: suspend (String) -> List<ScannedPhoto>,
 )
 
@@ -166,6 +168,7 @@ internal fun GalleryPageRouter(
                 onScan = actions.onScan,
                 onNewAlbum = actions.onNewAlbum,
                 onRenameAlbum = actions.onRenameAlbum,
+                displayConfig = state.displayConfig,
                 modifier = modifier,
             )
 
