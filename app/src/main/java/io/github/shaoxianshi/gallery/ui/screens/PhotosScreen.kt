@@ -264,6 +264,8 @@ internal fun PhotosScreen(
     val selectedGroupPhotos = remember(groups, selectedGroups) {
         groups.filter { it.first in selectedGroups }.flatMap { it.second }
     }
+    // 分区模式把各组照片按屏幕顺序摊平，大图翻页可以越过组边界继续到下一组/上一组。
+    val sectionPhotos = remember(groups) { groups.flatMap { it.second } }
     LaunchedEffect(
         pendingScroll,
         groupMode,
@@ -715,7 +717,10 @@ internal fun PhotosScreen(
                                 )
                             }
                         } else {
+                            var sectionOffset = 0
                             groups.forEach { (groupTitle, items) ->
+                                val groupStart = sectionOffset
+                                sectionOffset += items.size
                                 item(
                                     key = "header:$groupTitle",
                                     span = { GridItemSpan(maxLineSpan) },
@@ -735,7 +740,7 @@ internal fun PhotosScreen(
                                         selected = photo.relPath in selected,
                                         onClick = {
                                             if (selected.isEmpty()) {
-                                                onOpenPhoto(items, index)
+                                                onOpenPhoto(sectionPhotos, groupStart + index)
                                             } else {
                                                 onSelectedChange(
                                                     if (photo.relPath in selected) {
