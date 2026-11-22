@@ -218,6 +218,33 @@ object DesktopEventSync {
         }
     }
 
+    suspend fun leave(
+        context: Context,
+        treeUri: Uri,
+        dao: PhotoDao,
+        event: EventEntity,
+        targets: List<String>,
+    ): Status {
+        val desktopId = event.desktopId
+            ?: return Status(error = "事件尚未同步到桌面库")
+        return mutate(context, treeUri, dao) { db ->
+            removeBindings(db, desktopId, targets)
+        }
+    }
+
+    suspend fun clearCover(
+        context: Context,
+        treeUri: Uri,
+        dao: PhotoDao,
+        event: EventEntity,
+    ): Status {
+        val desktopId = event.desktopId
+            ?: return Status(error = "事件尚未同步到桌面库")
+        return mutate(context, treeUri, dao) { db ->
+            setCoverPath(db, desktopId, null)
+        }
+    }
+
     suspend fun setCover(
         context: Context,
         treeUri: Uri,
@@ -345,6 +372,16 @@ object DesktopEventSync {
         val placeholders = targets.joinToString(",") { "?" }
         db.delete("photo_events", "path IN ($placeholders)", targets.toTypedArray())
         insertBindings(db, desktopId, targets)
+    }
+
+    private fun removeBindings(db: SQLiteDatabase, desktopId: Long, targets: List<String>) {
+        if (targets.isEmpty()) return
+        val placeholders = targets.joinToString(",") { "?" }
+        db.delete(
+            "photo_events",
+            "event_id = ? AND path IN ($placeholders)",
+            arrayOf(desktopId.toString(), *targets.toTypedArray()),
+        )
     }
 
     private fun insertBindings(db: SQLiteDatabase, desktopId: Long, targets: List<String>) {

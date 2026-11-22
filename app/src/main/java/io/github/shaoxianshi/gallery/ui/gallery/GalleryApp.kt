@@ -539,6 +539,9 @@ fun GalleryApp() {
         photoActions.moveMany(items, folder)
     }
 
+    val duplicateMany: (List<ScannedPhoto>) -> Unit = photoActions::duplicateMany
+    val copyMany: (List<ScannedPhoto>, String) -> Unit = photoActions::copyMany
+
     val albumOptions = remember(photos, folders) {
         (folders + photos.map { it.folder })
             .filter { it.isNotBlank() }
@@ -631,6 +634,22 @@ fun GalleryApp() {
             eventNamePrefill = ""
             showNewEvent = true
         }
+    }
+
+    fun leaveEventGroups(mode: GroupMode, keys: Set<String>) {
+        if (mode != GroupMode.Event || keys.isEmpty()) return
+        keys.forEach { key ->
+            val event = events.firstOrNull { it.name == key } ?: return@forEach
+            val targets = photos.filter { photoMatchesGroup(it, mode, key) }
+            eventActions.leave(targets, event)
+        }
+        nav.selectedGroupKeys = emptySet()
+    }
+
+    fun clearEventCoverForGroup(mode: GroupMode, key: String) {
+        if (mode != GroupMode.Event) return
+        val event = events.firstOrNull { it.name == key } ?: return
+        eventActions.clearCover(event)
     }
 
     fun setCoverForGroup(mode: GroupMode, key: String) {
@@ -793,6 +812,10 @@ fun GalleryApp() {
                 onDeleteMany = { items -> requestDelete(items) },
                 onAssignEvent = { items -> assignEventRequest = items },
                 onMoveMany = { items, folder -> moveManyToAlbum(items, folder) },
+                onCopyMany = copyMany,
+                onDuplicateMany = duplicateMany,
+                onLeaveEventGroups = { mode, keys -> leaveEventGroups(mode, keys) },
+                onClearEventCoverGroup = { mode, key -> clearEventCoverForGroup(mode, key) },
                 onScan = startScan,
                 onOpenFolder = { folder ->
                     pushCurrentLevel()

@@ -166,6 +166,10 @@ internal fun PhotosScreen(
     onAssignEvent: (List<ScannedPhoto>) -> Unit,
     albumOptions: List<String>,
     onMoveMany: (List<ScannedPhoto>, String) -> Unit,
+    onCopyMany: (List<ScannedPhoto>, String) -> Unit,
+    onDuplicateMany: (List<ScannedPhoto>) -> Unit,
+    onLeaveEventGroups: (GroupMode, Set<String>) -> Unit,
+    onClearEventCoverGroup: (GroupMode, String) -> Unit,
     onScan: () -> Unit,
     onNewAlbum: (String) -> Unit,
     onRenameAlbum: (String) -> Unit,
@@ -177,7 +181,7 @@ internal fun PhotosScreen(
     var gridDialogOpen by remember { mutableStateOf(false) }
     var groupGridDialogOpen by remember { mutableStateOf(false) }
     var sortDialogOpen by remember { mutableStateOf(false) }
-    var moveDialogOpen by remember { mutableStateOf(false) }
+    var albumTransfer by remember { mutableStateOf<AlbumTransfer?>(null) }
     var coverTarget by remember { mutableStateOf<ScannedPhoto?>(null) }
     val visiblePhotos = remember(
         photos,
@@ -423,11 +427,17 @@ internal fun PhotosScreen(
             groupLayout = groupLayout,
             showGroupCards = showGroupCards,
             onBackToGroups = onBackToGroups,
+            onOpenGroup = onOpenGroup,
             onOpenDrawer = onOpenDrawer,
             onEditEventGroups = onEditEventGroups,
             onShareMany = onShareMany,
-            onOpenMoveDialog = { moveDialogOpen = true },
+            onTransferMany = { items, copy -> albumTransfer = AlbumTransfer(items, copy) },
             onDeleteMany = onDeleteMany,
+            onDuplicateMany = onDuplicateMany,
+            onOpenPhoto = onOpenPhoto,
+            onLeaveEventGroups = onLeaveEventGroups,
+            onClearEventCoverGroup = onClearEventCoverGroup,
+            events = events,
             onSelectedChange = onSelectedChange,
             onEditEventGroup = onEditEventGroup,
             onSetEventCoverGroup = onSetEventCoverGroup,
@@ -892,10 +902,20 @@ internal fun PhotosScreen(
         )
     }
 
-    if (moveDialogOpen) {
+    albumTransfer?.let { transfer ->
         AlertDialog(
-            onDismissRequest = { moveDialogOpen = false },
-            title = { Text(stringResource(R.string.viewer_move_to_album)) },
+            onDismissRequest = { albumTransfer = null },
+            title = {
+                Text(
+                    stringResource(
+                        if (transfer.copy) {
+                            R.string.viewer_copy_to_album
+                        } else {
+                            R.string.viewer_move_to_album
+                        },
+                    ),
+                )
+            },
             text = {
                 Column(
                     modifier = Modifier
@@ -905,9 +925,14 @@ internal fun PhotosScreen(
                     albumOptions.forEach { folder ->
                         TextButton(
                             onClick = {
-                                moveDialogOpen = false
-                                onMoveMany(selectedPhotos, folder)
+                                albumTransfer = null
+                                if (transfer.copy) {
+                                    onCopyMany(transfer.photos, folder)
+                                } else {
+                                    onMoveMany(transfer.photos, folder)
+                                }
                                 onSelectedChange(emptySet())
+                                onSelectedGroupsChange(emptySet())
                             },
                             modifier = Modifier.fillMaxWidth(),
                         ) {
@@ -918,10 +943,15 @@ internal fun PhotosScreen(
             },
             confirmButton = {},
             dismissButton = {
-                TextButton(onClick = { moveDialogOpen = false }) {
+                TextButton(onClick = { albumTransfer = null }) {
                     Text(stringResource(R.string.cancel))
                 }
             },
         )
     }
 }
+
+private data class AlbumTransfer(
+    val photos: List<ScannedPhoto>,
+    val copy: Boolean,
+)

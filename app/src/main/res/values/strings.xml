@@ -150,6 +150,16 @@
     <string name="action_group_columns">分组列数</string>
     <string name="action_grid_columns">网格列数</string>
     <string name="copied">已复制</string>
+    <string name="action_open">打开</string>
+    <string name="action_open_group">打开分组</string>
+    <string name="action_open_default">在默认应用中打开</string>
+    <string name="action_copy">复制</string>
+    <string name="action_duplicate">复制一份</string>
+    <string name="action_copy_metadata">复制元数据</string>
+    <string name="action_copy_group">复制分组条件</string>
+    <string name="open_failed">无法打开</string>
+    <string name="event_leave">从事件移出</string>
+    <string name="event_clear_cover">清除事件封面</string>
     <string name="viewer_rename">重命名</string>
     <string name="viewer_favorite">收藏</string>
     <string name="viewer_more">更多</string>
@@ -173,6 +183,9 @@
     <string name="album_create_failed">新建相册失败</string>
     <string name="album_renamed">相册已重命名</string>
     <string name="album_rename_failed">重命名相册失败</string>
+    <string name="duplicate_name">%1$s 的副本</string>
+    <string name="duplicate_done">已复制一份</string>
+    <string name="duplicate_failed">复制失败</string>
     <string name="group_event">按事件</string>
     <string name="nav_event">事件</string>
     <string name="topbar_open_external">外部应用打开</string>
@@ -193,6 +206,8 @@
     <string name="event_unassigned">未分组事件</string>
     <string name="event_set_cover">设置事件封面</string>
     <string name="event_cover_done">已设置事件封面</string>
+    <string name="event_cover_cleared">已清除事件封面</string>
+    <string name="event_left">已从事件移出</string>
     <string name="event_cover_need_event">先为这个分组创建事件</string>
     <string name="groups_selected">%1$d 个分组</string>
     <string name="event_none">还没有事件</string>

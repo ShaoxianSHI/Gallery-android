@@ -116,6 +116,41 @@ internal class EventActions(
     }
 
 
+    fun leave(
+        targets: List<ScannedPhoto>,
+        event: EventEntity,
+        onSuccess: () -> Unit = {},
+    ) {
+        write(
+            operation = {
+                DesktopEventSync.leave(
+                    context = context,
+                    treeUri = Uri.parse(libraryUri()),
+                    dao = photoDao,
+                    event = event,
+                    targets = targets.map { it.relPath },
+                )
+            },
+            successToast = R.string.event_left,
+            onSuccess = onSuccess,
+        )
+    }
+
+    fun clearCover(event: EventEntity, onSuccess: () -> Unit = {}) {
+        write(
+            operation = {
+                DesktopEventSync.clearCover(
+                    context = context,
+                    treeUri = Uri.parse(libraryUri()),
+                    dao = photoDao,
+                    event = event,
+                )
+            },
+            successToast = R.string.event_cover_cleared,
+            onSuccess = onSuccess,
+        )
+    }
+
     private fun write(
         operation: suspend () -> DesktopEventSync.Status,
         successToast: Int,
