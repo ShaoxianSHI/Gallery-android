@@ -99,6 +99,13 @@ fun gridPhotoCell(viewportWidth: Int, columns: Int, spacing: Float, padding: Flo
 fun gridIsHeaderKey(key: Any?): Boolean =
     (key as? String)?.startsWith("header:") == true
 
+/** 分区模式里同一张照片可能出现在多个分区，key 必须带上分区。 */
+fun gridPhotoKey(section: String?, photo: ScannedPhoto): String =
+    gridPhotoKey(section, photo.uri.toString())
+
+fun gridPhotoKey(section: String?, uri: String): String =
+    if (section == null) uri else "$section\u0000$uri"
+
 fun GridRect.offsetBy(x: Float, y: Float): GridRect =
     GridRect(this.x + x, this.y + y, width, height)
 

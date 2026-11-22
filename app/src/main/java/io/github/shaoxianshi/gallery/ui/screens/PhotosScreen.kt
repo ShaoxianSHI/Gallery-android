@@ -106,6 +106,7 @@ import io.github.shaoxianshi.gallery.ui.grid.GridHeaderKind
 import io.github.shaoxianshi.gallery.ui.grid.GridHeaderText
 import io.github.shaoxianshi.gallery.ui.grid.GridModel
 import io.github.shaoxianshi.gallery.ui.grid.GridPinchController
+import io.github.shaoxianshi.gallery.ui.grid.gridPhotoKey
 import io.github.shaoxianshi.gallery.ui.grid.rememberGridFlightController
 import io.github.shaoxianshi.gallery.ui.components.PhotoTile
 import java.time.LocalDate
@@ -363,7 +364,6 @@ internal fun PhotosScreen(
     }
     val scrubberLabels = remember(visiblePhotos, groupMode, groups) {
         val labels = mutableListOf<Pair<Int, Int>?>()
-        labels += null
         if (groupMode == GroupMode.None) {
             visiblePhotos.forEach {
                 val date = it.localDate()
@@ -395,12 +395,12 @@ internal fun PhotosScreen(
             else -> GridHeaderKind.Other
         }
         val entries = if (groupMode == GroupMode.None) {
-            visiblePhotos.map { GridEntry(it.uri.toString(), it) }
+            visiblePhotos.map { GridEntry(gridPhotoKey(null, it), it) }
         } else {
             buildList {
                 groups.forEach { (title, items) ->
                     add(GridEntry("header:$title", null, title, headerKind))
-                    items.forEach { add(GridEntry(it.uri.toString(), it)) }
+                    items.forEach { add(GridEntry(gridPhotoKey(title, it), it)) }
                 }
             }
         }
@@ -792,7 +792,7 @@ internal fun PhotosScreen(
                         if (groupMode == GroupMode.None) {
                             itemsIndexed(
                                 visiblePhotos,
-                                key = { _, photo -> photo.uri.toString() },
+                                key = { _, photo -> gridPhotoKey(null, photo) },
                             ) { index, photo ->
                                 PhotoTile(
                                     photo = photo,
@@ -841,7 +841,7 @@ internal fun PhotosScreen(
                                 itemsIndexed(
                                     items,
                                     key = { _, photo ->
-                                        "$groupTitle\u0000${photo.uri}"
+                                        gridPhotoKey(groupTitle, photo)
                                     },
                                 ) { index, photo ->
                                     PhotoTile(
