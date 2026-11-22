@@ -9,6 +9,7 @@ import io.github.shaoxianshi.gallery.ui.dialogs.SetEventCoverDialog
 import io.github.shaoxianshi.gallery.ui.dialogs.SortDialog
 import io.github.shaoxianshi.gallery.ui.gallery.*
 import android.content.Context
+import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.gestures.awaitEachGesture
@@ -89,6 +90,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalLocale
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -385,6 +387,45 @@ internal fun PhotosScreen(
         }
         labels
     }
+    // 分组卡片的快速滚动条：日期/事件有月份就显示月份气泡，其余分组只显示滑块。
+    val groupScrubberLabels = remember(groups, groupMode, events) {
+        groups.map { (title, _) ->
+            val date = when (groupMode) {
+                GroupMode.Date -> runCatching { LocalDate.parse(title) }.getOrNull()
+                GroupMode.Event -> events.firstOrNull { it.name == title }?.startedOn
+                    ?.let { runCatching { LocalDate.parse(it) }.getOrNull() }
+                else -> null
+            }
+            date?.let { it.year to it.monthValue }
+        }
+    }
+    val density = LocalDensity.current
+    val groupSpacingPx = with(density) { 10.dp.toPx() }
+    val groupPaddingPx = with(density) { 12.dp.toPx() }
+    fun groupGridMetrics(): Pair<Float, Float> {
+        val info = groupGridState.layoutInfo
+        val total = info.totalItemsCount
+        val viewport = info.viewportSize.height.toFloat().coerceAtLeast(1f)
+        if (total <= 0) return 0f to 0f
+        val columns = groupColumns.coerceAtLeast(1)
+        val first = info.visibleItemsInfo.firstOrNull()
+        val cardHeight = first?.size?.height?.toFloat()?.takeIf { it > 0f } ?: 1f
+        val row = (first?.index ?: 0) / columns
+        val modelY = groupPaddingPx + row * (cardHeight + groupSpacingPx)
+        val originY = (first?.offset?.y?.toFloat() ?: 0f) - modelY
+        val scroll = (-groupPaddingPx - originY).coerceAtLeast(0f)
+        val rows = (total + columns - 1) / columns
+        val contentHeight = groupPaddingPx * 2f +
+            rows * cardHeight + (rows - 1).coerceAtLeast(0) * groupSpacingPx
+        val maxScroll = (contentHeight - viewport).coerceAtLeast(0f)
+        val progress = if (maxScroll > 0f) {
+            (scroll / maxScroll).coerceIn(0f, 1f)
+        } else {
+            0f
+        }
+        return progress to contentHeight
+    }
+
     // 网格的全部内容只由这一份不可变模型描述。分组/筛选一变就产生新实例，
     // 过渡控制器以它为 key 随之重建，旧层的标题和照片不可能再画到新层上。
     val gridModel = remember(visiblePhotos, groups, groupMode) {
@@ -639,12 +680,16 @@ internal fun PhotosScreen(
                 val currentGroupColumns by rememberUpdatedState(groupColumns)
                 val currentOnGroupColumnsChange by rememberUpdatedState(onGroupColumnsChange)
                 val groupPinch = remember { GridPinchController(2, 4) }
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .weight(1f),
+                ) {
                 LazyVerticalGrid(
                     columns = GridCells.Fixed(groupColumns),
                     state = groupGridState,
                     modifier = Modifier
                         .fillMaxSize()
-                        .weight(1f)
                         .pointerInput(groupMode) {
                             awaitEachGesture {
                                 awaitFirstDown(requireUnconsumed = false)
@@ -685,6 +730,9 @@ internal fun PhotosScreen(
                     val allPhotosSelected = items.isNotEmpty() &&
                         items.all { it.relPath in selected }
                     GroupCard(
+                        modifier = Modifier
+                            .animateItem()
+                            .animateContentSize(),
                         selected = groupTitle in selectedGroups || allPhotosSelected,
                         onLongClick = {
                             onSelectedGroupsChange(
@@ -720,6 +768,19 @@ internal fun PhotosScreen(
                                 onOpenGroup(groupMode, groupTitle)
                             }
                         },
+                    )
+                }
+                }
+                if (groups.isNotEmpty()) {
+                    GridFastScroller(
+                        labels = groupScrubberLabels,
+                        state = groupGridState,
+                        progressProvider = { groupGridMetrics().first },
+                        contentHeightProvider = { groupGridMetrics().second },
+                        modifier = Modifier
+                            .align(Alignment.CenterEnd)
+                            .fillMaxHeight()
+                            .width(96.dp),
                     )
                 }
                 }
