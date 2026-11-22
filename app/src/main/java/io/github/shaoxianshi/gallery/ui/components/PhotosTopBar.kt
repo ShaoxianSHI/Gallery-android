@@ -280,6 +280,22 @@ internal fun PhotosTopBar(
                             )
                         }
                     }
+                    IconButton(
+                        onClick = {
+                            onSelectedChange(visiblePhotos.map { it.relPath }.toSet())
+                        },
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.CheckCircleOutline,
+                            contentDescription = stringResource(R.string.selection_all),
+                        )
+                    }
+                    IconButton(enabled = false, onClick = {}) {
+                        Icon(
+                            imageVector = Icons.Default.OpenInNew,
+                            contentDescription = stringResource(R.string.topbar_open_external),
+                        )
+                    }
                 }
 
                 else -> {

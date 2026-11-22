@@ -449,7 +449,8 @@ internal fun PhotosScreen(
             onRenameAlbum = onRenameAlbum,
         )
 
-        if (hasFilter) {
+        // 进入分组后，分组名已经在顶栏标题里；不再重复显示筛选胶囊。
+        if (hasFilter && openedGroup == null) {
             Row(
                 modifier = Modifier.padding(horizontal = 16.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -752,14 +753,16 @@ internal fun PhotosScreen(
                             groups.forEach { (groupTitle, items) ->
                                 val groupStart = sectionOffset
                                 sectionOffset += items.size
-                                item(
-                                    key = "header:$groupTitle",
-                                    span = { GridItemSpan(maxLineSpan) },
-                                ) {
-                                    GridHeaderText(
-                                        title = groupTitle,
-                                        kind = gridModel.headerKind,
-                                    )
+                                if (openedGroup == null) {
+                                    item(
+                                        key = "header:$groupTitle",
+                                        span = { GridItemSpan(maxLineSpan) },
+                                    ) {
+                                        GridHeaderText(
+                                            title = groupTitle,
+                                            kind = gridModel.headerKind,
+                                        )
+                                    }
                                 }
                                 itemsIndexed(
                                     items,
