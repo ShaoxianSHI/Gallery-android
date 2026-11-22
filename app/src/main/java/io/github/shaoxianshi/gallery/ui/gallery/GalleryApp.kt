@@ -93,6 +93,13 @@ private data class AlbumNameRequest(
 fun GalleryApp() {
     val nav = GalleryNavigationState.remember()
     var startupNavApplied by rememberSaveable { mutableStateOf(false) }
+    fun applyFirstNavigation(config: NavigationConfig) {
+        val first = config.tabs.firstNotNullOfOrNull(NavItem::byKey) ?: NavItem.All
+        nav.selectNavItem(first)
+        nav.sortIndex = PhotoSort.Date.ordinal
+        nav.pendingScroll = null
+        startupNavApplied = true
+    }
     var navConfigLoaded by remember { mutableStateOf(false) }
     var libraryUri by remember { mutableStateOf("") }
     var navConfig by remember { mutableStateOf(NavigationConfig()) }
@@ -159,6 +166,7 @@ fun GalleryApp() {
                 AppSettings.saveLibraryUri(context, uri.toString())
                 AppSettings.saveLastScan(context, 0L)
                 AppSettings.saveAlbumFolders(context, emptyList())
+                applyFirstNavigation(navConfig)
             }
         }
     }
@@ -175,10 +183,7 @@ fun GalleryApp() {
         navConfigLoaded = true
         // 首次进入按底栏第一项落位，不要再停在“全部”这种可能不在底栏的模式上。
         if (!startupNavApplied) {
-            val first = loadedNav.tabs.firstNotNullOfOrNull(NavItem::byKey) ?: NavItem.All
-            nav.pageName = first.page.name
-            first.group?.let { nav.groupIndex = it.ordinal }
-            startupNavApplied = true
+            applyFirstNavigation(loadedNav)
         }
         lastScanAt = AppSettings.loadLastScan(context)
         val (loaded, loadedEvents, loadedFolders) = withContext(Dispatchers.IO) {
