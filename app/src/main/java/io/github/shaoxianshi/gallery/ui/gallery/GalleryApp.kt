@@ -62,6 +62,7 @@ import io.github.shaoxianshi.gallery.ui.components.GalleryDrawerHost
 import io.github.shaoxianshi.gallery.ui.components.GalleryDrawerModel
 import io.github.shaoxianshi.gallery.ui.share.sharePhoto
 import io.github.shaoxianshi.gallery.ui.share.sharePhotos
+import io.github.shaoxianshi.gallery.ui.dialogs.AlbumNameDialog
 import io.github.shaoxianshi.gallery.ui.dialogs.DeleteConfirmDialog
 import io.github.shaoxianshi.gallery.ui.dialogs.GridColumnsDialog
 import io.github.shaoxianshi.gallery.ui.dialogs.SettingsOverlay
@@ -73,6 +74,12 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
+private data class AlbumNameRequest(
+    val isNew: Boolean,
+    val folder: String,
+    val initialName: String,
+)
+
 @Composable
 fun GalleryApp() {
     val nav = GalleryNavigationState.remember()
@@ -83,6 +90,7 @@ fun GalleryApp() {
     var showSettings by remember { mutableStateOf(false) }
     var probe by remember { mutableStateOf<LibraryProbe?>(null) }
     var photos by remember { mutableStateOf<List<ScannedPhoto>>(emptyList()) }
+    var folders by remember { mutableStateOf<List<String>>(emptyList()) }
     var folderCount by remember { mutableIntStateOf(0) }
     var scanning by remember { mutableStateOf(false) }
     var scanError by remember { mutableStateOf<String?>(null) }
@@ -99,6 +107,7 @@ fun GalleryApp() {
     var viewerInitialInfo by remember { mutableStateOf(false) }
     var showSortDialog by remember { mutableStateOf(false) }
     var showGridDialog by remember { mutableStateOf(false) }
+    var albumDialog by remember { mutableStateOf<AlbumNameRequest?>(null) }
     fun pushCurrentLevel() {
         nav.pushLevel(nav.currentLevel(photosGridState, groupGridState, navConfig))
     }
@@ -135,6 +144,7 @@ fun GalleryApp() {
                 photoDao.clear()
                 AppSettings.saveLibraryUri(context, uri.toString())
                 AppSettings.saveLastScan(context, 0L)
+                AppSettings.saveAlbumFolders(context, emptyList())
             }
         }
     }
@@ -152,12 +162,18 @@ fun GalleryApp() {
             startupNavApplied = true
         }
         lastScanAt = AppSettings.loadLastScan(context)
-        val (loaded, loadedEvents) = withContext(Dispatchers.IO) {
-            photoDao.all().map { it.toScannedPhoto() } to photoDao.events()
+        val (loaded, loadedEvents, loadedFolders) = withContext(Dispatchers.IO) {
+            Triple(
+                photoDao.all().map { it.toScannedPhoto() },
+                photoDao.events(),
+                AppSettings.loadAlbumFolders(context),
+            )
         }
         photos = loaded
         events = loadedEvents
-        folderCount = loaded.map { it.folder }.filter { it.isNotBlank() }.distinct().size
+        folders = loadedFolders
+        folderCount = loadedFolders.size.takeIf { it > 0 }
+            ?: loaded.map { it.folder }.filter { it.isNotBlank() }.distinct().size
         if (libraryUri.isNotBlank()) {
             val eventStatus = withContext(Dispatchers.IO) {
                 DesktopEventSync.import(
@@ -266,6 +282,7 @@ fun GalleryApp() {
             onError = { scanError = it },
             onPhotos = { photos = it },
             onFolderCount = { folderCount = it },
+            onFolders = { folders = it },
             onLastScan = { lastScanAt = it },
             onEvents = { events = it },
         )
@@ -522,8 +539,11 @@ fun GalleryApp() {
         photoActions.moveMany(items, folder)
     }
 
-    val albumOptions = remember(photos) {
-        photos.map { it.folder }.distinct().sorted()
+    val albumOptions = remember(photos, folders) {
+        (folders + photos.map { it.folder })
+            .filter { it.isNotBlank() }
+            .distinct()
+            .sorted()
     }
 
     fun currentEventTargets(): List<ScannedPhoto> = when {
@@ -628,6 +648,7 @@ fun GalleryApp() {
         libraryUri = ""
         probe = null
         photos = emptyList()
+        folders = emptyList()
         folderCount = 0
         nav.folderFilter = null
         nav.dateFilter = null
@@ -694,6 +715,7 @@ fun GalleryApp() {
                 libraryUri = libraryUri,
                 probe = probe,
                 photos = photos,
+                folders = folders,
                 events = events,
                 selected = nav.selectedPaths,
                 selectedGroups = nav.selectedGroupKeys,
@@ -782,6 +804,20 @@ fun GalleryApp() {
                 onExitCalendar = {
                     nav.levelStack = emptyList()
                     nav.pageName = Page.Photos.name
+                },
+                onNewAlbum = { folder ->
+                    albumDialog = AlbumNameRequest(
+                        isNew = true,
+                        folder = folder,
+                        initialName = "",
+                    )
+                },
+                onRenameAlbum = { folder ->
+                    albumDialog = AlbumNameRequest(
+                        isNew = false,
+                        folder = folder,
+                        initialName = folder.substringAfterLast('/'),
+                    )
                 },
             ),
             contentPadding = padding,
@@ -891,6 +927,27 @@ fun GalleryApp() {
         },
         onDismissAssign = { assignEventRequest = null },
     )
+
+    albumDialog?.let { request ->
+        AlbumNameDialog(
+            isNew = request.isNew,
+            initialName = request.initialName,
+            onDismiss = { albumDialog = null },
+            onConfirm = { name ->
+                albumDialog = null
+                if (request.isNew) {
+                    photoActions.createAlbum(request.folder, name)
+                } else {
+                    photoActions.renameAlbum(request.folder, name) {
+                        nav.selectedGroupKeys = emptySet()
+                        if (nav.folderFilter == request.folder) {
+                            if (!nav.popLevel()) nav.clearGroupFilter()
+                        }
+                    }
+                }
+            },
+        )
+    }
 
     PhotoViewerOverlay(
         photos = viewerPhotos,

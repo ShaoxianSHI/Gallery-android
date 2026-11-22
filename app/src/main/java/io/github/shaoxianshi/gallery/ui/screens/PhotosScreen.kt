@@ -114,6 +114,7 @@ internal fun PhotosScreen(
     libraryUri: String,
     probe: LibraryProbe?,
     photos: List<ScannedPhoto>,
+    folders: List<String>,
     selected: Set<String>,
     onSelectedChange: (Set<String>) -> Unit,
     selectedGroups: Set<String>,
@@ -166,6 +167,8 @@ internal fun PhotosScreen(
     albumOptions: List<String>,
     onMoveMany: (List<ScannedPhoto>, String) -> Unit,
     onScan: () -> Unit,
+    onNewAlbum: (String) -> Unit,
+    onRenameAlbum: (String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     var sortMenuOpen by remember { mutableStateOf(false) }
@@ -212,17 +215,36 @@ internal fun PhotosScreen(
         visiblePhotos.filter { it.relPath in selected }
     }
     val locale = LocalLocale.current.platformLocale
-    val groups = remember(visiblePhotos, groupMode, sortDescending, events) {
+    val showEmptyAlbums = folderFilter == null &&
+        dateFilter == null &&
+        eventFilterName == null &&
+        facetFilterMode == null &&
+        facetFilterKey == null &&
+        kindFilter == MediaKind.All &&
+        !placeOnly &&
+        !favoriteOnly
+    val groups = remember(
+        visiblePhotos,
+        folders,
+        showEmptyAlbums,
+        groupMode,
+        sortDescending,
+        events,
+    ) {
         when (groupMode) {
             GroupMode.Date -> visiblePhotos
                 .groupBy { it.localDate().toString() }
                 .toList()
                 .sortedByDescending { it.first }
 
-            GroupMode.Folder -> visiblePhotos
-                .groupBy { it.folder }
-                .toList()
-                .sortedBy { it.first }
+            GroupMode.Folder -> {
+                val grouped = visiblePhotos.groupBy { it.folder }.toMutableMap()
+                if (showEmptyAlbums) {
+                    folders.filter { it.isNotBlank() && it !in grouped }
+                        .forEach { grouped[it] = emptyList() }
+                }
+                grouped.toList().sortedBy { it.first }
+            }
 
             GroupMode.Camera -> visiblePhotos
                 .groupBy { it.camera?.takeIf { c -> c.isNotBlank() } ?: "未知相机" }
@@ -418,6 +440,8 @@ internal fun PhotosScreen(
             onOpenSortDialog = { sortDialogOpen = true },
             onOpenGridDialog = { gridDialogOpen = true },
             onOpenGroupGridDialog = { groupGridDialogOpen = true },
+            onNewAlbum = onNewAlbum,
+            onRenameAlbum = onRenameAlbum,
         )
 
         if (hasFilter) {

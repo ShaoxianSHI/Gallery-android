@@ -3,6 +3,7 @@ package io.github.shaoxianshi.gallery.ui.gallery
 import android.content.Context
 import android.net.Uri
 import android.provider.DocumentsContract
+import android.provider.DocumentsContract.Document
 import io.github.shaoxianshi.gallery.R
 import io.github.shaoxianshi.gallery.core.collation.PinyinKey
 import io.github.shaoxianshi.gallery.core.data.index.PhotoDao
@@ -89,6 +90,73 @@ internal class PhotoWriteActions(
                     viewerPhotos().map { if (it.relPath == photo.relPath) updated else it },
                 )
                 onToast(R.string.rename_done)
+            }
+        }
+    }
+
+    fun createAlbum(parentFolder: String, rawName: String) {
+        val name = rawName.trim()
+        if (name.isBlank() || '/' in name || '\\' in name) {
+            onToast(R.string.album_create_failed)
+            return
+        }
+        val parent = albumParent(parentFolder)
+        if (parent == null) {
+            onToast(R.string.album_create_failed)
+            return
+        }
+        scope.launch {
+            val created = withContext(Dispatchers.IO) {
+                runCatching {
+                    DocumentsContract.createDocument(
+                        context.contentResolver,
+                        parent,
+                        Document.MIME_TYPE_DIR,
+                        name,
+                    )
+                }.onFailure {
+                    android.util.Log.w("Gallery", "create album failed: $name", it)
+                }.getOrNull()
+            }
+            if (created == null) {
+                onToast(R.string.album_create_failed)
+            } else {
+                onToast(R.string.album_created)
+                onScan()
+            }
+        }
+    }
+
+    fun renameAlbum(folder: String, rawName: String, onSuccess: () -> Unit = {}) {
+        val name = rawName.trim()
+        val current = folder.substringAfterLast('/')
+        if (name.isBlank() || '/' in name || '\\' in name) {
+            onToast(R.string.album_rename_failed)
+            return
+        }
+        if (name == current) {
+            onSuccess()
+            return
+        }
+        val target = albumParent(folder)
+        if (target == null) {
+            onToast(R.string.album_rename_failed)
+            return
+        }
+        scope.launch {
+            val renamed = withContext(Dispatchers.IO) {
+                runCatching {
+                    DocumentsContract.renameDocument(context.contentResolver, target, name)
+                }.onFailure {
+                    android.util.Log.w("Gallery", "rename album failed: $folder -> $name", it)
+                }.getOrNull()
+            }
+            if (renamed == null) {
+                onToast(R.string.album_rename_failed)
+            } else {
+                onSuccess()
+                onToast(R.string.album_renamed)
+                onScan()
             }
         }
     }

@@ -164,6 +164,15 @@
     <string name="copy_failed">Copy failed</string>
     <string name="move_done">Moved</string>
     <string name="move_failed">Move failed</string>
+    <string name="album_new">New album</string>
+    <string name="album_rename">Rename album</string>
+    <string name="album_name_hint">Album name</string>
+    <string name="album_create_action">Create</string>
+    <string name="album_rename_action">Rename</string>
+    <string name="album_created">Album created</string>
+    <string name="album_create_failed">Could not create album</string>
+    <string name="album_renamed">Album renamed</string>
+    <string name="album_rename_failed">Could not rename album</string>
     <string name="group_event">By event</string>
     <string name="nav_event">Events</string>
     <string name="topbar_open_external">Open in another app</string>

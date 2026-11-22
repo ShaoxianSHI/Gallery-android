@@ -24,6 +24,7 @@ internal data class GalleryPageState(
     val libraryUri: String,
     val probe: LibraryProbe?,
     val photos: List<ScannedPhoto>,
+    val folders: List<String>,
     val events: List<EventEntity>,
     val selected: Set<String>,
     val selectedGroups: Set<String>,
@@ -84,6 +85,8 @@ internal class GalleryPageActions(
     val onOpenFolder: (String) -> Unit,
     val onOpenDay: (LocalDate) -> Unit,
     val onExitCalendar: () -> Unit,
+    val onNewAlbum: (String) -> Unit,
+    val onRenameAlbum: (String) -> Unit,
 )
 
 @Composable
@@ -100,6 +103,7 @@ internal fun GalleryPageRouter(
                 libraryUri = state.libraryUri,
                 probe = state.probe,
                 photos = state.photos,
+                folders = state.folders,
                 selected = state.selected,
                 onSelectedChange = actions.onSelectedChange,
                 selectedGroups = state.selectedGroups,
@@ -152,6 +156,8 @@ internal fun GalleryPageRouter(
                 albumOptions = state.albumOptions,
                 onMoveMany = actions.onMoveMany,
                 onScan = actions.onScan,
+                onNewAlbum = actions.onNewAlbum,
+                onRenameAlbum = actions.onRenameAlbum,
                 modifier = modifier,
             )
 

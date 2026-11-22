@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Celebration
 import androidx.compose.material.icons.filled.CheckCircleOutline
 import androidx.compose.material.icons.filled.Close
@@ -84,6 +85,8 @@ internal fun PhotosTopBar(
     onOpenSortDialog: () -> Unit,
     onOpenGridDialog: () -> Unit,
     onOpenGroupGridDialog: () -> Unit,
+    onNewAlbum: (String) -> Unit,
+    onRenameAlbum: (String) -> Unit,
 ) {
     val context = LocalContext.current
     val copiedLabel = stringResource(R.string.copied)
@@ -141,15 +144,26 @@ internal fun PhotosTopBar(
             )
             when {
                 selectedGroups.isNotEmpty() -> {
-                    IconButton(
-                        onClick = {
-                            onEditEventGroups(groupMode, selectedGroups)
-                        },
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.Edit,
-                            contentDescription = stringResource(R.string.event_edit_title),
-                        )
+                    if (groupMode == GroupMode.Event) {
+                        IconButton(
+                            onClick = {
+                                onEditEventGroups(groupMode, selectedGroups)
+                            },
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Edit,
+                                contentDescription = stringResource(R.string.event_edit_title),
+                            )
+                        }
+                    } else if (groupMode == GroupMode.Folder && selectedGroups.size == 1) {
+                        IconButton(
+                            onClick = { onRenameAlbum(selectedGroups.first()) },
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Edit,
+                                contentDescription = stringResource(R.string.album_rename),
+                            )
+                        }
                     }
                 }
 
@@ -180,21 +194,36 @@ internal fun PhotosTopBar(
                 }
 
                 openedGroup != null -> {
-                    IconButton(onClick = { onEditEventGroup(openedGroup.first, openedGroup.second) }) {
-                        Icon(
-                            imageVector = Icons.Default.Edit,
-                            contentDescription = stringResource(R.string.event_edit_title),
-                        )
-                    }
-                    IconButton(
-                        onClick = {
-                            onSetEventCoverGroup(openedGroup.first, openedGroup.second)
-                        },
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.Wallpaper,
-                            contentDescription = stringResource(R.string.event_set_cover),
-                        )
+                    if (openedGroup.first == GroupMode.Event) {
+                        IconButton(
+                            onClick = {
+                                onEditEventGroup(openedGroup.first, openedGroup.second)
+                            },
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Edit,
+                                contentDescription = stringResource(R.string.event_edit_title),
+                            )
+                        }
+                        IconButton(
+                            onClick = {
+                                onSetEventCoverGroup(openedGroup.first, openedGroup.second)
+                            },
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Wallpaper,
+                                contentDescription = stringResource(R.string.event_set_cover),
+                            )
+                        }
+                    } else if (openedGroup.first == GroupMode.Folder) {
+                        IconButton(
+                            onClick = { onRenameAlbum(openedGroup.second) },
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Edit,
+                                contentDescription = stringResource(R.string.album_rename),
+                            )
+                        }
                     }
                 }
 
@@ -263,6 +292,29 @@ internal fun PhotosTopBar(
                     )
                     HorizontalDivider()
                     if (selectedGroups.isNotEmpty()) {
+                        if (groupMode == GroupMode.Event) {
+                            DropdownMenuItem(
+                                text = { Text(stringResource(R.string.event_edit_title)) },
+                                leadingIcon = {
+                                    Icon(Icons.Default.Edit, contentDescription = null)
+                                },
+                                onClick = {
+                                    overflowOpen = false
+                                    onEditEventGroups(groupMode, selectedGroups)
+                                },
+                            )
+                        } else if (groupMode == GroupMode.Folder && selectedGroups.size == 1) {
+                            DropdownMenuItem(
+                                text = { Text(stringResource(R.string.album_rename)) },
+                                leadingIcon = {
+                                    Icon(Icons.Default.Edit, contentDescription = null)
+                                },
+                                onClick = {
+                                    overflowOpen = false
+                                    onRenameAlbum(selectedGroups.first())
+                                },
+                            )
+                        }
                         DropdownMenuItem(
                             text = { Text(stringResource(R.string.menu_share_group)) },
                             leadingIcon = {
@@ -365,6 +417,49 @@ internal fun PhotosTopBar(
                             },
                         )
                     } else if (openedGroup != null) {
+                        if (openedGroup.first == GroupMode.Event) {
+                            DropdownMenuItem(
+                                text = { Text(stringResource(R.string.event_edit_title)) },
+                                leadingIcon = {
+                                    Icon(Icons.Default.Edit, contentDescription = null)
+                                },
+                                onClick = {
+                                    overflowOpen = false
+                                    onEditEventGroup(openedGroup.first, openedGroup.second)
+                                },
+                            )
+                            DropdownMenuItem(
+                                text = { Text(stringResource(R.string.event_set_cover)) },
+                                leadingIcon = {
+                                    Icon(Icons.Default.Wallpaper, contentDescription = null)
+                                },
+                                onClick = {
+                                    overflowOpen = false
+                                    onSetEventCoverGroup(openedGroup.first, openedGroup.second)
+                                },
+                            )
+                        } else if (openedGroup.first == GroupMode.Folder) {
+                            DropdownMenuItem(
+                                text = { Text(stringResource(R.string.album_rename)) },
+                                leadingIcon = {
+                                    Icon(Icons.Default.Edit, contentDescription = null)
+                                },
+                                onClick = {
+                                    overflowOpen = false
+                                    onRenameAlbum(openedGroup.second)
+                                },
+                            )
+                            DropdownMenuItem(
+                                text = { Text(stringResource(R.string.album_new)) },
+                                leadingIcon = {
+                                    Icon(Icons.Default.Add, contentDescription = null)
+                                },
+                                onClick = {
+                                    overflowOpen = false
+                                    onNewAlbum(openedGroup.second)
+                                },
+                            )
+                        }
                         DropdownMenuItem(
                             text = { Text(stringResource(R.string.menu_share_group)) },
                             leadingIcon = {
@@ -406,6 +501,18 @@ internal fun PhotosTopBar(
                             },
                         )
                     } else {
+                        if (groupMode == GroupMode.Folder) {
+                            DropdownMenuItem(
+                                text = { Text(stringResource(R.string.album_new)) },
+                                leadingIcon = {
+                                    Icon(Icons.Default.Add, contentDescription = null)
+                                },
+                                onClick = {
+                                    overflowOpen = false
+                                    onNewAlbum("")
+                                },
+                            )
+                        }
                         DropdownMenuItem(
                             text = { Text(stringResource(R.string.settings_sort)) },
                             leadingIcon = {

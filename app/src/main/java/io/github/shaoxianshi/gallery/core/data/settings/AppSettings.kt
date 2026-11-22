@@ -31,6 +31,7 @@ object AppSettings {
     private val PHOTO_GROUP = booleanPreferencesKey("photo_group")
     private val SEARCH_HISTORY = stringPreferencesKey("search_history")
     private val LAST_SCAN = longPreferencesKey("last_scan_at")
+    private val ALBUM_FOLDERS = stringPreferencesKey("album_folders")
 
     suspend fun loadLibraryUri(context: Context): String {
         return context.galleryDataStore.data.first()[LIBRARY_URI].orEmpty()
@@ -90,6 +91,24 @@ object AppSettings {
 
     suspend fun saveLastScan(context: Context, value: Long) {
         context.galleryDataStore.edit { prefs -> prefs[LAST_SCAN] = value }
+    }
+
+    suspend fun loadAlbumFolders(context: Context): List<String> {
+        return context.galleryDataStore.data.first()[ALBUM_FOLDERS]
+            ?.split('\u001f')
+            ?.filter { it.isNotBlank() }
+            .orEmpty()
+    }
+
+    suspend fun saveAlbumFolders(context: Context, folders: List<String>) {
+        context.galleryDataStore.edit { prefs ->
+            val value = folders.filter { it.isNotBlank() }.distinct().joinToString("\u001f")
+            if (value.isBlank()) {
+                prefs.remove(ALBUM_FOLDERS)
+            } else {
+                prefs[ALBUM_FOLDERS] = value
+            }
+        }
     }
 
     suspend fun loadSearchHistory(context: Context): List<String> {

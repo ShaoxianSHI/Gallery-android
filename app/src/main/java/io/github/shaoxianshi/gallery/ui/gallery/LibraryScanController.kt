@@ -33,6 +33,7 @@ internal class LibraryScanController(
     private val onError: (String?) -> Unit,
     private val onPhotos: (List<ScannedPhoto>) -> Unit,
     private val onFolderCount: (Int) -> Unit,
+    private val onFolders: (List<String>) -> Unit,
     private val onLastScan: (Long) -> Unit,
     private val onEvents: (List<EventEntity>) -> Unit,
 ) {
@@ -65,10 +66,12 @@ internal class LibraryScanController(
                 }
                 onPhotos(merged)
                 onFolderCount(structural.folderCount)
+                onFolders(structural.folders)
                 onScanning(false)
                 val now = System.currentTimeMillis()
                 onLastScan(now)
                 AppSettings.saveLastScan(context, now)
+                AppSettings.saveAlbumFolders(context, structural.folders)
                 withContext(Dispatchers.IO) {
                     photoDao.syncAll(merged.map { it.toEntity() })
                 }

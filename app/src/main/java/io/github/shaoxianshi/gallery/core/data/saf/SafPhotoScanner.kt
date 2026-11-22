@@ -58,7 +58,8 @@ val ScannedPhoto.isVideo: Boolean
 
 data class ScanResult(
     val photos: List<ScannedPhoto>,
-    val folderCount: Int,
+    val folders: List<String> = emptyList(),
+    val folderCount: Int = folders.size,
     val error: String? = null,
 ) {
     val ok: Boolean get() = error == null
@@ -100,6 +101,7 @@ object SafPhotoScanner {
         } catch (error: Exception) {
             ScanResult(
                 photos = emptyList(),
+                folders = emptyList(),
                 folderCount = 0,
                 error = error.message ?: error::class.java.simpleName,
             )
@@ -196,15 +198,53 @@ object SafPhotoScanner {
             } else {
                 android.util.Log.d("Gallery", "media store fast path: ${photos.size} rows")
                 photos.sortBy { it.namePinyin ?: PinyinKey.of(it.name) }
+                val folders = collectFolders(context, treeUri).ifEmpty {
+                    photos.map { it.folder }.filter { it.isNotBlank() }.distinct()
+                }
                 ScanResult(
                     photos = photos,
-                    folderCount = photos.map { it.folder }
-                        .filter { it.isNotBlank() }
-                        .distinct()
-                        .size,
+                    folders = folders,
+                    folderCount = folders.size,
                 )
             }
         }.getOrNull()
+    }
+
+    /** 只遍历目录，补齐 MediaStore 快速路径看不到的空相册。 */
+    private fun collectFolders(context: Context, treeUri: Uri): List<String> {
+        return runCatching {
+            val resolver = context.contentResolver
+            val rootId = DocumentsContract.getTreeDocumentId(treeUri)
+            val queue = ArrayDeque<Node>()
+            queue.add(Node(rootId, ""))
+            val folders = mutableListOf<String>()
+            while (queue.isNotEmpty()) {
+                val node = queue.removeFirst()
+                val childrenUri = DocumentsContract.buildChildDocumentsUriUsingTree(
+                    treeUri,
+                    node.documentId,
+                )
+                resolver.query(childrenUri, CHILD_COLUMNS, null, null, null)?.use { cursor ->
+                    val nameIndex = cursor.getColumnIndexOrThrow(Document.COLUMN_DISPLAY_NAME)
+                    val mimeIndex = cursor.getColumnIndexOrThrow(Document.COLUMN_MIME_TYPE)
+                    val idIndex = cursor.getColumnIndexOrThrow(Document.COLUMN_DOCUMENT_ID)
+                    while (cursor.moveToNext()) {
+                        val name = cursor.getString(nameIndex) ?: continue
+                        if (name.startsWith(".")) continue
+                        if (cursor.getString(mimeIndex) != Document.MIME_TYPE_DIR) continue
+                        val documentId = cursor.getString(idIndex) ?: continue
+                        val relPath = if (node.relPath.isEmpty()) {
+                            name
+                        } else {
+                            "${node.relPath}/$name"
+                        }
+                        folders += relPath
+                        queue.add(Node(documentId, relPath))
+                    }
+                }
+            }
+            folders
+        }.getOrDefault(emptyList())
     }
 
     private fun hasMediaReadPermission(context: Context): Boolean {
@@ -260,7 +300,7 @@ object SafPhotoScanner {
         val queue = ArrayDeque<Node>()
         queue.add(Node(rootId, ""))
         val photos = mutableListOf<ScannedPhoto>()
-        var folderCount = 0
+        val folders = mutableListOf<String>()
 
         while (queue.isNotEmpty()) {
             val node = queue.removeFirst()
@@ -282,7 +322,7 @@ object SafPhotoScanner {
 
                     val relPath = if (node.relPath.isEmpty()) name else "${node.relPath}/$name"
                     if (mime == Document.MIME_TYPE_DIR) {
-                        folderCount += 1
+                        folders += relPath
                         queue.add(Node(documentId, relPath))
                         continue
                     }
@@ -328,7 +368,7 @@ object SafPhotoScanner {
         }
 
         photos.sortBy { it.name.lowercase() }
-        return ScanResult(photos = photos, folderCount = folderCount)
+        return ScanResult(photos = photos, folders = folders, folderCount = folders.size)
     }
 
     private fun isMedia(name: String, mime: String): Boolean {

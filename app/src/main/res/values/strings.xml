@@ -164,6 +164,15 @@
     <string name="copy_failed">复制失败</string>
     <string name="move_done">已移动</string>
     <string name="move_failed">移动失败</string>
+    <string name="album_new">新建相册</string>
+    <string name="album_rename">重命名相册</string>
+    <string name="album_name_hint">相册名称</string>
+    <string name="album_create_action">创建</string>
+    <string name="album_rename_action">重命名</string>
+    <string name="album_created">相册已创建</string>
+    <string name="album_create_failed">新建相册失败</string>
+    <string name="album_renamed">相册已重命名</string>
+    <string name="album_rename_failed">重命名相册失败</string>
     <string name="group_event">按事件</string>
     <string name="nav_event">事件</string>
     <string name="topbar_open_external">外部应用打开</string>
