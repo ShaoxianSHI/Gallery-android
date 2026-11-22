@@ -6,6 +6,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -51,6 +53,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
@@ -512,6 +515,7 @@ fun SettingsScreen(
                     items = config.photoDefaultActions,
                     placements = config.photoDefaultPlacements,
                     label = { stringResource(it.label) },
+                    icon = { it.icon },
                     name = { it.name },
                     onPlacement = { action, placement ->
                         onConfigChange(
@@ -541,6 +545,7 @@ fun SettingsScreen(
                     items = config.photoSelectionActions,
                     placements = config.photoSelectionPlacements,
                     label = { stringResource(it.label) },
+                    icon = { it.icon },
                     name = { it.name },
                     onPlacement = { action, placement ->
                         onConfigChange(
@@ -570,6 +575,7 @@ fun SettingsScreen(
                     items = config.eventGroupActions,
                     placements = config.eventGroupPlacements,
                     label = { stringResource(it.label) },
+                    icon = { it.icon },
                     name = { it.name },
                     onPlacement = { action, placement ->
                         onConfigChange(
@@ -588,6 +594,7 @@ fun SettingsScreen(
                     items = config.otherGroupActions,
                     placements = config.otherGroupPlacements,
                     label = { stringResource(it.label) },
+                    icon = { it.icon },
                     name = { it.name },
                     onPlacement = { action, placement ->
                         onConfigChange(
@@ -617,6 +624,7 @@ fun SettingsScreen(
                     items = config.viewerActions,
                     placements = config.viewerPlacements,
                     label = { stringResource(it.label) },
+                    icon = { it.icon },
                     name = { it.name },
                     onPlacement = { action, placement ->
                         onConfigChange(
@@ -657,6 +665,7 @@ private fun <T> ActionPlacementSection(
     items: List<T>,
     placements: Map<String, String>,
     label: @Composable (T) -> String,
+    icon: (T) -> ImageVector,
     name: (T) -> String,
     onPlacement: (T, ActionPlacement) -> Unit,
     onOrder: (List<T>) -> Unit,
@@ -724,6 +733,17 @@ private fun <T> ActionPlacementSection(
                         ),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
+                    Icon(
+                        imageVector = icon(item),
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Spacer(Modifier.width(10.dp))
+                    Text(
+                        text = label(item),
+                        modifier = Modifier.weight(1f),
+                        style = MaterialTheme.typography.bodyMedium,
+                    )
                     Box {
                         TextButton(
                             onClick = { placementMenu = true },
@@ -746,11 +766,6 @@ private fun <T> ActionPlacementSection(
                             }
                         }
                     }
-                    Text(
-                        text = label(item),
-                        modifier = Modifier.weight(1f),
-                        style = MaterialTheme.typography.bodyMedium,
-                    )
                     Icon(
                         imageVector = Icons.Default.DragIndicator,
                         contentDescription = stringResource(R.string.settings_nav_drag),
@@ -764,6 +779,23 @@ private fun <T> ActionPlacementSection(
                                         dragOffset = 0f
                                     },
                                     onDragEnd = {
+                                        val currentGroup = latestItems.filter {
+                                            placementOf(it) == placement
+                                        }
+                                        val from = currentGroup.indexOf(item)
+                                        if (from >= 0) {
+                                            val shift = (dragOffset / rowPitchPx).roundToInt()
+                                            val to = (from + shift).coerceIn(
+                                                0,
+                                                currentGroup.lastIndex,
+                                            )
+                                            if (to != from) {
+                                                val next = currentGroup.toMutableList()
+                                                next.removeAt(from)
+                                                next.add(to, item)
+                                                commitGroup(placement, next)
+                                            }
+                                        }
                                         draggingKey = null
                                         dragOffset = 0f
                                     },
@@ -775,33 +807,6 @@ private fun <T> ActionPlacementSection(
                                         change.consume()
                                         if (draggingKey == key) {
                                             dragOffset += dragAmount.y
-                                            val currentGroup = latestItems.filter {
-                                                placementOf(it) == placement
-                                            }
-                                            val from = currentGroup.indexOf(item)
-                                            if (from >= 0) {
-                                                var to = from
-                                                while (
-                                                    dragOffset > rowPitchPx / 2f &&
-                                                    to < currentGroup.lastIndex
-                                                ) {
-                                                    to++
-                                                    dragOffset -= rowPitchPx
-                                                }
-                                                while (
-                                                    dragOffset < -rowPitchPx / 2f &&
-                                                    to > 0
-                                                ) {
-                                                    to--
-                                                    dragOffset += rowPitchPx
-                                                }
-                                                if (to != from) {
-                                                    val next = currentGroup.toMutableList()
-                                                    next.removeAt(from)
-                                                    next.add(to, item)
-                                                    commitGroup(placement, next)
-                                                }
-                                            }
                                         }
                                     },
                                 )

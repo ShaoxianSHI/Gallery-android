@@ -1,6 +1,19 @@
 package io.github.shaoxianshi.gallery.core.data.settings
 
 import androidx.annotation.StringRes
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Celebration
+import androidx.compose.material.icons.filled.CheckCircleOutline
+import androidx.compose.material.icons.filled.ContentCopy
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.DriveFileMove
+import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.OpenInNew
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Share
+import androidx.compose.material.icons.filled.Star
+import androidx.compose.material.icons.filled.Wallpaper
+import androidx.compose.ui.graphics.vector.ImageVector
 import io.github.shaoxianshi.gallery.R
 
 /**
@@ -17,47 +30,47 @@ enum class ActionPlacement(@param:StringRes val label: Int) {
     Hidden(R.string.settings_action_hidden),
 }
 
-enum class PhotoAction(@param:StringRes val label: Int) {
-    Search(R.string.tab_search),
-    Rename(R.string.viewer_rename),
-    SelectAll(R.string.selection_all),
-    External(R.string.topbar_open_external),
-    Share(R.string.viewer_share),
-    Copy(R.string.action_copy),
-    CopyPath(R.string.action_copy_path),
-    CopyToAlbum(R.string.viewer_copy_to_album),
-    MoveToAlbum(R.string.viewer_move_to_album),
-    Delete(R.string.selection_delete),
-    AssignEvent(R.string.event_assign),
-    SetEventCover(R.string.event_set_cover),
+enum class PhotoAction(@param:StringRes val label: Int, val icon: ImageVector) {
+    Search(R.string.tab_search, Icons.Default.Search),
+    Rename(R.string.viewer_rename, Icons.Default.Edit),
+    SelectAll(R.string.selection_all, Icons.Default.CheckCircleOutline),
+    External(R.string.topbar_open_external, Icons.Default.OpenInNew),
+    Share(R.string.viewer_share, Icons.Default.Share),
+    Copy(R.string.action_copy, Icons.Default.ContentCopy),
+    CopyPath(R.string.action_copy_path, Icons.Default.ContentCopy),
+    CopyToAlbum(R.string.viewer_copy_to_album, Icons.Default.ContentCopy),
+    MoveToAlbum(R.string.viewer_move_to_album, Icons.Default.DriveFileMove),
+    Delete(R.string.selection_delete, Icons.Default.Delete),
+    AssignEvent(R.string.event_assign, Icons.Default.Celebration),
+    SetEventCover(R.string.event_set_cover, Icons.Default.Wallpaper),
 }
 
-enum class GroupAction(@param:StringRes val label: Int) {
-    SelectAll(R.string.selection_all),
-    External(R.string.topbar_open_external),
-    Edit(R.string.viewer_edit),
-    Share(R.string.menu_share_group),
-    Copy(R.string.action_copy),
-    CopyPath(R.string.action_copy_path),
-    CopyToAlbum(R.string.viewer_copy_to_album),
-    MoveToAlbum(R.string.viewer_move_to_album),
-    Delete(R.string.selection_delete),
-    LeaveEvent(R.string.event_leave),
-    ClearEventCover(R.string.event_clear_cover),
+enum class GroupAction(@param:StringRes val label: Int, val icon: ImageVector) {
+    SelectAll(R.string.selection_all, Icons.Default.CheckCircleOutline),
+    External(R.string.topbar_open_external, Icons.Default.OpenInNew),
+    Edit(R.string.viewer_edit, Icons.Default.Edit),
+    Share(R.string.menu_share_group, Icons.Default.Share),
+    Copy(R.string.action_copy, Icons.Default.ContentCopy),
+    CopyPath(R.string.action_copy_path, Icons.Default.ContentCopy),
+    CopyToAlbum(R.string.viewer_copy_to_album, Icons.Default.ContentCopy),
+    MoveToAlbum(R.string.viewer_move_to_album, Icons.Default.DriveFileMove),
+    Delete(R.string.selection_delete, Icons.Default.Delete),
+    LeaveEvent(R.string.event_leave, Icons.Default.Delete),
+    ClearEventCover(R.string.event_clear_cover, Icons.Default.Wallpaper),
 }
 
-enum class ViewerAction(@param:StringRes val label: Int) {
-    Edit(R.string.viewer_edit),
-    Rename(R.string.viewer_rename),
-    Favorite(R.string.viewer_favorite),
-    Share(R.string.viewer_share),
-    Delete(R.string.viewer_delete),
-    Copy(R.string.action_copy),
-    CopyPath(R.string.action_copy_path),
-    CopyToAlbum(R.string.viewer_copy_to_album),
-    MoveToAlbum(R.string.viewer_move_to_album),
-    AssignEvent(R.string.event_assign),
-    SetEventCover(R.string.event_set_cover),
+enum class ViewerAction(@param:StringRes val label: Int, val icon: ImageVector) {
+    Edit(R.string.viewer_edit, Icons.Default.Edit),
+    Rename(R.string.viewer_rename, Icons.Default.Edit),
+    Favorite(R.string.viewer_favorite, Icons.Default.Star),
+    Share(R.string.viewer_share, Icons.Default.Share),
+    Delete(R.string.viewer_delete, Icons.Default.Delete),
+    Copy(R.string.action_copy, Icons.Default.ContentCopy),
+    CopyPath(R.string.action_copy_path, Icons.Default.ContentCopy),
+    CopyToAlbum(R.string.viewer_copy_to_album, Icons.Default.ContentCopy),
+    MoveToAlbum(R.string.viewer_move_to_album, Icons.Default.DriveFileMove),
+    AssignEvent(R.string.event_assign, Icons.Default.Celebration),
+    SetEventCover(R.string.event_set_cover, Icons.Default.Wallpaper),
 }
 
 data class NavigationConfig(
