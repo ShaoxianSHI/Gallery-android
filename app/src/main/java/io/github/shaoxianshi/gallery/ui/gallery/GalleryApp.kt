@@ -932,8 +932,8 @@ fun GalleryApp() {
         onToggleFavorite = toggleFavorite,
         onAssignEvent = { photo -> assignEventRequest = listOf(photo) },
         onSetEventCover = { event, uri -> eventActions.setCover(event, uri) },
-        viewerBarActions = navConfig.viewerBarActions,
-        viewerMenuActions = navConfig.viewerMenuActions,
+        viewerActions = navConfig.viewerActions,
+        viewerPlacements = navConfig.viewerPlacements,
         onCopyToAlbum = copyToAlbum,
         onMoveToAlbum = moveToAlbum,
     )

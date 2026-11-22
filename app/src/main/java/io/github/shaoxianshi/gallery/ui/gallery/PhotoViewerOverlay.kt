@@ -4,8 +4,7 @@ import androidx.compose.runtime.Composable
 import coil3.ImageLoader
 import io.github.shaoxianshi.gallery.core.data.index.EventEntity
 import io.github.shaoxianshi.gallery.core.data.saf.ScannedPhoto
-import io.github.shaoxianshi.gallery.core.data.settings.ViewerBarAction
-import io.github.shaoxianshi.gallery.core.data.settings.ViewerMenuAction
+import io.github.shaoxianshi.gallery.core.data.settings.ViewerAction
 import io.github.shaoxianshi.gallery.ui.screens.PhotoViewer
 
 /**
@@ -31,8 +30,8 @@ internal fun PhotoViewerOverlay(
     onToggleFavorite: (ScannedPhoto) -> Unit,
     onAssignEvent: (ScannedPhoto) -> Unit,
     onSetEventCover: (EventEntity, String) -> Unit,
-    viewerBarActions: List<ViewerBarAction>,
-    viewerMenuActions: List<ViewerMenuAction>,
+    viewerActions: List<ViewerAction>,
+    viewerPlacements: Map<String, String>,
     onCopyToAlbum: (ScannedPhoto, String) -> Unit,
     onMoveToAlbum: (ScannedPhoto, String) -> Unit,
 ) {
@@ -55,8 +54,8 @@ internal fun PhotoViewerOverlay(
         onToggleFavorite = onToggleFavorite,
         onAssignEvent = onAssignEvent,
         onSetEventCover = onSetEventCover,
-        viewerBarActions = viewerBarActions,
-        viewerMenuActions = viewerMenuActions,
+        viewerActions = viewerActions,
+        viewerPlacements = viewerPlacements,
         onCopyToAlbum = onCopyToAlbum,
         onMoveToAlbum = onMoveToAlbum,
     )

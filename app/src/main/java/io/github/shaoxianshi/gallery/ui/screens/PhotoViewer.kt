@@ -77,8 +77,7 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import coil3.ImageLoader
 import io.github.shaoxianshi.gallery.core.data.saf.ScannedPhoto
-import io.github.shaoxianshi.gallery.core.data.settings.ViewerBarAction
-import io.github.shaoxianshi.gallery.core.data.settings.ViewerMenuAction
+import io.github.shaoxianshi.gallery.core.data.settings.ViewerAction
 import io.github.shaoxianshi.gallery.core.data.saf.displayTime
 import io.github.shaoxianshi.gallery.core.data.saf.isVideo
 import io.github.shaoxianshi.gallery.core.data.index.EventEntity
@@ -108,8 +107,8 @@ internal fun PhotoViewer(
     onToggleFavorite: (ScannedPhoto) -> Unit,
     onAssignEvent: (ScannedPhoto) -> Unit,
     onSetEventCover: (EventEntity, String) -> Unit,
-    viewerBarActions: List<ViewerBarAction>,
-    viewerMenuActions: List<ViewerMenuAction>,
+    viewerActions: List<ViewerAction>,
+    viewerPlacements: Map<String, String>,
     onCopyToAlbum: (ScannedPhoto, String) -> Unit,
     onMoveToAlbum: (ScannedPhoto, String) -> Unit,
 ) {
@@ -250,9 +249,11 @@ internal fun PhotoViewer(
                     horizontalArrangement = Arrangement.SpaceEvenly,
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    viewerBarActions.forEach { action ->
+                    viewerActions
+                        .filter { (viewerPlacements[it.name] ?: "outside") == "outside" }
+                        .forEach { action ->
                         when (action) {
-                            ViewerBarAction.Edit -> if (showEdit && !current.isVideo) {
+                            ViewerAction.Edit -> if (showEdit && !current.isVideo) {
                                 ViewerAction(
                                     icon = Icons.Default.Edit,
                                     label = stringResource(R.string.viewer_edit),
@@ -260,20 +261,20 @@ internal fun PhotoViewer(
                                     onClick = { onEdit(current) },
                                 )
                             }
-                            ViewerBarAction.Rename -> ViewerAction(
+                            ViewerAction.Rename -> ViewerAction(
                                 icon = Icons.Default.DriveFileRenameOutline,
                                 label = stringResource(R.string.viewer_rename),
                                 modifier = Modifier.weight(1f),
                                 onClick = { renameOpen = true },
                             )
-                            ViewerBarAction.Favorite -> ViewerAction(
+                            ViewerAction.Favorite -> ViewerAction(
                                 icon = if (current.favorite) Icons.Default.Star
                                 else Icons.Default.StarBorder,
                                 label = stringResource(R.string.viewer_favorite),
                                 modifier = Modifier.weight(1f),
                                 onClick = { onToggleFavorite(current) },
                             )
-                            ViewerBarAction.Share -> if (showShare) {
+                            ViewerAction.Share -> if (showShare) {
                                 ViewerAction(
                                     icon = Icons.Default.Share,
                                     label = stringResource(R.string.viewer_share),
@@ -281,7 +282,7 @@ internal fun PhotoViewer(
                                     onClick = { onShare(current) },
                                 )
                             }
-                            ViewerBarAction.Delete -> if (showDelete) {
+                            ViewerAction.Delete -> if (showDelete) {
                                 ViewerAction(
                                     icon = Icons.Default.Delete,
                                     label = stringResource(R.string.viewer_delete),
@@ -289,6 +290,7 @@ internal fun PhotoViewer(
                                     onClick = { onDelete(current) },
                                 )
                             }
+                            else -> Unit
                         }
                     }
                     Box(modifier = Modifier.weight(1f)) {
@@ -305,23 +307,25 @@ internal fun PhotoViewer(
                             val coverEvent = current.eventId?.let { id ->
                                 events.firstOrNull { it.id == id }
                             }
-                            viewerMenuActions.forEach { action ->
+                            viewerActions
+                                .filter { (viewerPlacements[it.name] ?: "more") == "more" }
+                                .forEach { action ->
                                 when (action) {
-                                    ViewerMenuAction.Copy -> DropdownMenuItem(
+                                    ViewerAction.Copy -> DropdownMenuItem(
                                         text = { Text(stringResource(R.string.action_copy)) },
                                         onClick = {
                                             moreOpen = false
                                             copyFile(current)
                                         },
                                     )
-                                    ViewerMenuAction.CopyPath -> DropdownMenuItem(
+                                    ViewerAction.CopyPath -> DropdownMenuItem(
                                         text = { Text(stringResource(R.string.action_copy_path)) },
                                         onClick = {
                                             moreOpen = false
                                             copyText(current.relPath)
                                         },
                                     )
-                                    ViewerMenuAction.CopyToAlbum -> DropdownMenuItem(
+                                    ViewerAction.CopyToAlbum -> DropdownMenuItem(
                                         text = {
                                             Text(stringResource(R.string.viewer_copy_to_album))
                                         },
@@ -330,7 +334,7 @@ internal fun PhotoViewer(
                                             albumAction = AlbumAction.Copy
                                         },
                                     )
-                                    ViewerMenuAction.MoveToAlbum -> DropdownMenuItem(
+                                    ViewerAction.MoveToAlbum -> DropdownMenuItem(
                                         text = {
                                             Text(stringResource(R.string.viewer_move_to_album))
                                         },
@@ -339,14 +343,14 @@ internal fun PhotoViewer(
                                             albumAction = AlbumAction.Move
                                         },
                                     )
-                                    ViewerMenuAction.AssignEvent -> DropdownMenuItem(
+                                    ViewerAction.AssignEvent -> DropdownMenuItem(
                                         text = { Text(stringResource(R.string.event_assign)) },
                                         onClick = {
                                             moreOpen = false
                                             onAssignEvent(current)
                                         },
                                     )
-                                    ViewerMenuAction.SetEventCover -> if (coverEvent != null) {
+                                    ViewerAction.SetEventCover -> if (coverEvent != null) {
                                         DropdownMenuItem(
                                             text = {
                                                 Text(stringResource(R.string.event_set_cover))
@@ -360,6 +364,48 @@ internal fun PhotoViewer(
                                             },
                                         )
                                     }
+                                    ViewerAction.Edit -> if (showEdit && !current.isVideo) {
+                                        DropdownMenuItem(
+                                            text = { Text(stringResource(R.string.viewer_edit)) },
+                                            onClick = {
+                                                moreOpen = false
+                                                onEdit(current)
+                                            },
+                                        )
+                                    }
+                                    ViewerAction.Rename -> DropdownMenuItem(
+                                        text = { Text(stringResource(R.string.viewer_rename)) },
+                                        onClick = {
+                                            moreOpen = false
+                                            renameOpen = true
+                                        },
+                                    )
+                                    ViewerAction.Favorite -> DropdownMenuItem(
+                                        text = { Text(stringResource(R.string.viewer_favorite)) },
+                                        onClick = {
+                                            moreOpen = false
+                                            onToggleFavorite(current)
+                                        },
+                                    )
+                                    ViewerAction.Share -> if (showShare) {
+                                        DropdownMenuItem(
+                                            text = { Text(stringResource(R.string.viewer_share)) },
+                                            onClick = {
+                                                moreOpen = false
+                                                onShare(current)
+                                            },
+                                        )
+                                    }
+                                    ViewerAction.Delete -> if (showDelete) {
+                                        DropdownMenuItem(
+                                            text = { Text(stringResource(R.string.viewer_delete)) },
+                                            onClick = {
+                                                moreOpen = false
+                                                onDelete(current)
+                                            },
+                                        )
+                                    }
+                                    else -> Unit
                                 }
                             }
                         }

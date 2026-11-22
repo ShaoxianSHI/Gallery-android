@@ -7,6 +7,7 @@ import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.CalendarToday
 import androidx.compose.material.icons.filled.CameraAlt
 import androidx.compose.material.icons.filled.Celebration
+import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.Description
 import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.PhotoCamera
@@ -78,6 +79,25 @@ internal enum class NavItem(
     Place(R.string.nav_place, Icons.Default.Place, NavigationConfig.PLACE, Page.Photos, GroupMode.Place),
     Region(R.string.nav_region, Icons.Default.Public, NavigationConfig.REGION, Page.Photos, GroupMode.Region),
     Event(R.string.nav_event, Icons.Default.Celebration, NavigationConfig.EVENT, Page.Photos, GroupMode.Event),
+    EventSource(R.string.nav_event_source, Icons.Default.Description, NavigationConfig.EVENT_SOURCE, Page.Photos, GroupMode.EventSource),
+    EventRating(R.string.nav_event_rating, Icons.Default.Star, NavigationConfig.EVENT_RATING, Page.Photos, GroupMode.EventRating),
+    EventDestination(R.string.nav_event_destination, Icons.Default.Place, NavigationConfig.EVENT_DESTINATION, Page.Photos, GroupMode.EventDestination),
+    EventShowType(R.string.nav_event_show_type, Icons.Default.Celebration, NavigationConfig.EVENT_SHOW_TYPE, Page.Photos, GroupMode.EventShowType),
+    EventPlatform(R.string.nav_event_platform, Icons.Default.Public, NavigationConfig.EVENT_PLATFORM, Page.Photos, GroupMode.EventPlatform),
+    EventTransport(R.string.nav_event_transport, Icons.Default.Description, NavigationConfig.EVENT_TRANSPORT, Page.Photos, GroupMode.EventTransport),
+    EventCompanions(R.string.nav_event_companions, Icons.Default.Description, NavigationConfig.EVENT_COMPANIONS, Page.Photos, GroupMode.EventCompanions),
+    EventCity(R.string.nav_event_city, Icons.Default.Description, NavigationConfig.EVENT_CITY, Page.Photos, GroupMode.EventCity),
+    EventVenue(R.string.nav_event_venue, Icons.Default.Description, NavigationConfig.EVENT_VENUE, Page.Photos, GroupMode.EventVenue),
+    EventArtist(R.string.nav_event_artist, Icons.Default.Description, NavigationConfig.EVENT_ARTIST, Page.Photos, GroupMode.EventArtist),
+    EventGuests(R.string.nav_event_guests, Icons.Default.Description, NavigationConfig.EVENT_GUESTS, Page.Photos, GroupMode.EventGuests),
+    EventCreator(R.string.nav_event_creator, Icons.Default.Description, NavigationConfig.EVENT_CREATOR, Page.Photos, GroupMode.EventCreator),
+    EventDirector(R.string.nav_event_director, Icons.Default.Description, NavigationConfig.EVENT_DIRECTOR, Page.Photos, GroupMode.EventDirector),
+    EventActors(R.string.nav_event_actors, Icons.Default.Description, NavigationConfig.EVENT_ACTORS, Page.Photos, GroupMode.EventActors),
+    EventLabel(R.string.nav_event_label, Icons.Default.Description, NavigationConfig.EVENT_LABEL, Page.Photos, GroupMode.EventLabel),
+    EventTags(R.string.nav_event_tags, Icons.Default.Description, NavigationConfig.EVENT_TAGS, Page.Photos, GroupMode.EventTags),
+    EventDeveloper(R.string.nav_event_developer, Icons.Default.Description, NavigationConfig.EVENT_DEVELOPER, Page.Photos, GroupMode.EventDeveloper),
+    EventGenres(R.string.nav_event_genres, Icons.Default.Description, NavigationConfig.EVENT_GENRES, Page.Photos, GroupMode.EventGenres),
+    EventGameStatus(R.string.nav_event_gamestatus, Icons.Default.Description, NavigationConfig.EVENT_GAMESTATUS, Page.Photos, GroupMode.EventGameStatus),
     Calendar(R.string.tab_calendar, Icons.Default.CalendarMonth, NavigationConfig.CALENDAR, Page.Calendar, null),
     ;
 
@@ -107,6 +127,25 @@ internal enum class GroupMode(@param:StringRes val label: Int) {
     Place(R.string.group_place),
     Region(R.string.group_region),
     Event(R.string.group_event),
+    EventSource(R.string.group_event_source),
+    EventRating(R.string.group_event_rating),
+    EventDestination(R.string.group_event_destination),
+    EventShowType(R.string.group_event_show_type),
+    EventPlatform(R.string.group_event_platform),
+    EventTransport(R.string.group_event_transport),
+    EventCompanions(R.string.group_event_companions),
+    EventCity(R.string.group_event_city),
+    EventVenue(R.string.group_event_venue),
+    EventArtist(R.string.group_event_artist),
+    EventGuests(R.string.group_event_guests),
+    EventCreator(R.string.group_event_creator),
+    EventDirector(R.string.group_event_director),
+    EventActors(R.string.group_event_actors),
+    EventLabel(R.string.group_event_label),
+    EventTags(R.string.group_event_tags),
+    EventDeveloper(R.string.group_event_developer),
+    EventGenres(R.string.group_event_genres),
+    EventGameStatus(R.string.group_event_gamestatus),
 }
 
 internal enum class MediaKind { All, Images, Videos }
@@ -127,6 +166,26 @@ internal fun groupKeyOf(photo: ScannedPhoto, mode: GroupMode): String {
             ?: "未知地区"
 
         GroupMode.Event -> photo.eventName?.takeIf { it.isNotBlank() } ?: "未分组事件"
+        GroupMode.EventSource,
+        GroupMode.EventRating,
+        GroupMode.EventDestination,
+        GroupMode.EventShowType,
+        GroupMode.EventPlatform,
+        GroupMode.EventTransport,
+        GroupMode.EventCompanions,
+        GroupMode.EventCity,
+        GroupMode.EventVenue,
+        GroupMode.EventArtist,
+        GroupMode.EventGuests,
+        GroupMode.EventCreator,
+        GroupMode.EventDirector,
+        GroupMode.EventActors,
+        GroupMode.EventLabel,
+        GroupMode.EventTags,
+        GroupMode.EventDeveloper,
+        GroupMode.EventGenres,
+        GroupMode.EventGameStatus,
+        -> photo.eventName?.takeIf { it.isNotBlank() } ?: "未分组事件"
     }
 }
 
@@ -140,7 +199,27 @@ internal fun isUnknownGroupKey(mode: GroupMode, key: String): Boolean {
         GroupMode.Lens -> key == "未知镜头"
         GroupMode.Place -> key == "未知地点"
         GroupMode.Region -> key == "未知地区"
-        GroupMode.Event -> key == "未分组事件"
+        GroupMode.Event,
+        GroupMode.EventSource,
+        GroupMode.EventRating,
+        GroupMode.EventDestination,
+        GroupMode.EventShowType,
+        GroupMode.EventPlatform,
+        GroupMode.EventTransport,
+        GroupMode.EventCompanions,
+        GroupMode.EventCity,
+        GroupMode.EventVenue,
+        GroupMode.EventArtist,
+        GroupMode.EventGuests,
+        GroupMode.EventCreator,
+        GroupMode.EventDirector,
+        GroupMode.EventActors,
+        GroupMode.EventLabel,
+        GroupMode.EventTags,
+        GroupMode.EventDeveloper,
+        GroupMode.EventGenres,
+        GroupMode.EventGameStatus,
+        -> key == "未分组事件"
         GroupMode.Format -> key.isBlank()
         GroupMode.None, GroupMode.Date, GroupMode.Folder -> false
     }
@@ -177,6 +256,27 @@ internal fun sortedGroups(
                 val id = event.desktopId ?: event.id
                 "$date#${id.toString().padStart(8, '0')}"
             }
+
+            GroupMode.EventSource,
+            GroupMode.EventRating,
+            GroupMode.EventDestination,
+            GroupMode.EventShowType,
+            GroupMode.EventPlatform,
+            GroupMode.EventTransport,
+            GroupMode.EventCompanions,
+            GroupMode.EventCity,
+            GroupMode.EventVenue,
+            GroupMode.EventArtist,
+            GroupMode.EventGuests,
+            GroupMode.EventCreator,
+            GroupMode.EventDirector,
+            GroupMode.EventActors,
+            GroupMode.EventLabel,
+            GroupMode.EventTags,
+            GroupMode.EventDeveloper,
+            GroupMode.EventGenres,
+            GroupMode.EventGameStatus,
+            -> PinyinKey.of(title)
 
             GroupMode.None -> null
         }

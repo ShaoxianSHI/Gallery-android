@@ -92,6 +92,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil3.ImageLoader
 import io.github.shaoxianshi.gallery.core.data.saf.LibraryProbe
+import io.github.shaoxianshi.gallery.core.data.events.EventDraft
 import io.github.shaoxianshi.gallery.core.data.saf.ScannedPhoto
 import io.github.shaoxianshi.gallery.core.data.settings.NavigationConfig
 import io.github.shaoxianshi.gallery.core.data.saf.isVideo
@@ -185,7 +186,14 @@ internal fun PhotosScreen(
     var sortDialogOpen by remember { mutableStateOf(false) }
     var albumTransfer by remember { mutableStateOf<AlbumTransfer?>(null) }
     var coverTarget by remember { mutableStateOf<ScannedPhoto?>(null) }
+    fun eventFieldKey(photo: ScannedPhoto, field: String): String {
+        val event = events.firstOrNull { it.id == photo.eventId }
+            ?: events.firstOrNull { it.name == photo.eventName }
+        val value = event?.let { EventDraft.fromEntity(it).field(field) }.orEmpty()
+        return value.ifBlank { "未分组事件" }
+    }
     val visiblePhotos = remember(
+        events,
         photos,
         folderFilter,
         dateFilter,
@@ -212,7 +220,19 @@ internal fun PhotosScreen(
                 (
                     facetFilterMode == null ||
                         facetFilterKey == null ||
-                        photoMatchesGroup(photo, facetFilterMode, facetFilterKey)
+                        when (facetFilterMode) {
+                            GroupMode.EventSource ->
+                                eventFieldKey(photo, "source") == facetFilterKey
+                            GroupMode.EventRating ->
+                                eventFieldKey(photo, "rating") == facetFilterKey
+                            GroupMode.EventDestination ->
+                                eventFieldKey(photo, "destination") == facetFilterKey
+                            GroupMode.EventShowType ->
+                                eventFieldKey(photo, "show_type") == facetFilterKey
+                            GroupMode.EventPlatform ->
+                                eventFieldKey(photo, "platform") == facetFilterKey
+                            else -> photoMatchesGroup(photo, facetFilterMode, facetFilterKey)
+                        }
                     )
         }
         sortPhotos(filtered, sortMode, sortDescending)
@@ -283,6 +303,101 @@ internal fun PhotosScreen(
 
             GroupMode.Event -> visiblePhotos
                 .groupBy { it.eventName?.takeIf { name -> name.isNotBlank() } ?: "未分组事件" }
+                .toList()
+                .sortedBy { it.first }
+
+            GroupMode.EventSource -> visiblePhotos
+                .groupBy { eventFieldKey(it, "source") }
+                .toList()
+                .sortedBy { it.first }
+
+            GroupMode.EventRating -> visiblePhotos
+                .groupBy { eventFieldKey(it, "rating") }
+                .toList()
+                .sortedBy { it.first }
+
+            GroupMode.EventDestination -> visiblePhotos
+                .groupBy { eventFieldKey(it, "destination") }
+                .toList()
+                .sortedBy { it.first }
+
+            GroupMode.EventShowType -> visiblePhotos
+                .groupBy { eventFieldKey(it, "show_type") }
+                .toList()
+                .sortedBy { it.first }
+
+            GroupMode.EventPlatform -> visiblePhotos
+                .groupBy { eventFieldKey(it, "platform") }
+                .toList()
+                .sortedBy { it.first }
+
+            GroupMode.EventTransport -> visiblePhotos
+                .groupBy { eventFieldKey(it, "transport") }
+                .toList()
+                .sortedBy { it.first }
+
+            GroupMode.EventCompanions -> visiblePhotos
+                .groupBy { eventFieldKey(it, "companions") }
+                .toList()
+                .sortedBy { it.first }
+
+            GroupMode.EventCity -> visiblePhotos
+                .groupBy { eventFieldKey(it, "city") }
+                .toList()
+                .sortedBy { it.first }
+
+            GroupMode.EventVenue -> visiblePhotos
+                .groupBy { eventFieldKey(it, "venue") }
+                .toList()
+                .sortedBy { it.first }
+
+            GroupMode.EventArtist -> visiblePhotos
+                .groupBy { eventFieldKey(it, "artist") }
+                .toList()
+                .sortedBy { it.first }
+
+            GroupMode.EventGuests -> visiblePhotos
+                .groupBy { eventFieldKey(it, "guests") }
+                .toList()
+                .sortedBy { it.first }
+
+            GroupMode.EventCreator -> visiblePhotos
+                .groupBy { eventFieldKey(it, "creator") }
+                .toList()
+                .sortedBy { it.first }
+
+            GroupMode.EventDirector -> visiblePhotos
+                .groupBy { eventFieldKey(it, "director") }
+                .toList()
+                .sortedBy { it.first }
+
+            GroupMode.EventActors -> visiblePhotos
+                .groupBy { eventFieldKey(it, "actors") }
+                .toList()
+                .sortedBy { it.first }
+
+            GroupMode.EventLabel -> visiblePhotos
+                .groupBy { eventFieldKey(it, "label") }
+                .toList()
+                .sortedBy { it.first }
+
+            GroupMode.EventTags -> visiblePhotos
+                .groupBy { eventFieldKey(it, "tags") }
+                .toList()
+                .sortedBy { it.first }
+
+            GroupMode.EventDeveloper -> visiblePhotos
+                .groupBy { eventFieldKey(it, "developer") }
+                .toList()
+                .sortedBy { it.first }
+
+            GroupMode.EventGenres -> visiblePhotos
+                .groupBy { eventFieldKey(it, "genres") }
+                .toList()
+                .sortedBy { it.first }
+
+            GroupMode.EventGameStatus -> visiblePhotos
+                .groupBy { eventFieldKey(it, "status") }
                 .toList()
                 .sortedBy { it.first }
 
@@ -387,6 +502,25 @@ internal fun PhotosScreen(
                     GroupMode.Place -> "place"
                     GroupMode.Region -> "region"
                     GroupMode.Event -> "event"
+                    GroupMode.EventSource -> "event_source"
+                    GroupMode.EventRating -> "event_rating"
+                    GroupMode.EventDestination -> "event_destination"
+                    GroupMode.EventShowType -> "event_show_type"
+                    GroupMode.EventPlatform -> "event_platform"
+                    GroupMode.EventTransport -> "event_transport"
+                    GroupMode.EventCompanions -> "event_companions"
+                    GroupMode.EventCity -> "event_city"
+                    GroupMode.EventVenue -> "event_venue"
+                    GroupMode.EventArtist -> "event_artist"
+                    GroupMode.EventGuests -> "event_guests"
+                    GroupMode.EventCreator -> "event_creator"
+                    GroupMode.EventDirector -> "event_director"
+                    GroupMode.EventActors -> "event_actors"
+                    GroupMode.EventLabel -> "event_label"
+                    GroupMode.EventTags -> "event_tags"
+                    GroupMode.EventDeveloper -> "event_developer"
+                    GroupMode.EventGenres -> "event_genres"
+                    GroupMode.EventGameStatus -> "event_gamestatus"
                     GroupMode.None -> ""
                 },
             )

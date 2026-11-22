@@ -11,14 +11,17 @@ import io.github.shaoxianshi.gallery.R
  * 最多同时显示 [MAX_TABS] 个；搜索固定在照片页左上角，不占底栏。
  */
 
-enum class PhotoBarAction(@param:StringRes val label: Int) {
+enum class ActionPlacement(@param:StringRes val label: Int) {
+    Outside(R.string.settings_action_outside),
+    More(R.string.settings_action_more),
+    Hidden(R.string.settings_action_hidden),
+}
+
+enum class PhotoAction(@param:StringRes val label: Int) {
     Search(R.string.tab_search),
     Rename(R.string.viewer_rename),
     SelectAll(R.string.selection_all),
     External(R.string.topbar_open_external),
-}
-
-enum class PhotoMenuAction(@param:StringRes val label: Int) {
     Share(R.string.viewer_share),
     Copy(R.string.action_copy),
     CopyPath(R.string.action_copy_path),
@@ -29,15 +32,12 @@ enum class PhotoMenuAction(@param:StringRes val label: Int) {
     SetEventCover(R.string.event_set_cover),
 }
 
-enum class ViewerBarAction(@param:StringRes val label: Int) {
+enum class ViewerAction(@param:StringRes val label: Int) {
     Edit(R.string.viewer_edit),
     Rename(R.string.viewer_rename),
     Favorite(R.string.viewer_favorite),
     Share(R.string.viewer_share),
     Delete(R.string.viewer_delete),
-}
-
-enum class ViewerMenuAction(@param:StringRes val label: Int) {
     Copy(R.string.action_copy),
     CopyPath(R.string.action_copy_path),
     CopyToAlbum(R.string.viewer_copy_to_album),
@@ -61,23 +61,43 @@ data class NavigationConfig(
     val viewerDelete: Boolean = true,
     /** 是否允许打开 JavDB / Pornhub 的影片链接；默认关闭。 */
     val movieAdultSources: Boolean = false,
-    /** 照片页顶栏（搜索/重命名/全选/外部打开）的可见性与顺序。 */
-    val photoBarActions: List<PhotoBarAction> = DEFAULT_PHOTO_BAR,
-    /** 照片选择态 ⋮ 菜单的可见性与顺序。 */
-    val photoMenuActions: List<PhotoMenuAction> = DEFAULT_PHOTO_MENU,
-    /** 大图页底部按钮的可见性与顺序。 */
-    val viewerBarActions: List<ViewerBarAction> = DEFAULT_VIEWER_BAR,
-    /** 大图页 ⋮ 菜单的可见性与顺序。 */
-    val viewerMenuActions: List<ViewerMenuAction> = DEFAULT_VIEWER_MENU,
+    /** 照片页动作的统一候选顺序；位置由 photoPlacements 决定。 */
+    val photoActions: List<PhotoAction> = DEFAULT_PHOTO_ACTIONS,
+    val photoPlacements: Map<String, String> = DEFAULT_PHOTO_PLACEMENTS,
+    /** 大图页动作的统一候选顺序；位置由 viewerPlacements 决定。 */
+    val viewerActions: List<ViewerAction> = DEFAULT_VIEWER_ACTIONS,
+    val viewerPlacements: Map<String, String> = DEFAULT_VIEWER_PLACEMENTS,
     val photoSort: Boolean = true,
     val photoGroup: Boolean = true,
 ) {
+    fun photoPlacement(action: PhotoAction): String =
+        photoPlacements[action.name] ?: DEFAULT_PHOTO_PLACEMENTS[action.name] ?: "more"
+
+    fun viewerPlacement(action: ViewerAction): String =
+        viewerPlacements[action.name] ?: DEFAULT_VIEWER_PLACEMENTS[action.name] ?: "more"
+
+    private fun <T> normalizeActions(items: List<T>, all: List<T>): List<T> {
+        val known = items.distinct()
+        return known + all.filterNot { it in known }
+    }
+
     fun normalized(): NavigationConfig {
         val cleaned = tabs
             .mapNotNull(::migrateKey)
             .filter { it in ALL_TABS }
             .distinct()
             .take(MAX_TABS)
+        val mergedPhotoPlacements = DEFAULT_PHOTO_PLACEMENTS + photoPlacements.filterValues {
+            it in setOf("outside", "more", "hidden")
+        }
+        val mergedViewerPlacements = DEFAULT_VIEWER_PLACEMENTS + viewerPlacements.filterValues {
+            it in setOf("outside", "more", "hidden")
+        }
+        fun rank(raw: String?): Int = when (raw) {
+            "outside" -> 0
+            "more" -> 1
+            else -> 2
+        }
         return copy(
             tabs = cleaned.ifEmpty { DEFAULT_TABS },
             gridColumns = gridColumns.coerceIn(2, 6),
@@ -86,10 +106,12 @@ data class NavigationConfig(
                 key.isNotBlank() && (value == "sections" || value == "groups")
             },
             sortDirections = sortDirections.filterKeys { it.isNotBlank() },
-            photoBarActions = photoBarActions.distinct(),
-            photoMenuActions = photoMenuActions.distinct(),
-            viewerBarActions = viewerBarActions.distinct(),
-            viewerMenuActions = viewerMenuActions.distinct(),
+            photoActions = normalizeActions(photoActions, PhotoAction.entries.toList())
+                .sortedBy { rank(mergedPhotoPlacements[it.name]) },
+            viewerActions = normalizeActions(viewerActions, ViewerAction.entries.toList())
+                .sortedBy { rank(mergedViewerPlacements[it.name]) },
+            photoPlacements = mergedPhotoPlacements,
+            viewerPlacements = mergedViewerPlacements,
         )
     }
 
@@ -105,6 +127,25 @@ data class NavigationConfig(
         const val PLACE = "place"
         const val REGION = "region"
         const val EVENT = "event"
+        const val EVENT_SOURCE = "event_source"
+        const val EVENT_RATING = "event_rating"
+        const val EVENT_DESTINATION = "event_destination"
+        const val EVENT_SHOW_TYPE = "event_show_type"
+        const val EVENT_PLATFORM = "event_platform"
+        const val EVENT_TRANSPORT = "event_transport"
+        const val EVENT_COMPANIONS = "event_companions"
+        const val EVENT_CITY = "event_city"
+        const val EVENT_VENUE = "event_venue"
+        const val EVENT_ARTIST = "event_artist"
+        const val EVENT_GUESTS = "event_guests"
+        const val EVENT_CREATOR = "event_creator"
+        const val EVENT_DIRECTOR = "event_director"
+        const val EVENT_ACTORS = "event_actors"
+        const val EVENT_LABEL = "event_label"
+        const val EVENT_TAGS = "event_tags"
+        const val EVENT_DEVELOPER = "event_developer"
+        const val EVENT_GENRES = "event_genres"
+        const val EVENT_GAMESTATUS = "event_status"
         const val CALENDAR = "calendar"
 
         val ALL_TABS = listOf(
@@ -117,41 +158,75 @@ data class NavigationConfig(
             PLACE,
             REGION,
             EVENT,
+            EVENT_SOURCE,
+            EVENT_RATING,
+            EVENT_DESTINATION,
+            EVENT_SHOW_TYPE,
+            EVENT_PLATFORM,
+            EVENT_TRANSPORT,
+            EVENT_COMPANIONS,
+            EVENT_CITY,
+            EVENT_VENUE,
+            EVENT_ARTIST,
+            EVENT_GUESTS,
+            EVENT_CREATOR,
+            EVENT_DIRECTOR,
+            EVENT_ACTORS,
+            EVENT_LABEL,
+            EVENT_TAGS,
+            EVENT_DEVELOPER,
+            EVENT_GENRES,
+            EVENT_GAMESTATUS,
             CALENDAR,
         )
         val DEFAULT_TABS = listOf(ALL, FOLDER, CALENDAR, PLACE)
 
-        val DEFAULT_PHOTO_BAR = listOf(
-            PhotoBarAction.Search,
-            PhotoBarAction.Rename,
-            PhotoBarAction.SelectAll,
-            PhotoBarAction.External,
+        val DEFAULT_PHOTO_ACTIONS = listOf(
+            PhotoAction.Search,
+            PhotoAction.Rename,
+            PhotoAction.SelectAll,
+            PhotoAction.External,
+            PhotoAction.Share,
+            PhotoAction.Copy,
+            PhotoAction.CopyPath,
+            PhotoAction.CopyToAlbum,
+            PhotoAction.MoveToAlbum,
+            PhotoAction.Delete,
+            PhotoAction.AssignEvent,
+            PhotoAction.SetEventCover,
         )
-        val DEFAULT_PHOTO_MENU = listOf(
-            PhotoMenuAction.Share,
-            PhotoMenuAction.Copy,
-            PhotoMenuAction.CopyPath,
-            PhotoMenuAction.CopyToAlbum,
-            PhotoMenuAction.MoveToAlbum,
-            PhotoMenuAction.Delete,
-            PhotoMenuAction.AssignEvent,
-            PhotoMenuAction.SetEventCover,
+        val DEFAULT_PHOTO_PLACEMENTS = DEFAULT_PHOTO_ACTIONS.associate {
+            it.name to if (it in listOf(
+                    PhotoAction.Search,
+                    PhotoAction.Rename,
+                    PhotoAction.SelectAll,
+                    PhotoAction.External,
+                )
+            ) "outside" else "more"
+        }
+        val DEFAULT_VIEWER_ACTIONS = listOf(
+            ViewerAction.Edit,
+            ViewerAction.Rename,
+            ViewerAction.Favorite,
+            ViewerAction.Share,
+            ViewerAction.Delete,
+            ViewerAction.Copy,
+            ViewerAction.CopyPath,
+            ViewerAction.CopyToAlbum,
+            ViewerAction.MoveToAlbum,
+            ViewerAction.AssignEvent,
+            ViewerAction.SetEventCover,
         )
-        val DEFAULT_VIEWER_BAR = listOf(
-            ViewerBarAction.Edit,
-            ViewerBarAction.Rename,
-            ViewerBarAction.Favorite,
-            ViewerBarAction.Share,
-            ViewerBarAction.Delete,
-        )
-        val DEFAULT_VIEWER_MENU = listOf(
-            ViewerMenuAction.Copy,
-            ViewerMenuAction.CopyPath,
-            ViewerMenuAction.CopyToAlbum,
-            ViewerMenuAction.MoveToAlbum,
-            ViewerMenuAction.AssignEvent,
-            ViewerMenuAction.SetEventCover,
-        )
+        val DEFAULT_VIEWER_PLACEMENTS = DEFAULT_VIEWER_ACTIONS.associate {
+            it.name to if (it in listOf(
+                    ViewerAction.Edit,
+                    ViewerAction.Rename,
+                    ViewerAction.Favorite,
+                    ViewerAction.Share,
+                    ViewerAction.Delete,
+                )
+            ) "outside" else "more"
+        }
 
         /** 旧版本的 key（photos/folders/search）迁移到新模型。 */
         private fun migrateKey(key: String): String? {

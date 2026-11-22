@@ -127,10 +127,10 @@ object AppSettings {
             put("photoSort", config.photoSort)
             put("photoGroup", config.photoGroup)
             put("movieAdultSources", config.movieAdultSources)
-            put("photoBarActions", JSONArray(config.photoBarActions.map { it.name }))
-            put("photoMenuActions", JSONArray(config.photoMenuActions.map { it.name }))
-            put("viewerBarActions", JSONArray(config.viewerBarActions.map { it.name }))
-            put("viewerMenuActions", JSONArray(config.viewerMenuActions.map { it.name }))
+            put("photoActions", JSONArray(config.photoActions.map { it.name }))
+            put("photoPlacements", JSONObject(config.photoPlacements as Map<*, *>))
+            put("viewerActions", JSONArray(config.viewerActions.map { it.name }))
+            put("viewerPlacements", JSONObject(config.viewerPlacements as Map<*, *>))
         }
     }
 
@@ -164,26 +164,18 @@ object AppSettings {
             photoSort = json.optBoolean("photoSort", true),
             photoGroup = json.optBoolean("photoGroup", true),
             movieAdultSources = json.optBoolean("movieAdultSources", false),
-            photoBarActions = enums(
-                "photoBarActions",
-                PhotoBarAction.entries.toTypedArray(),
-                NavigationConfig.DEFAULT_PHOTO_BAR,
+            photoActions = enums(
+                "photoActions",
+                PhotoAction.entries.toTypedArray(),
+                NavigationConfig.DEFAULT_PHOTO_ACTIONS,
             ),
-            photoMenuActions = enums(
-                "photoMenuActions",
-                PhotoMenuAction.entries.toTypedArray(),
-                NavigationConfig.DEFAULT_PHOTO_MENU,
+            photoPlacements = stringMap("photoPlacements"),
+            viewerActions = enums(
+                "viewerActions",
+                ViewerAction.entries.toTypedArray(),
+                NavigationConfig.DEFAULT_VIEWER_ACTIONS,
             ),
-            viewerBarActions = enums(
-                "viewerBarActions",
-                ViewerBarAction.entries.toTypedArray(),
-                NavigationConfig.DEFAULT_VIEWER_BAR,
-            ),
-            viewerMenuActions = enums(
-                "viewerMenuActions",
-                ViewerMenuAction.entries.toTypedArray(),
-                NavigationConfig.DEFAULT_VIEWER_MENU,
-            ),
+            viewerPlacements = stringMap("viewerPlacements"),
         ).normalized()
     }
 

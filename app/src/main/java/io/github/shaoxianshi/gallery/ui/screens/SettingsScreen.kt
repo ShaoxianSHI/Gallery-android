@@ -1,8 +1,10 @@
 package io.github.shaoxianshi.gallery.ui.screens
 
+import androidx.annotation.StringRes
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -21,6 +23,8 @@ import androidx.compose.material.icons.filled.DragIndicator
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material3.Card
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
@@ -52,12 +56,18 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
 import io.github.shaoxianshi.gallery.R
+import io.github.shaoxianshi.gallery.core.data.events.EventKind
 import io.github.shaoxianshi.gallery.core.data.settings.NavigationConfig
-import io.github.shaoxianshi.gallery.core.data.settings.PhotoBarAction
-import io.github.shaoxianshi.gallery.core.data.settings.PhotoMenuAction
-import io.github.shaoxianshi.gallery.core.data.settings.ViewerBarAction
-import io.github.shaoxianshi.gallery.core.data.settings.ViewerMenuAction
+import io.github.shaoxianshi.gallery.core.data.settings.ActionPlacement
+import io.github.shaoxianshi.gallery.core.data.settings.PhotoAction
+import io.github.shaoxianshi.gallery.core.data.settings.ViewerAction
 import kotlin.math.roundToInt
+
+private enum class SettingsPage(@param:StringRes val label: Int) {
+    Main(R.string.settings_page_general),
+    Display(R.string.settings_page_display),
+    Actions(R.string.settings_page_actions),
+}
 
 @Composable
 fun SettingsScreen(
@@ -71,6 +81,7 @@ fun SettingsScreen(
     onClose: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    var page by remember { mutableStateOf(SettingsPage.Main) }
     Column(
         modifier = modifier
             .fillMaxSize()
@@ -96,7 +107,17 @@ fun SettingsScreen(
             }
         }
 
-        Card(modifier = Modifier.fillMaxWidth()) {
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            SettingsPage.entries.forEach { entry ->
+                FilterChip(
+                    selected = page == entry,
+                    onClick = { page = entry },
+                    label = { Text(stringResource(entry.label)) },
+                )
+            }
+        }
+
+        if (page == SettingsPage.Main)         Card(modifier = Modifier.fillMaxWidth()) {
             Column(
                 modifier = Modifier.padding(16.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -129,7 +150,8 @@ fun SettingsScreen(
             }
         }
 
-        Card(modifier = Modifier.fillMaxWidth()) {
+
+        if (page == SettingsPage.Display)         Card(modifier = Modifier.fillMaxWidth()) {
             Column(
                 modifier = Modifier.padding(16.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -312,7 +334,10 @@ fun SettingsScreen(
             }
         }
 
-        Card(modifier = Modifier.fillMaxWidth()) {
+
+        if (page == SettingsPage.Display) EventFieldGroupsCard(config, onConfigChange)
+
+        if (page == SettingsPage.Main)         Card(modifier = Modifier.fillMaxWidth()) {
             Column(
                 modifier = Modifier.padding(16.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -344,34 +369,8 @@ fun SettingsScreen(
             }
         }
 
-        Card(modifier = Modifier.fillMaxWidth()) {
-            Column(
-                modifier = Modifier.padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                Text(
-                    text = stringResource(R.string.settings_viewer),
-                    style = MaterialTheme.typography.titleMedium,
-                )
-                SettingSwitch(
-                    label = stringResource(R.string.settings_share),
-                    checked = config.viewerShare,
-                    onChange = { onConfigChange(config.copy(viewerShare = it)) },
-                )
-                SettingSwitch(
-                    label = stringResource(R.string.settings_edit),
-                    checked = config.viewerEdit,
-                    onChange = { onConfigChange(config.copy(viewerEdit = it)) },
-                )
-                SettingSwitch(
-                    label = stringResource(R.string.settings_delete),
-                    checked = config.viewerDelete,
-                    onChange = { onConfigChange(config.copy(viewerDelete = it)) },
-                )
-            }
-        }
 
-        Card(modifier = Modifier.fillMaxWidth()) {
+        if (page == SettingsPage.Main)         Card(modifier = Modifier.fillMaxWidth()) {
             Column(
                 modifier = Modifier.padding(16.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -388,7 +387,8 @@ fun SettingsScreen(
             }
         }
 
-        Card(modifier = Modifier.fillMaxWidth()) {
+
+        if (page == SettingsPage.Actions)         Card(modifier = Modifier.fillMaxWidth()) {
             Column(
                 modifier = Modifier.padding(16.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -406,33 +406,37 @@ fun SettingsScreen(
                         Text(stringResource(R.string.settings_reset_defaults))
                     }
                 }
-                ActionOrderSection(
-                    title = stringResource(R.string.settings_photo_bar),
-                    items = PhotoBarAction.entries,
-                    selected = config.photoBarActions,
+                ActionPlacementSection(
+                    title = stringResource(R.string.settings_photo_actions),
+                    items = config.photoActions,
+                    placements = config.photoPlacements,
                     label = { stringResource(it.label) },
-                    onChange = { onConfigChange(config.copy(photoBarActions = it)) },
+                    name = { it.name },
+                    onPlacement = { action, placement ->
+                        onConfigChange(
+                            config.copy(
+                                photoPlacements = config.photoPlacements +
+                                    (action.name to placement.name.lowercase()),
+                            ).normalized(),
+                        )
+                    },
+                    onOrder = { onConfigChange(config.copy(photoActions = it).normalized()) },
                 )
-                ActionOrderSection(
-                    title = stringResource(R.string.settings_photo_menu),
-                    items = PhotoMenuAction.entries,
-                    selected = config.photoMenuActions,
+                ActionPlacementSection(
+                    title = stringResource(R.string.settings_viewer_actions),
+                    items = config.viewerActions,
+                    placements = config.viewerPlacements,
                     label = { stringResource(it.label) },
-                    onChange = { onConfigChange(config.copy(photoMenuActions = it)) },
-                )
-                ActionOrderSection(
-                    title = stringResource(R.string.settings_viewer_bar),
-                    items = ViewerBarAction.entries,
-                    selected = config.viewerBarActions,
-                    label = { stringResource(it.label) },
-                    onChange = { onConfigChange(config.copy(viewerBarActions = it)) },
-                )
-                ActionOrderSection(
-                    title = stringResource(R.string.settings_viewer_menu),
-                    items = ViewerMenuAction.entries,
-                    selected = config.viewerMenuActions,
-                    label = { stringResource(it.label) },
-                    onChange = { onConfigChange(config.copy(viewerMenuActions = it)) },
+                    name = { it.name },
+                    onPlacement = { action, placement ->
+                        onConfigChange(
+                            config.copy(
+                                viewerPlacements = config.viewerPlacements +
+                                    (action.name to placement.name.lowercase()),
+                            ).normalized(),
+                        )
+                    },
+                    onOrder = { onConfigChange(config.copy(viewerActions = it).normalized()) },
                 )
             }
         }
@@ -457,61 +461,248 @@ private fun SettingSwitch(
 
 
 @Composable
-private fun <T> ActionOrderSection(
+private fun <T> ActionPlacementSection(
     title: String,
     items: List<T>,
-    selected: List<T>,
+    placements: Map<String, String>,
     label: @Composable (T) -> String,
-    onChange: (List<T>) -> Unit,
+    name: (T) -> String,
+    onPlacement: (T, ActionPlacement) -> Unit,
+    onOrder: (List<T>) -> Unit,
 ) {
     Text(
         text = title,
         style = MaterialTheme.typography.labelLarge,
         color = MaterialTheme.colorScheme.primary,
     )
-    items.forEach { item ->
-        val index = selected.indexOf(item)
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Checkbox(
-                checked = index >= 0,
-                onCheckedChange = { checked ->
-                    onChange(if (checked) selected + item else selected - item)
-                },
-            )
-            Text(
-                text = label(item),
-                modifier = Modifier.weight(1f),
-            )
-            IconButton(
-                enabled = index > 0,
-                onClick = {
-                    val next = selected.toMutableList()
-                    val at = next.indexOf(item)
-                    if (at > 0) {
-                        next[at] = next[at - 1]
-                        next[at - 1] = item
-                        onChange(next)
-                    }
-                },
-            ) {
-                Icon(Icons.Default.KeyboardArrowUp, contentDescription = null)
+    val density = LocalDensity.current
+    val rowHeight = 56.dp
+    val rowPitchPx = with(density) { rowHeight.toPx() }
+    var draggingKey by remember { mutableStateOf<String?>(null) }
+    var dragOffset by remember { mutableFloatStateOf(0f) }
+    val latestItems by rememberUpdatedState(items)
+    val latestOnOrder by rememberUpdatedState(onOrder)
+    fun placementOf(item: T): ActionPlacement {
+        val raw = placements[name(item)] ?: "outside"
+        return ActionPlacement.entries.firstOrNull { it.name.lowercase() == raw }
+            ?: ActionPlacement.Outside
+    }
+    fun commitGroup(placement: ActionPlacement, nextGroup: List<T>) {
+        val groups = ActionPlacement.entries.associateWith { p ->
+            if (p == placement) nextGroup
+            else latestItems.filter { placementOf(it) == p }
+        }
+        latestOnOrder(ActionPlacement.entries.flatMap { groups[it].orEmpty() })
+    }
+    Column {
+        ActionPlacement.entries.forEachIndexed { groupIndex, placement ->
+            val group = items.filter { placementOf(it) == placement }
+            if (groupIndex > 0) {
+                HorizontalDivider(modifier = Modifier.padding(vertical = 6.dp))
             }
-            IconButton(
-                enabled = index >= 0 && index < selected.lastIndex,
-                onClick = {
-                    val next = selected.toMutableList()
-                    val at = next.indexOf(item)
-                    if (at >= 0 && at < next.lastIndex) {
-                        next[at] = next[at + 1]
-                        next[at + 1] = item
-                        onChange(next)
+            Text(
+                text = stringResource(placement.label),
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(vertical = 4.dp),
+            )
+            group.forEach { item ->
+                val key = name(item)
+                val dragging = draggingKey == key
+                var placementMenu by remember { mutableStateOf(false) }
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(rowHeight)
+                        .zIndex(if (dragging) 1f else 0f)
+                        .offset {
+                            IntOffset(
+                                x = 0,
+                                y = if (dragging) dragOffset.roundToInt() else 0,
+                            )
+                        }
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(
+                            if (dragging) {
+                                MaterialTheme.colorScheme.surfaceContainerHighest
+                            } else {
+                                Color.Transparent
+                            },
+                        ),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(text = label(item), modifier = Modifier.weight(1f))
+                    Box {
+                        TextButton(onClick = { placementMenu = true }) {
+                            Text(stringResource(placement.label))
+                        }
+                        DropdownMenu(
+                            expanded = placementMenu,
+                            onDismissRequest = { placementMenu = false },
+                        ) {
+                            ActionPlacement.entries.forEach { option ->
+                                DropdownMenuItem(
+                                    text = { Text(stringResource(option.label)) },
+                                    onClick = {
+                                        placementMenu = false
+                                        onPlacement(item, option)
+                                    },
+                                )
+                            }
+                        }
                     }
-                },
-            ) {
-                Icon(Icons.Default.KeyboardArrowDown, contentDescription = null)
+                    Icon(
+                        imageVector = Icons.Default.DragIndicator,
+                        contentDescription = stringResource(R.string.settings_nav_drag),
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier
+                            .size(48.dp)
+                            .pointerInput(key) {
+                                detectDragGesturesAfterLongPress(
+                                    onDragStart = {
+                                        draggingKey = key
+                                        dragOffset = 0f
+                                    },
+                                    onDragEnd = {
+                                        draggingKey = null
+                                        dragOffset = 0f
+                                    },
+                                    onDragCancel = {
+                                        draggingKey = null
+                                        dragOffset = 0f
+                                    },
+                                    onDrag = { change, dragAmount ->
+                                        change.consume()
+                                        if (draggingKey == key) {
+                                            dragOffset += dragAmount.y
+                                            val currentGroup = latestItems.filter {
+                                                placementOf(it) == placement
+                                            }
+                                            val from = currentGroup.indexOf(item)
+                                            if (from >= 0) {
+                                                var to = from
+                                                while (
+                                                    dragOffset > rowPitchPx / 2f &&
+                                                    to < currentGroup.lastIndex
+                                                ) {
+                                                    to++
+                                                    dragOffset -= rowPitchPx
+                                                }
+                                                while (
+                                                    dragOffset < -rowPitchPx / 2f &&
+                                                    to > 0
+                                                ) {
+                                                    to--
+                                                    dragOffset += rowPitchPx
+                                                }
+                                                if (to != from) {
+                                                    val next = currentGroup.toMutableList()
+                                                    next.removeAt(from)
+                                                    next.add(to, item)
+                                                    commitGroup(placement, next)
+                                                }
+                                            }
+                                        }
+                                    },
+                                )
+                            }
+                            .padding(12.dp),
+                    )
+                }
+            }
+        }
+    }
+}
+
+
+@Composable
+private fun EventFieldGroupsCard(
+    config: NavigationConfig,
+    onConfigChange: (NavigationConfig) -> Unit,
+) {
+    data class FieldOption(val key: String, val label: Int)
+    val groups = listOf(
+        Pair(EventKind.Trip, listOf(
+            FieldOption(NavigationConfig.EVENT_DESTINATION, R.string.nav_event_destination),
+            FieldOption(NavigationConfig.EVENT_TRANSPORT, R.string.nav_event_transport),
+            FieldOption(NavigationConfig.EVENT_COMPANIONS, R.string.nav_event_companions),
+            FieldOption(NavigationConfig.EVENT_RATING, R.string.nav_event_rating),
+        )),
+        Pair(EventKind.Show, listOf(
+            FieldOption(NavigationConfig.EVENT_CITY, R.string.nav_event_city),
+            FieldOption(NavigationConfig.EVENT_VENUE, R.string.nav_event_venue),
+            FieldOption(NavigationConfig.EVENT_SHOW_TYPE, R.string.nav_event_show_type),
+            FieldOption(NavigationConfig.EVENT_ARTIST, R.string.nav_event_artist),
+            FieldOption(NavigationConfig.EVENT_GUESTS, R.string.nav_event_guests),
+            FieldOption(NavigationConfig.EVENT_RATING, R.string.nav_event_rating),
+        )),
+        Pair(EventKind.Movie, listOf(
+            FieldOption(NavigationConfig.EVENT_SOURCE, R.string.nav_event_source),
+            FieldOption(NavigationConfig.EVENT_CREATOR, R.string.nav_event_creator),
+            FieldOption(NavigationConfig.EVENT_DIRECTOR, R.string.nav_event_director),
+            FieldOption(NavigationConfig.EVENT_ACTORS, R.string.nav_event_actors),
+            FieldOption(NavigationConfig.EVENT_LABEL, R.string.nav_event_label),
+            FieldOption(NavigationConfig.EVENT_TAGS, R.string.nav_event_tags),
+            FieldOption(NavigationConfig.EVENT_RATING, R.string.nav_event_rating),
+        )),
+        Pair(EventKind.Game, listOf(
+            FieldOption(NavigationConfig.EVENT_PLATFORM, R.string.nav_event_platform),
+            FieldOption(NavigationConfig.EVENT_DEVELOPER, R.string.nav_event_developer),
+            FieldOption(NavigationConfig.EVENT_GENRES, R.string.nav_event_genres),
+            FieldOption(NavigationConfig.EVENT_GAMESTATUS, R.string.nav_event_gamestatus),
+            FieldOption(NavigationConfig.EVENT_RATING, R.string.nav_event_rating),
+        )),
+    )
+    Card(modifier = Modifier.fillMaxWidth()) {
+        Column(
+            modifier = Modifier.padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Text(
+                text = stringResource(R.string.settings_event_fields),
+                style = MaterialTheme.typography.titleMedium,
+            )
+            groups.forEach { (kind, fields) ->
+                var expanded by remember { mutableStateOf(false) }
+                TextButton(
+                    onClick = { expanded = !expanded },
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Text(
+                        text = stringResource(kind.label),
+                        modifier = Modifier.weight(1f),
+                    )
+                    Icon(
+                        imageVector = if (expanded) Icons.Default.KeyboardArrowUp
+                        else Icons.Default.KeyboardArrowDown,
+                        contentDescription = null,
+                    )
+                }
+                if (expanded) {
+                    fields.forEach { field ->
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Checkbox(
+                                checked = field.key in config.tabs,
+                                onCheckedChange = { checked ->
+                                    val next = if (checked) {
+                                        if (config.tabs.size >= NavigationConfig.MAX_TABS) {
+                                            config.tabs
+                                        } else {
+                                            config.tabs + field.key
+                                        }
+                                    } else {
+                                        config.tabs - field.key
+                                    }
+                                    onConfigChange(config.copy(tabs = next).normalized())
+                                },
+                            )
+                            Text(stringResource(field.label))
+                        }
+                    }
+                }
             }
         }
     }
@@ -529,6 +720,25 @@ private fun navLabel(key: String): String {
         NavigationConfig.PLACE -> stringResource(R.string.nav_place)
         NavigationConfig.REGION -> stringResource(R.string.nav_region)
         NavigationConfig.EVENT -> stringResource(R.string.nav_event)
+        NavigationConfig.EVENT_SOURCE -> stringResource(R.string.nav_event_source)
+        NavigationConfig.EVENT_RATING -> stringResource(R.string.nav_event_rating)
+        NavigationConfig.EVENT_DESTINATION -> stringResource(R.string.nav_event_destination)
+        NavigationConfig.EVENT_SHOW_TYPE -> stringResource(R.string.nav_event_show_type)
+        NavigationConfig.EVENT_PLATFORM -> stringResource(R.string.nav_event_platform)
+        NavigationConfig.EVENT_TRANSPORT -> stringResource(R.string.nav_event_transport)
+        NavigationConfig.EVENT_COMPANIONS -> stringResource(R.string.nav_event_companions)
+        NavigationConfig.EVENT_CITY -> stringResource(R.string.nav_event_city)
+        NavigationConfig.EVENT_VENUE -> stringResource(R.string.nav_event_venue)
+        NavigationConfig.EVENT_ARTIST -> stringResource(R.string.nav_event_artist)
+        NavigationConfig.EVENT_GUESTS -> stringResource(R.string.nav_event_guests)
+        NavigationConfig.EVENT_CREATOR -> stringResource(R.string.nav_event_creator)
+        NavigationConfig.EVENT_DIRECTOR -> stringResource(R.string.nav_event_director)
+        NavigationConfig.EVENT_ACTORS -> stringResource(R.string.nav_event_actors)
+        NavigationConfig.EVENT_LABEL -> stringResource(R.string.nav_event_label)
+        NavigationConfig.EVENT_TAGS -> stringResource(R.string.nav_event_tags)
+        NavigationConfig.EVENT_DEVELOPER -> stringResource(R.string.nav_event_developer)
+        NavigationConfig.EVENT_GENRES -> stringResource(R.string.nav_event_genres)
+        NavigationConfig.EVENT_GAMESTATUS -> stringResource(R.string.nav_event_gamestatus)
         NavigationConfig.CALENDAR -> stringResource(R.string.tab_calendar)
         else -> key
     }
