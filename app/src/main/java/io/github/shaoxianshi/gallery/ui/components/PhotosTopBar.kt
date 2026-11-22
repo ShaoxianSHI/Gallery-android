@@ -50,7 +50,7 @@ import io.github.shaoxianshi.gallery.ui.gallery.photoHasEvent
 @Composable
 internal fun PhotosTopBar(
     title: String,
-    titleCompact: Boolean = false,
+    folderExternalEnabled: Boolean = true,
     selectedGroups: Set<String>,
     visibleGroupKeys: List<String>,
     onSelectedGroupsChange: (Set<String>) -> Unit,
@@ -242,7 +242,7 @@ internal fun PhotosTopBar(
         UiAction.External -> when (actionContext) {
             ActionContext.ThumbSelected -> singlePhoto != null
             ActionContext.Viewer -> false
-            else -> true
+            else -> folderExternalEnabled
         }
         else -> true
     }
@@ -400,11 +400,7 @@ internal fun PhotosTopBar(
             }
             Text(
                 text = title,
-                style = if (titleCompact) {
-                    MaterialTheme.typography.titleSmall
-                } else {
-                    MaterialTheme.typography.titleLarge
-                },
+                style = MaterialTheme.typography.titleLarge,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier

@@ -464,6 +464,12 @@ internal fun PhotosScreen(
         eventFilterName == null &&
         facetFilterMode == null &&
         facetFilterKey == null
+    // 日历单日视图在按钮和菜单上按“已打开的分组”处理，只是格子绘制不同。
+    val topBarOpenedGroup = openedGroup ?: if (calendarDayView) {
+        GroupMode.Date to dateFilter.toString()
+    } else {
+        null
+    }
     val title = when {
         selected.isNotEmpty() -> stringResource(R.string.selected_count, selected.size)
         selectedGroups.isNotEmpty() -> if (selectedGroups.size == 1) {
@@ -472,8 +478,7 @@ internal fun PhotosScreen(
             stringResource(R.string.groups_selected, selectedGroups.size)
         }
 
-        openedGroup != null -> openedGroup.second
-        calendarDayView -> dateFilter.toString()
+        topBarOpenedGroup != null -> topBarOpenedGroup.second
         else -> probe?.displayName ?: stringResource(R.string.photos_title)
     }
     val filterText = buildString {
@@ -537,11 +542,11 @@ internal fun PhotosScreen(
     Column(modifier = modifier.fillMaxSize()) {
         PhotosTopBar(
             title = title,
-            titleCompact = calendarDayView,
+            folderExternalEnabled = !calendarDayView,
             selectedGroups = selectedGroups,
             visibleGroupKeys = groups.map { it.first },
             onSelectedGroupsChange = onSelectedGroupsChange,
-            openedGroup = openedGroup,
+            openedGroup = topBarOpenedGroup,
             selected = selected,
             selectedPhotos = selectedPhotos,
             visiblePhotos = visiblePhotos,
