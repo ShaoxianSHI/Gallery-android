@@ -55,7 +55,12 @@
     <string name="settings_action_outside">Button</string>
     <string name="settings_action_more">More</string>
     <string name="settings_action_hidden">Hidden</string>
+    <string name="settings_photo_default">Photo page (no selection)</string>
+    <string name="settings_photo_selection">Photos selected</string>
     <string name="settings_photo_actions">Photo actions</string>
+    <string name="settings_event_group_actions">Event group selected</string>
+    <string name="settings_other_group_actions">Other group selected</string>
+    <string name="settings_group_actions">Group actions</string>
     <string name="settings_viewer_actions">Viewer actions</string>
     <string name="settings_buttons">Buttons &amp; menus</string>
     <string name="settings_reset_defaults">Reset to defaults</string>

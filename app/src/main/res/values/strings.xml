@@ -55,7 +55,12 @@
     <string name="settings_action_outside">按钮</string>
     <string name="settings_action_more">更多</string>
     <string name="settings_action_hidden">隐藏</string>
+    <string name="settings_photo_default">照片页（无选中）</string>
+    <string name="settings_photo_selection">照片选中</string>
     <string name="settings_photo_actions">照片页动作</string>
+    <string name="settings_event_group_actions">事件分组选中</string>
+    <string name="settings_other_group_actions">其他分组选中</string>
+    <string name="settings_group_actions">分组选中动作</string>
     <string name="settings_viewer_actions">大图页动作</string>
     <string name="settings_buttons">按钮与菜单</string>
     <string name="settings_reset_defaults">恢复默认</string>

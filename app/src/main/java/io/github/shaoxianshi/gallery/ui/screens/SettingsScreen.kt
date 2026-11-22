@@ -2,6 +2,7 @@ package io.github.shaoxianshi.gallery.ui.screens
 
 import androidx.annotation.StringRes
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -33,6 +34,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Slider
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -59,6 +61,7 @@ import io.github.shaoxianshi.gallery.R
 import io.github.shaoxianshi.gallery.core.data.events.EventKind
 import io.github.shaoxianshi.gallery.core.data.settings.NavigationConfig
 import io.github.shaoxianshi.gallery.core.data.settings.ActionPlacement
+import io.github.shaoxianshi.gallery.core.data.settings.GroupAction
 import io.github.shaoxianshi.gallery.core.data.settings.PhotoAction
 import io.github.shaoxianshi.gallery.core.data.settings.ViewerAction
 import kotlin.math.roundToInt
@@ -119,7 +122,7 @@ fun SettingsScreen(
 
         if (page == SettingsPage.Main)         Card(modifier = Modifier.fillMaxWidth()) {
             Column(
-                modifier = Modifier.padding(16.dp),
+                modifier = Modifier.padding(12.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 Text(
@@ -153,7 +156,7 @@ fun SettingsScreen(
 
         if (page == SettingsPage.Display)         Card(modifier = Modifier.fillMaxWidth()) {
             Column(
-                modifier = Modifier.padding(16.dp),
+                modifier = Modifier.padding(12.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 Row(
@@ -177,14 +180,48 @@ fun SettingsScreen(
                 val latestConfig by rememberUpdatedState(config)
                 val latestOnConfigChange by rememberUpdatedState(onConfigChange)
                 val density = LocalDensity.current
-                val rowHeight = 56.dp
+                val rowHeight = 40.dp
                 val rowPitchPx = with(density) { rowHeight.toPx() }
                 LaunchedEffect(config.tabs) {
                     if (draggingKey == null) orderedTabs = config.tabs
                 }
                 val selectedTabs = orderedTabs
+                val eventFieldGroups = listOf(
+                    Pair(EventKind.Trip, listOf(
+                        NavigationConfig.EVENT_DESTINATION to R.string.nav_event_destination,
+                        NavigationConfig.EVENT_TRANSPORT to R.string.nav_event_transport,
+                        NavigationConfig.EVENT_COMPANIONS to R.string.nav_event_companions,
+                        NavigationConfig.EVENT_RATING to R.string.nav_event_rating,
+                    )),
+                    Pair(EventKind.Show, listOf(
+                        NavigationConfig.EVENT_CITY to R.string.nav_event_city,
+                        NavigationConfig.EVENT_VENUE to R.string.nav_event_venue,
+                        NavigationConfig.EVENT_SHOW_TYPE to R.string.nav_event_show_type,
+                        NavigationConfig.EVENT_ARTIST to R.string.nav_event_artist,
+                        NavigationConfig.EVENT_GUESTS to R.string.nav_event_guests,
+                        NavigationConfig.EVENT_RATING to R.string.nav_event_rating,
+                    )),
+                    Pair(EventKind.Movie, listOf(
+                        NavigationConfig.EVENT_SOURCE to R.string.nav_event_source,
+                        NavigationConfig.EVENT_CREATOR to R.string.nav_event_creator,
+                        NavigationConfig.EVENT_DIRECTOR to R.string.nav_event_director,
+                        NavigationConfig.EVENT_ACTORS to R.string.nav_event_actors,
+                        NavigationConfig.EVENT_LABEL to R.string.nav_event_label,
+                        NavigationConfig.EVENT_TAGS to R.string.nav_event_tags,
+                        NavigationConfig.EVENT_RATING to R.string.nav_event_rating,
+                    )),
+                    Pair(EventKind.Game, listOf(
+                        NavigationConfig.EVENT_PLATFORM to R.string.nav_event_platform,
+                        NavigationConfig.EVENT_DEVELOPER to R.string.nav_event_developer,
+                        NavigationConfig.EVENT_GENRES to R.string.nav_event_genres,
+                        NavigationConfig.EVENT_GAMESTATUS to R.string.nav_event_gamestatus,
+                        NavigationConfig.EVENT_RATING to R.string.nav_event_rating,
+                    )),
+                )
+                val eventKeys = eventFieldGroups.flatMap { it.second.map { field -> field.first } }.toSet()
                 val unselectedTabs = NavigationConfig.ALL_TABS
-                    .filterNot { it in selectedTabs }
+                    .filterNot { it in selectedTabs || it in eventKeys }
+                var expandedEventKind by remember { mutableStateOf<EventKind?>(null) }
                 val atLimit = selectedTabs.size >= NavigationConfig.MAX_TABS
 
                 fun commitTabs(next: List<String>) {
@@ -312,6 +349,65 @@ fun SettingsScreen(
                             Text(navLabel(tabKey))
                         }
                     }
+                    if (unselectedTabs.isNotEmpty()) {
+                        HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
+                    }
+                    eventFieldGroups.forEach { (kind, fields) ->
+                        val expanded = expandedEventKind == kind
+                        TextButton(
+                            onClick = {
+                                expandedEventKind = if (expanded) null else kind
+                            },
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Text(
+                                text = stringResource(kind.label),
+                                modifier = Modifier.weight(1f),
+                            )
+                            Icon(
+                                imageVector = if (expanded) Icons.Default.KeyboardArrowUp
+                                else Icons.Default.KeyboardArrowDown,
+                                contentDescription = null,
+                            )
+                        }
+                        if (expanded) {
+                            fields.forEach { (key, label) ->
+                                val selected = key in selectedTabs
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(rowHeight)
+                                        .clickable {
+                                            commitTabs(
+                                                if (selected) selectedTabs - key
+                                                else if (!atLimit) selectedTabs + key
+                                                else selectedTabs,
+                                            )
+                                        },
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Checkbox(
+                                        checked = selected,
+                                        enabled = !atLimit || selected,
+                                        onCheckedChange = { value ->
+                                            commitTabs(
+                                                if (value) {
+                                                    if (atLimit) selectedTabs
+                                                    else selectedTabs + key
+                                                } else {
+                                                    selectedTabs - key
+                                                },
+                                            )
+                                        },
+                                    )
+                                    Text(
+                                        text = "${stringResource(kind.label)} · " +
+                                            stringResource(label),
+                                    )
+                                }
+                            }
+                        }
+                    }
                 }
                 HorizontalDivider()
                 Text(
@@ -335,11 +431,9 @@ fun SettingsScreen(
         }
 
 
-        if (page == SettingsPage.Display) EventFieldGroupsCard(config, onConfigChange)
-
         if (page == SettingsPage.Main)         Card(modifier = Modifier.fillMaxWidth()) {
             Column(
-                modifier = Modifier.padding(16.dp),
+                modifier = Modifier.padding(12.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 Text(
@@ -372,7 +466,7 @@ fun SettingsScreen(
 
         if (page == SettingsPage.Main)         Card(modifier = Modifier.fillMaxWidth()) {
             Column(
-                modifier = Modifier.padding(16.dp),
+                modifier = Modifier.padding(12.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 Text(
@@ -388,11 +482,9 @@ fun SettingsScreen(
         }
 
 
-        if (page == SettingsPage.Actions)         Card(modifier = Modifier.fillMaxWidth()) {
-            Column(
-                modifier = Modifier.padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
+        if (page == SettingsPage.Actions) Column(
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
@@ -406,22 +498,120 @@ fun SettingsScreen(
                         Text(stringResource(R.string.settings_reset_defaults))
                     }
                 }
+                Surface(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(16.dp),
+                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                ) {
+                    Column(
+                        modifier = Modifier.padding(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
                 ActionPlacementSection(
-                    title = stringResource(R.string.settings_photo_actions),
-                    items = config.photoActions,
-                    placements = config.photoPlacements,
+                    title = stringResource(R.string.settings_photo_default),
+                    items = config.photoDefaultActions,
+                    placements = config.photoDefaultPlacements,
                     label = { stringResource(it.label) },
                     name = { it.name },
                     onPlacement = { action, placement ->
                         onConfigChange(
                             config.copy(
-                                photoPlacements = config.photoPlacements +
+                                photoDefaultPlacements = config.photoDefaultPlacements +
                                     (action.name to placement.name.lowercase()),
                             ).normalized(),
                         )
                     },
-                    onOrder = { onConfigChange(config.copy(photoActions = it).normalized()) },
+                    onOrder = {
+                        onConfigChange(config.copy(photoDefaultActions = it).normalized())
+                    },
                 )
+                    }
+                }
+                Surface(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(16.dp),
+                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                ) {
+                    Column(
+                        modifier = Modifier.padding(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                ActionPlacementSection(
+                    title = stringResource(R.string.settings_photo_selection),
+                    items = config.photoSelectionActions,
+                    placements = config.photoSelectionPlacements,
+                    label = { stringResource(it.label) },
+                    name = { it.name },
+                    onPlacement = { action, placement ->
+                        onConfigChange(
+                            config.copy(
+                                photoSelectionPlacements = config.photoSelectionPlacements +
+                                    (action.name to placement.name.lowercase()),
+                            ).normalized(),
+                        )
+                    },
+                    onOrder = {
+                        onConfigChange(config.copy(photoSelectionActions = it).normalized())
+                    },
+                )
+                    }
+                }
+                Surface(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(16.dp),
+                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                ) {
+                    Column(
+                        modifier = Modifier.padding(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                ActionPlacementSection(
+                    title = stringResource(R.string.settings_event_group_actions),
+                    items = config.eventGroupActions,
+                    placements = config.eventGroupPlacements,
+                    label = { stringResource(it.label) },
+                    name = { it.name },
+                    onPlacement = { action, placement ->
+                        onConfigChange(
+                            config.copy(
+                                eventGroupPlacements = config.eventGroupPlacements +
+                                    (action.name to placement.name.lowercase()),
+                            ).normalized(),
+                        )
+                    },
+                    onOrder = {
+                        onConfigChange(config.copy(eventGroupActions = it).normalized())
+                    },
+                )
+                ActionPlacementSection(
+                    title = stringResource(R.string.settings_other_group_actions),
+                    items = config.otherGroupActions,
+                    placements = config.otherGroupPlacements,
+                    label = { stringResource(it.label) },
+                    name = { it.name },
+                    onPlacement = { action, placement ->
+                        onConfigChange(
+                            config.copy(
+                                otherGroupPlacements = config.otherGroupPlacements +
+                                    (action.name to placement.name.lowercase()),
+                            ).normalized(),
+                        )
+                    },
+                    onOrder = {
+                        onConfigChange(config.copy(otherGroupActions = it).normalized())
+                    },
+                )
+                    }
+                }
+                Surface(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(16.dp),
+                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                ) {
+                    Column(
+                        modifier = Modifier.padding(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
                 ActionPlacementSection(
                     title = stringResource(R.string.settings_viewer_actions),
                     items = config.viewerActions,
@@ -438,7 +628,8 @@ fun SettingsScreen(
                     },
                     onOrder = { onConfigChange(config.copy(viewerActions = it).normalized()) },
                 )
-            }
+                    }
+                }
         }
     }
 }
@@ -476,7 +667,7 @@ private fun <T> ActionPlacementSection(
         color = MaterialTheme.colorScheme.primary,
     )
     val density = LocalDensity.current
-    val rowHeight = 56.dp
+    val rowHeight = 40.dp
     val rowPitchPx = with(density) { rowHeight.toPx() }
     var draggingKey by remember { mutableStateOf<String?>(null) }
     var dragOffset by remember { mutableFloatStateOf(0f) }
@@ -495,8 +686,10 @@ private fun <T> ActionPlacementSection(
         latestOnOrder(ActionPlacement.entries.flatMap { groups[it].orEmpty() })
     }
     Column {
-        ActionPlacement.entries.forEachIndexed { groupIndex, placement ->
-            val group = items.filter { placementOf(it) == placement }
+        val groups = ActionPlacement.entries.map { placement ->
+            placement to items.filter { placementOf(it) == placement }
+        }.filter { it.second.isNotEmpty() }
+        groups.forEachIndexed { groupIndex, (placement, group) ->
             if (groupIndex > 0) {
                 HorizontalDivider(modifier = Modifier.padding(vertical = 6.dp))
             }
@@ -504,7 +697,7 @@ private fun <T> ActionPlacementSection(
                 text = stringResource(placement.label),
                 style = MaterialTheme.typography.labelMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(vertical = 4.dp),
+                modifier = Modifier.padding(vertical = 2.dp),
             )
             group.forEach { item ->
                 val key = name(item)
@@ -531,9 +724,11 @@ private fun <T> ActionPlacementSection(
                         ),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Text(text = label(item), modifier = Modifier.weight(1f))
                     Box {
-                        TextButton(onClick = { placementMenu = true }) {
+                        TextButton(
+                            onClick = { placementMenu = true },
+                            modifier = Modifier.height(36.dp),
+                        ) {
                             Text(stringResource(placement.label))
                         }
                         DropdownMenu(
@@ -551,6 +746,11 @@ private fun <T> ActionPlacementSection(
                             }
                         }
                     }
+                    Text(
+                        text = label(item),
+                        modifier = Modifier.weight(1f),
+                        style = MaterialTheme.typography.bodyMedium,
+                    )
                     Icon(
                         imageVector = Icons.Default.DragIndicator,
                         contentDescription = stringResource(R.string.settings_nav_drag),
@@ -616,99 +816,6 @@ private fun <T> ActionPlacementSection(
 
 
 @Composable
-private fun EventFieldGroupsCard(
-    config: NavigationConfig,
-    onConfigChange: (NavigationConfig) -> Unit,
-) {
-    data class FieldOption(val key: String, val label: Int)
-    val groups = listOf(
-        Pair(EventKind.Trip, listOf(
-            FieldOption(NavigationConfig.EVENT_DESTINATION, R.string.nav_event_destination),
-            FieldOption(NavigationConfig.EVENT_TRANSPORT, R.string.nav_event_transport),
-            FieldOption(NavigationConfig.EVENT_COMPANIONS, R.string.nav_event_companions),
-            FieldOption(NavigationConfig.EVENT_RATING, R.string.nav_event_rating),
-        )),
-        Pair(EventKind.Show, listOf(
-            FieldOption(NavigationConfig.EVENT_CITY, R.string.nav_event_city),
-            FieldOption(NavigationConfig.EVENT_VENUE, R.string.nav_event_venue),
-            FieldOption(NavigationConfig.EVENT_SHOW_TYPE, R.string.nav_event_show_type),
-            FieldOption(NavigationConfig.EVENT_ARTIST, R.string.nav_event_artist),
-            FieldOption(NavigationConfig.EVENT_GUESTS, R.string.nav_event_guests),
-            FieldOption(NavigationConfig.EVENT_RATING, R.string.nav_event_rating),
-        )),
-        Pair(EventKind.Movie, listOf(
-            FieldOption(NavigationConfig.EVENT_SOURCE, R.string.nav_event_source),
-            FieldOption(NavigationConfig.EVENT_CREATOR, R.string.nav_event_creator),
-            FieldOption(NavigationConfig.EVENT_DIRECTOR, R.string.nav_event_director),
-            FieldOption(NavigationConfig.EVENT_ACTORS, R.string.nav_event_actors),
-            FieldOption(NavigationConfig.EVENT_LABEL, R.string.nav_event_label),
-            FieldOption(NavigationConfig.EVENT_TAGS, R.string.nav_event_tags),
-            FieldOption(NavigationConfig.EVENT_RATING, R.string.nav_event_rating),
-        )),
-        Pair(EventKind.Game, listOf(
-            FieldOption(NavigationConfig.EVENT_PLATFORM, R.string.nav_event_platform),
-            FieldOption(NavigationConfig.EVENT_DEVELOPER, R.string.nav_event_developer),
-            FieldOption(NavigationConfig.EVENT_GENRES, R.string.nav_event_genres),
-            FieldOption(NavigationConfig.EVENT_GAMESTATUS, R.string.nav_event_gamestatus),
-            FieldOption(NavigationConfig.EVENT_RATING, R.string.nav_event_rating),
-        )),
-    )
-    Card(modifier = Modifier.fillMaxWidth()) {
-        Column(
-            modifier = Modifier.padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            Text(
-                text = stringResource(R.string.settings_event_fields),
-                style = MaterialTheme.typography.titleMedium,
-            )
-            groups.forEach { (kind, fields) ->
-                var expanded by remember { mutableStateOf(false) }
-                TextButton(
-                    onClick = { expanded = !expanded },
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
-                    Text(
-                        text = stringResource(kind.label),
-                        modifier = Modifier.weight(1f),
-                    )
-                    Icon(
-                        imageVector = if (expanded) Icons.Default.KeyboardArrowUp
-                        else Icons.Default.KeyboardArrowDown,
-                        contentDescription = null,
-                    )
-                }
-                if (expanded) {
-                    fields.forEach { field ->
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Checkbox(
-                                checked = field.key in config.tabs,
-                                onCheckedChange = { checked ->
-                                    val next = if (checked) {
-                                        if (config.tabs.size >= NavigationConfig.MAX_TABS) {
-                                            config.tabs
-                                        } else {
-                                            config.tabs + field.key
-                                        }
-                                    } else {
-                                        config.tabs - field.key
-                                    }
-                                    onConfigChange(config.copy(tabs = next).normalized())
-                                },
-                            )
-                            Text(stringResource(field.label))
-                        }
-                    }
-                }
-            }
-        }
-    }
-}
-
-@Composable
 private fun navLabel(key: String): String {
     return when (key) {
         NavigationConfig.ALL -> stringResource(R.string.nav_all)
@@ -720,25 +827,25 @@ private fun navLabel(key: String): String {
         NavigationConfig.PLACE -> stringResource(R.string.nav_place)
         NavigationConfig.REGION -> stringResource(R.string.nav_region)
         NavigationConfig.EVENT -> stringResource(R.string.nav_event)
-        NavigationConfig.EVENT_SOURCE -> stringResource(R.string.nav_event_source)
+        NavigationConfig.EVENT_SOURCE -> stringResource(EventKind.Movie.label) + " · " + stringResource(R.string.nav_event_source)
         NavigationConfig.EVENT_RATING -> stringResource(R.string.nav_event_rating)
-        NavigationConfig.EVENT_DESTINATION -> stringResource(R.string.nav_event_destination)
-        NavigationConfig.EVENT_SHOW_TYPE -> stringResource(R.string.nav_event_show_type)
-        NavigationConfig.EVENT_PLATFORM -> stringResource(R.string.nav_event_platform)
-        NavigationConfig.EVENT_TRANSPORT -> stringResource(R.string.nav_event_transport)
-        NavigationConfig.EVENT_COMPANIONS -> stringResource(R.string.nav_event_companions)
-        NavigationConfig.EVENT_CITY -> stringResource(R.string.nav_event_city)
-        NavigationConfig.EVENT_VENUE -> stringResource(R.string.nav_event_venue)
-        NavigationConfig.EVENT_ARTIST -> stringResource(R.string.nav_event_artist)
-        NavigationConfig.EVENT_GUESTS -> stringResource(R.string.nav_event_guests)
-        NavigationConfig.EVENT_CREATOR -> stringResource(R.string.nav_event_creator)
-        NavigationConfig.EVENT_DIRECTOR -> stringResource(R.string.nav_event_director)
-        NavigationConfig.EVENT_ACTORS -> stringResource(R.string.nav_event_actors)
-        NavigationConfig.EVENT_LABEL -> stringResource(R.string.nav_event_label)
-        NavigationConfig.EVENT_TAGS -> stringResource(R.string.nav_event_tags)
-        NavigationConfig.EVENT_DEVELOPER -> stringResource(R.string.nav_event_developer)
-        NavigationConfig.EVENT_GENRES -> stringResource(R.string.nav_event_genres)
-        NavigationConfig.EVENT_GAMESTATUS -> stringResource(R.string.nav_event_gamestatus)
+        NavigationConfig.EVENT_DESTINATION -> stringResource(EventKind.Trip.label) + " · " + stringResource(R.string.nav_event_destination)
+        NavigationConfig.EVENT_SHOW_TYPE -> stringResource(EventKind.Show.label) + " · " + stringResource(R.string.nav_event_show_type)
+        NavigationConfig.EVENT_PLATFORM -> stringResource(EventKind.Game.label) + " · " + stringResource(R.string.nav_event_platform)
+        NavigationConfig.EVENT_TRANSPORT -> stringResource(EventKind.Trip.label) + " · " + stringResource(R.string.nav_event_transport)
+        NavigationConfig.EVENT_COMPANIONS -> stringResource(EventKind.Trip.label) + " · " + stringResource(R.string.nav_event_companions)
+        NavigationConfig.EVENT_CITY -> stringResource(EventKind.Show.label) + " · " + stringResource(R.string.nav_event_city)
+        NavigationConfig.EVENT_VENUE -> stringResource(EventKind.Show.label) + " · " + stringResource(R.string.nav_event_venue)
+        NavigationConfig.EVENT_ARTIST -> stringResource(EventKind.Show.label) + " · " + stringResource(R.string.nav_event_artist)
+        NavigationConfig.EVENT_GUESTS -> stringResource(EventKind.Show.label) + " · " + stringResource(R.string.nav_event_guests)
+        NavigationConfig.EVENT_CREATOR -> stringResource(EventKind.Movie.label) + " · " + stringResource(R.string.nav_event_creator)
+        NavigationConfig.EVENT_DIRECTOR -> stringResource(EventKind.Movie.label) + " · " + stringResource(R.string.nav_event_director)
+        NavigationConfig.EVENT_ACTORS -> stringResource(EventKind.Movie.label) + " · " + stringResource(R.string.nav_event_actors)
+        NavigationConfig.EVENT_LABEL -> stringResource(EventKind.Movie.label) + " · " + stringResource(R.string.nav_event_label)
+        NavigationConfig.EVENT_TAGS -> stringResource(EventKind.Movie.label) + " · " + stringResource(R.string.nav_event_tags)
+        NavigationConfig.EVENT_DEVELOPER -> stringResource(EventKind.Game.label) + " · " + stringResource(R.string.nav_event_developer)
+        NavigationConfig.EVENT_GENRES -> stringResource(EventKind.Game.label) + " · " + stringResource(R.string.nav_event_genres)
+        NavigationConfig.EVENT_GAMESTATUS -> stringResource(EventKind.Game.label) + " · " + stringResource(R.string.nav_event_gamestatus)
         NavigationConfig.CALENDAR -> stringResource(R.string.tab_calendar)
         else -> key
     }

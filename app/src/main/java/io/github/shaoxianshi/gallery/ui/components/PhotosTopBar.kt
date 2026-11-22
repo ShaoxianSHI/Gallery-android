@@ -242,8 +242,8 @@ internal fun PhotosTopBar(
                     val movieEvent = single?.let { photo ->
                         events.firstOrNull { it.id == photo.eventId && it.kind == "movie" }
                     }
-                    displayConfig.photoActions
-                        .filter { displayConfig.photoPlacement(it) == "outside" }
+                    displayConfig.photoDefaultActions
+                        .filter { displayConfig.photoDefaultPlacement(it) == "outside" }
                         .forEach { action ->
                         when (action) {
                             PhotoAction.Rename -> if (single != null) {
@@ -371,8 +371,8 @@ internal fun PhotosTopBar(
                 }
 
                 else -> {
-                    displayConfig.photoActions
-                        .filter { displayConfig.photoPlacement(it) == "outside" }
+                    displayConfig.photoSelectionActions
+                        .filter { displayConfig.photoSelectionPlacement(it) == "outside" }
                         .forEach { action ->
                         when (action) {
                             PhotoAction.Search -> IconButton(onClick = onOpenSearch) {
@@ -525,8 +525,8 @@ internal fun PhotosTopBar(
                         val movieEvent = single?.let { photo ->
                             events.firstOrNull { it.id == photo.eventId && it.kind == "movie" }
                         }
-                        displayConfig.photoActions
-                            .filter { displayConfig.photoPlacement(it) == "more" }
+                        displayConfig.photoSelectionActions
+                            .filter { displayConfig.photoSelectionPlacement(it) == "more" }
                             .forEach { action ->
                             when (action) {
                                 PhotoAction.Share -> DropdownMenuItem(

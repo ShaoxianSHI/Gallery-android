@@ -127,10 +127,16 @@ object AppSettings {
             put("photoSort", config.photoSort)
             put("photoGroup", config.photoGroup)
             put("movieAdultSources", config.movieAdultSources)
-            put("photoActions", JSONArray(config.photoActions.map { it.name }))
-            put("photoPlacements", JSONObject(config.photoPlacements as Map<*, *>))
+            put("photoDefaultActions", JSONArray(config.photoDefaultActions.map { it.name }))
+            put("photoDefaultPlacements", JSONObject(config.photoDefaultPlacements as Map<*, *>))
+            put("photoSelectionActions", JSONArray(config.photoSelectionActions.map { it.name }))
+            put("photoSelectionPlacements", JSONObject(config.photoSelectionPlacements as Map<*, *>))
             put("viewerActions", JSONArray(config.viewerActions.map { it.name }))
             put("viewerPlacements", JSONObject(config.viewerPlacements as Map<*, *>))
+            put("eventGroupActions", JSONArray(config.eventGroupActions.map { it.name }))
+            put("eventGroupPlacements", JSONObject(config.eventGroupPlacements as Map<*, *>))
+            put("otherGroupActions", JSONArray(config.otherGroupActions.map { it.name }))
+            put("otherGroupPlacements", JSONObject(config.otherGroupPlacements as Map<*, *>))
         }
     }
 
@@ -164,18 +170,36 @@ object AppSettings {
             photoSort = json.optBoolean("photoSort", true),
             photoGroup = json.optBoolean("photoGroup", true),
             movieAdultSources = json.optBoolean("movieAdultSources", false),
-            photoActions = enums(
-                "photoActions",
+            photoDefaultActions = enums(
+                "photoDefaultActions",
                 PhotoAction.entries.toTypedArray(),
-                NavigationConfig.DEFAULT_PHOTO_ACTIONS,
+                NavigationConfig.DEFAULT_PHOTO_DEFAULT_ACTIONS,
             ),
-            photoPlacements = stringMap("photoPlacements"),
+            photoDefaultPlacements = stringMap("photoDefaultPlacements"),
+            photoSelectionActions = enums(
+                "photoSelectionActions",
+                PhotoAction.entries.toTypedArray(),
+                NavigationConfig.DEFAULT_PHOTO_SELECTION_ACTIONS,
+            ),
+            photoSelectionPlacements = stringMap("photoSelectionPlacements"),
             viewerActions = enums(
                 "viewerActions",
                 ViewerAction.entries.toTypedArray(),
                 NavigationConfig.DEFAULT_VIEWER_ACTIONS,
             ),
             viewerPlacements = stringMap("viewerPlacements"),
+            eventGroupActions = enums(
+                "eventGroupActions",
+                GroupAction.entries.toTypedArray(),
+                NavigationConfig.DEFAULT_EVENT_GROUP_ACTIONS,
+            ),
+            eventGroupPlacements = stringMap("eventGroupPlacements"),
+            otherGroupActions = enums(
+                "otherGroupActions",
+                GroupAction.entries.toTypedArray(),
+                NavigationConfig.DEFAULT_OTHER_GROUP_ACTIONS,
+            ),
+            otherGroupPlacements = stringMap("otherGroupPlacements"),
         ).normalized()
     }
 

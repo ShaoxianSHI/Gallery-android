@@ -32,6 +32,20 @@ enum class PhotoAction(@param:StringRes val label: Int) {
     SetEventCover(R.string.event_set_cover),
 }
 
+enum class GroupAction(@param:StringRes val label: Int) {
+    SelectAll(R.string.selection_all),
+    External(R.string.topbar_open_external),
+    Edit(R.string.viewer_edit),
+    Share(R.string.menu_share_group),
+    Copy(R.string.action_copy),
+    CopyPath(R.string.action_copy_path),
+    CopyToAlbum(R.string.viewer_copy_to_album),
+    MoveToAlbum(R.string.viewer_move_to_album),
+    Delete(R.string.selection_delete),
+    LeaveEvent(R.string.event_leave),
+    ClearEventCover(R.string.event_clear_cover),
+}
+
 enum class ViewerAction(@param:StringRes val label: Int) {
     Edit(R.string.viewer_edit),
     Rename(R.string.viewer_rename),
@@ -61,20 +75,40 @@ data class NavigationConfig(
     val viewerDelete: Boolean = true,
     /** 是否允许打开 JavDB / Pornhub 的影片链接；默认关闭。 */
     val movieAdultSources: Boolean = false,
-    /** 照片页动作的统一候选顺序；位置由 photoPlacements 决定。 */
-    val photoActions: List<PhotoAction> = DEFAULT_PHOTO_ACTIONS,
-    val photoPlacements: Map<String, String> = DEFAULT_PHOTO_PLACEMENTS,
+    /** 照片页无选中时的动作。 */
+    val photoDefaultActions: List<PhotoAction> = DEFAULT_PHOTO_DEFAULT_ACTIONS,
+    val photoDefaultPlacements: Map<String, String> = DEFAULT_PHOTO_DEFAULT_PLACEMENTS,
+    /** 照片选中时的动作。 */
+    val photoSelectionActions: List<PhotoAction> = DEFAULT_PHOTO_SELECTION_ACTIONS,
+    val photoSelectionPlacements: Map<String, String> = DEFAULT_PHOTO_SELECTION_PLACEMENTS,
     /** 大图页动作的统一候选顺序；位置由 viewerPlacements 决定。 */
     val viewerActions: List<ViewerAction> = DEFAULT_VIEWER_ACTIONS,
     val viewerPlacements: Map<String, String> = DEFAULT_VIEWER_PLACEMENTS,
+    val eventGroupActions: List<GroupAction> = DEFAULT_EVENT_GROUP_ACTIONS,
+    val eventGroupPlacements: Map<String, String> = DEFAULT_EVENT_GROUP_PLACEMENTS,
+    val otherGroupActions: List<GroupAction> = DEFAULT_OTHER_GROUP_ACTIONS,
+    val otherGroupPlacements: Map<String, String> = DEFAULT_OTHER_GROUP_PLACEMENTS,
     val photoSort: Boolean = true,
     val photoGroup: Boolean = true,
 ) {
-    fun photoPlacement(action: PhotoAction): String =
-        photoPlacements[action.name] ?: DEFAULT_PHOTO_PLACEMENTS[action.name] ?: "more"
+    fun photoDefaultPlacement(action: PhotoAction): String =
+        photoDefaultPlacements[action.name]
+            ?: DEFAULT_PHOTO_DEFAULT_PLACEMENTS[action.name] ?: "more"
+
+    fun photoSelectionPlacement(action: PhotoAction): String =
+        photoSelectionPlacements[action.name]
+            ?: DEFAULT_PHOTO_SELECTION_PLACEMENTS[action.name] ?: "more"
 
     fun viewerPlacement(action: ViewerAction): String =
         viewerPlacements[action.name] ?: DEFAULT_VIEWER_PLACEMENTS[action.name] ?: "more"
+
+    fun eventGroupPlacement(action: GroupAction): String =
+        eventGroupPlacements[action.name]
+            ?: DEFAULT_EVENT_GROUP_PLACEMENTS[action.name] ?: "more"
+
+    fun otherGroupPlacement(action: GroupAction): String =
+        otherGroupPlacements[action.name]
+            ?: DEFAULT_OTHER_GROUP_PLACEMENTS[action.name] ?: "more"
 
     private fun <T> normalizeActions(items: List<T>, all: List<T>): List<T> {
         val known = items.distinct()
@@ -87,12 +121,25 @@ data class NavigationConfig(
             .filter { it in ALL_TABS }
             .distinct()
             .take(MAX_TABS)
-        val mergedPhotoPlacements = DEFAULT_PHOTO_PLACEMENTS + photoPlacements.filterValues {
-            it in setOf("outside", "more", "hidden")
-        }
+        val mergedPhotoDefaultPlacements =
+            DEFAULT_PHOTO_DEFAULT_PLACEMENTS + photoDefaultPlacements.filterValues {
+                it in setOf("outside", "more", "hidden")
+            }
+        val mergedPhotoSelectionPlacements =
+            DEFAULT_PHOTO_SELECTION_PLACEMENTS + photoSelectionPlacements.filterValues {
+                it in setOf("outside", "more", "hidden")
+            }
         val mergedViewerPlacements = DEFAULT_VIEWER_PLACEMENTS + viewerPlacements.filterValues {
             it in setOf("outside", "more", "hidden")
         }
+        val mergedEventGroupPlacements =
+            DEFAULT_EVENT_GROUP_PLACEMENTS + eventGroupPlacements.filterValues {
+                it in setOf("outside", "more", "hidden")
+            }
+        val mergedOtherGroupPlacements =
+            DEFAULT_OTHER_GROUP_PLACEMENTS + otherGroupPlacements.filterValues {
+                it in setOf("outside", "more", "hidden")
+            }
         fun rank(raw: String?): Int = when (raw) {
             "outside" -> 0
             "more" -> 1
@@ -106,12 +153,29 @@ data class NavigationConfig(
                 key.isNotBlank() && (value == "sections" || value == "groups")
             },
             sortDirections = sortDirections.filterKeys { it.isNotBlank() },
-            photoActions = normalizeActions(photoActions, PhotoAction.entries.toList())
-                .sortedBy { rank(mergedPhotoPlacements[it.name]) },
+            photoDefaultActions = normalizeActions(
+                photoDefaultActions,
+                DEFAULT_PHOTO_DEFAULT_ACTIONS,
+            ).sortedBy { rank(mergedPhotoDefaultPlacements[it.name]) },
+            photoDefaultPlacements = mergedPhotoDefaultPlacements,
+            photoSelectionActions = normalizeActions(
+                photoSelectionActions,
+                DEFAULT_PHOTO_SELECTION_ACTIONS,
+            ).sortedBy { rank(mergedPhotoSelectionPlacements[it.name]) },
+            photoSelectionPlacements = mergedPhotoSelectionPlacements,
             viewerActions = normalizeActions(viewerActions, ViewerAction.entries.toList())
                 .sortedBy { rank(mergedViewerPlacements[it.name]) },
-            photoPlacements = mergedPhotoPlacements,
             viewerPlacements = mergedViewerPlacements,
+            eventGroupActions = normalizeActions(
+                eventGroupActions,
+                DEFAULT_EVENT_GROUP_ACTIONS,
+            ).sortedBy { rank(mergedEventGroupPlacements[it.name]) },
+            eventGroupPlacements = mergedEventGroupPlacements,
+            otherGroupActions = normalizeActions(
+                otherGroupActions,
+                DEFAULT_OTHER_GROUP_ACTIONS,
+            ).sortedBy { rank(mergedOtherGroupPlacements[it.name]) },
+            otherGroupPlacements = mergedOtherGroupPlacements,
         )
     }
 
@@ -181,8 +245,15 @@ data class NavigationConfig(
         )
         val DEFAULT_TABS = listOf(ALL, FOLDER, CALENDAR, PLACE)
 
-        val DEFAULT_PHOTO_ACTIONS = listOf(
+        val DEFAULT_PHOTO_DEFAULT_ACTIONS = listOf(
             PhotoAction.Search,
+            PhotoAction.SelectAll,
+            PhotoAction.External,
+        )
+        val DEFAULT_PHOTO_DEFAULT_PLACEMENTS = DEFAULT_PHOTO_DEFAULT_ACTIONS.associate {
+            it.name to "outside"
+        }
+        val DEFAULT_PHOTO_SELECTION_ACTIONS = listOf(
             PhotoAction.Rename,
             PhotoAction.SelectAll,
             PhotoAction.External,
@@ -195,12 +266,51 @@ data class NavigationConfig(
             PhotoAction.AssignEvent,
             PhotoAction.SetEventCover,
         )
-        val DEFAULT_PHOTO_PLACEMENTS = DEFAULT_PHOTO_ACTIONS.associate {
+        val DEFAULT_PHOTO_SELECTION_PLACEMENTS = DEFAULT_PHOTO_SELECTION_ACTIONS.associate {
             it.name to if (it in listOf(
-                    PhotoAction.Search,
                     PhotoAction.Rename,
                     PhotoAction.SelectAll,
                     PhotoAction.External,
+                )
+            ) "outside" else "more"
+        }
+        val DEFAULT_EVENT_GROUP_ACTIONS = listOf(
+            GroupAction.SelectAll,
+            GroupAction.External,
+            GroupAction.Edit,
+            GroupAction.Share,
+            GroupAction.Copy,
+            GroupAction.CopyPath,
+            GroupAction.CopyToAlbum,
+            GroupAction.MoveToAlbum,
+            GroupAction.Delete,
+            GroupAction.LeaveEvent,
+            GroupAction.ClearEventCover,
+        )
+        val DEFAULT_EVENT_GROUP_PLACEMENTS = DEFAULT_EVENT_GROUP_ACTIONS.associate {
+            it.name to if (it in listOf(
+                    GroupAction.SelectAll,
+                    GroupAction.External,
+                    GroupAction.Edit,
+                )
+            ) "outside" else "more"
+        }
+        val DEFAULT_OTHER_GROUP_ACTIONS = listOf(
+            GroupAction.SelectAll,
+            GroupAction.External,
+            GroupAction.Edit,
+            GroupAction.Share,
+            GroupAction.Copy,
+            GroupAction.CopyPath,
+            GroupAction.CopyToAlbum,
+            GroupAction.MoveToAlbum,
+            GroupAction.Delete,
+        )
+        val DEFAULT_OTHER_GROUP_PLACEMENTS = DEFAULT_OTHER_GROUP_ACTIONS.associate {
+            it.name to if (it in listOf(
+                    GroupAction.SelectAll,
+                    GroupAction.External,
+                    GroupAction.Edit,
                 )
             ) "outside" else "more"
         }
