@@ -27,6 +27,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -101,6 +102,8 @@ internal fun PhotosTopBar(
     }
     val outsideActions = displayConfig.outsideActions(actionContext)
     val moreActions = displayConfig.moreActions(actionContext)
+    val selectAllEnabled = visiblePhotos.isNotEmpty() &&
+        visiblePhotos.any { it.relPath !in selected }
 
     val selectedGroupKey = selectedGroups.singleOrNull()
     val selectedGroupEvent = selectedGroupKey?.let { key ->
@@ -181,7 +184,7 @@ internal fun PhotosTopBar(
         }
         UiAction.SelectAll -> actionContext != ActionContext.Viewer
         UiAction.External -> when (actionContext) {
-            ActionContext.ThumbSelected -> singlePhoto != null
+            ActionContext.ThumbSelected -> true
             ActionContext.Viewer -> false
             else -> true
         }
@@ -229,6 +232,7 @@ internal fun PhotosTopBar(
     }
 
     fun isEnabled(action: UiAction): Boolean = when (action) {
+        UiAction.SelectAll -> selectAllEnabled
         UiAction.External -> when (actionContext) {
             ActionContext.ThumbSelected -> singlePhoto != null
             ActionContext.Viewer -> false
@@ -393,21 +397,23 @@ internal fun PhotosTopBar(
                     .padding(horizontal = 4.dp),
             )
             outsideActions.filter { isVisible(it) }.forEach { action ->
-                val enabled = isEnabled(action)
-                IconButton(
-                    enabled = enabled,
-                    onClick = { perform(action) },
-                ) {
-                    Icon(
-                        imageVector = action.icon,
-                        contentDescription = topBarActionLabel(
-                            action = action,
-                            actionContext = actionContext,
-                            groupMode = groupMode,
-                            openedGroup = openedGroup,
-                            groupLayout = groupLayout,
-                        ),
-                    )
+                key(action) {
+                    val enabled = isEnabled(action)
+                    IconButton(
+                        enabled = enabled,
+                        onClick = { perform(action) },
+                    ) {
+                        Icon(
+                            imageVector = action.icon,
+                            contentDescription = topBarActionLabel(
+                                action = action,
+                                actionContext = actionContext,
+                                groupMode = groupMode,
+                                openedGroup = openedGroup,
+                                groupLayout = groupLayout,
+                            ),
+                        )
+                    }
                 }
             }
             Box {
@@ -422,25 +428,27 @@ internal fun PhotosTopBar(
                     onDismissRequest = { overflowOpen = false },
                 ) {
                     moreActions.filter { isVisible(it) }.forEach { action ->
-                        DropdownMenuItem(
-                            text = {
-                                Text(
-                                    topBarActionLabel(
-                                        action = action,
-                                        actionContext = actionContext,
-                                        groupMode = groupMode,
-                                        openedGroup = openedGroup,
-                                        groupLayout = groupLayout,
-                                    ),
-                                )
-                            },
-                            leadingIcon = { Icon(action.icon, contentDescription = null) },
-                            enabled = isEnabled(action),
-                            onClick = {
-                                overflowOpen = false
-                                perform(action)
-                            },
-                        )
+                        key(action) {
+                            DropdownMenuItem(
+                                text = {
+                                    Text(
+                                        topBarActionLabel(
+                                            action = action,
+                                            actionContext = actionContext,
+                                            groupMode = groupMode,
+                                            openedGroup = openedGroup,
+                                            groupLayout = groupLayout,
+                                        ),
+                                    )
+                                },
+                                leadingIcon = { Icon(action.icon, contentDescription = null) },
+                                enabled = isEnabled(action),
+                                onClick = {
+                                    overflowOpen = false
+                                    perform(action)
+                                },
+                            )
+                        }
                         if (action == UiAction.ToggleGroupLayout) {
                             HorizontalDivider()
                         }

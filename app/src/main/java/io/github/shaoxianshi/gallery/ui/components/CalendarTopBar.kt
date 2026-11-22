@@ -20,6 +20,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -93,17 +94,19 @@ internal fun CalendarTopBar(
                     .padding(horizontal = 4.dp),
             )
             outside.forEach { action ->
-                IconButton(
-                    enabled = action != UiAction.External &&
-                        (action != UiAction.SelectAll || selectAllEnabled),
-                    onClick = {
-                        if (action == UiAction.SelectAll) onSelectAll() else onAction(action)
-                    },
-                ) {
-                    Icon(
-                        imageVector = action.icon,
-                        contentDescription = calendarActionLabel(action, level),
-                    )
+                key(action) {
+                    IconButton(
+                        enabled = action != UiAction.External &&
+                            (action != UiAction.SelectAll || selectAllEnabled),
+                        onClick = {
+                            if (action == UiAction.SelectAll) onSelectAll() else onAction(action)
+                        },
+                    ) {
+                        Icon(
+                            imageVector = action.icon,
+                            contentDescription = calendarActionLabel(action, level),
+                        )
+                    }
                 }
             }
             Box {
@@ -118,16 +121,22 @@ internal fun CalendarTopBar(
                     onDismissRequest = { moreOpen = false },
                 ) {
                     more.forEach { action ->
-                        DropdownMenuItem(
-                            text = { Text(calendarActionLabel(action, level)) },
-                            leadingIcon = { Icon(action.icon, contentDescription = null) },
-                            enabled = action != UiAction.External &&
-                                (action != UiAction.SelectAll || selectAllEnabled),
-                            onClick = {
-                                moreOpen = false
-                                if (action == UiAction.SelectAll) onSelectAll() else onAction(action)
-                            },
-                        )
+                        key(action) {
+                            DropdownMenuItem(
+                                text = { Text(calendarActionLabel(action, level)) },
+                                leadingIcon = { Icon(action.icon, contentDescription = null) },
+                                enabled = action != UiAction.External &&
+                                    (action != UiAction.SelectAll || selectAllEnabled),
+                                onClick = {
+                                    moreOpen = false
+                                    if (action == UiAction.SelectAll) {
+                                        onSelectAll()
+                                    } else {
+                                        onAction(action)
+                                    }
+                                },
+                            )
+                        }
                         if (action == UiAction.ToggleGroupLayout) {
                             HorizontalDivider()
                         }
