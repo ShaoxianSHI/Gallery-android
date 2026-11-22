@@ -41,7 +41,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
@@ -63,8 +65,33 @@ import kotlin.math.abs
 import kotlinx.coroutines.launch
 
 
+/**
+ * 不消费事件的单击检测：交给大图/视频子视图继续处理缩放和拖动，
+ * 只利用 Initial pass 判断“按下后没有移动就抬起”。
+ */
+internal fun Modifier.detectTapPassThrough(onTap: () -> Unit): Modifier = pointerInput(onTap) {
+    awaitEachGesture {
+        awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+        var moved = false
+        var released = false
+        do {
+            val event = awaitPointerEvent(PointerEventPass.Initial)
+            event.changes.forEach { change ->
+                if (change.positionChange().getDistance() > viewConfiguration.touchSlop) {
+                    moved = true
+                }
+                if (!change.pressed) released = true
+            }
+        } while (event.changes.any { it.pressed })
+        if (released && !moved) onTap()
+    }
+}
+
 @Composable
-internal fun SubsamplingImage(photo: ScannedPhoto) {
+internal fun SubsamplingImage(
+    photo: ScannedPhoto,
+    onTap: (() -> Unit)? = null,
+) {
     AndroidView(
         factory = { context ->
             android.util.Log.d(
@@ -78,7 +105,9 @@ internal fun SubsamplingImage(photo: ScannedPhoto) {
                 setPanLimit(SubsamplingScaleImageView.PAN_LIMIT_INSIDE)
             }
         },
-        modifier = Modifier.fillMaxSize(),
+        modifier = Modifier
+            .fillMaxSize()
+            .then(if (onTap == null) Modifier else Modifier.detectTapPassThrough(onTap)),
     )
 }
 
@@ -93,6 +122,7 @@ internal fun ZoomableImage(
     imageLoader: ImageLoader,
     onDismiss: (() -> Unit)? = null,
     onInfo: (() -> Unit)? = null,
+    onTap: (() -> Unit)? = null,
 ) {
     val scope = rememberCoroutineScope()
     var dragSettleJob by remember(photo.uri) { mutableStateOf<Job?>(null) }
@@ -194,6 +224,7 @@ internal fun ZoomableImage(
             }
             .pointerInput(photo.uri) {
                 detectTapGestures(
+                    onTap = { onTap?.invoke() },
                     onDoubleTap = {
                         if (scale > 1f) {
                             scale = 1f

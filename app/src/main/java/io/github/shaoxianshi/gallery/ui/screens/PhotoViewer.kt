@@ -16,9 +16,12 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
@@ -105,6 +108,8 @@ internal fun PhotoViewer(
         pageCount = { photos.size },
     )
     var showInfo by remember { mutableStateOf(initialInfo) }
+    // 顶部信息条与底部操作条覆盖在照片上；单击照片切换显示。
+    var showChrome by remember { mutableStateOf(true) }
     var renameOpen by remember { mutableStateOf(false) }
     var moreOpen by remember { mutableStateOf(false) }
     var albumAction by remember { mutableStateOf<AlbumAction?>(null) }
@@ -150,11 +155,46 @@ internal fun PhotoViewer(
                 showInfo = false
             }
 
-            Column(modifier = Modifier.fillMaxSize()) {
+            val chromeBackground = Color.Black.copy(alpha = 0.58f)
+            val chromeBottomReserve = 84.dp +
+                WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+            HorizontalPager(
+                state = pagerState,
+                beyondViewportPageCount = 0,
+                modifier = Modifier.fillMaxSize(),
+            ) { page ->
+                val photo = photos[page]
+                if (photo.isVideo) {
+                    VideoPage(
+                        photo = photo,
+                        showChrome = showChrome,
+                        onToggleChrome = { showChrome = !showChrome },
+                        bottomReserved = if (showChrome) chromeBottomReserve else 0.dp,
+                        onInfo = { showInfo = true },
+                        onDismiss = onDismiss,
+                    )
+                } else if (isHuge(photo)) {
+                    SubsamplingImage(
+                        photo = photo,
+                        onTap = { showChrome = !showChrome },
+                    )
+                } else {
+                    ZoomableImage(
+                        photo = photo,
+                        imageLoader = imageLoader,
+                        onDismiss = onDismiss,
+                        onInfo = { showInfo = true },
+                        onTap = { showChrome = !showChrome },
+                    )
+                }
+            }
+
+            if (showChrome) {
                 Column(
                     modifier = Modifier
+                        .align(Alignment.TopCenter)
                         .fillMaxWidth()
-                        .background(Color.Black)
+                        .background(chromeBackground)
                         .statusBarsPadding()
                         .padding(horizontal = 16.dp, vertical = 10.dp),
                     verticalArrangement = Arrangement.spacedBy(2.dp),
@@ -174,36 +214,11 @@ internal fun PhotoViewer(
                     )
                 }
 
-                HorizontalPager(
-                    state = pagerState,
-                    beyondViewportPageCount = 0,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .weight(1f),
-                ) { page ->
-                    val photo = photos[page]
-                    if (photo.isVideo) {
-                        VideoPage(
-                            photo = photo,
-                            onInfo = { showInfo = true },
-                            onDismiss = { onDismiss() },
-                        )
-                    } else if (isHuge(photo)) {
-                        SubsamplingImage(photo = photo)
-                    } else {
-                        ZoomableImage(
-                            photo = photo,
-                            imageLoader = imageLoader,
-                            onDismiss = { onDismiss() },
-                            onInfo = { showInfo = true },
-                        )
-                    }
-                }
-
                 Row(
                     modifier = Modifier
+                        .align(Alignment.BottomCenter)
                         .fillMaxWidth()
-                        .background(Color.Black)
+                        .background(chromeBackground)
                         .navigationBarsPadding()
                         .padding(horizontal = 8.dp, vertical = 4.dp)
                         .padding(bottom = 10.dp),

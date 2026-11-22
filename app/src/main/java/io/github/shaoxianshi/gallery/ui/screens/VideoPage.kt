@@ -5,7 +5,9 @@ import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.widget.Toast
 import androidx.compose.foundation.background
-import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.calculatePan
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -51,6 +53,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.media3.common.MediaItem
@@ -60,11 +63,15 @@ import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.ui.PlayerView
 import io.github.shaoxianshi.gallery.core.data.saf.ScannedPhoto
 import java.util.Locale
+import kotlin.math.abs
 
 
 @Composable
 internal fun VideoPage(
     photo: ScannedPhoto,
+    showChrome: Boolean,
+    onToggleChrome: () -> Unit,
+    bottomReserved: Dp,
     onInfo: () -> Unit,
     onDismiss: () -> Unit,
 ) {
@@ -76,7 +83,6 @@ internal fun VideoPage(
     var playing by remember(photo.uri) { mutableStateOf(true) }
     var dragging by remember(photo.uri) { mutableStateOf(false) }
     var dragValue by remember(photo.uri) { mutableFloatStateOf(0f) }
-    var swipeY by remember(photo.uri) { mutableFloatStateOf(0f) }
     val player = remember(photo.uri) {
         ExoPlayer.Builder(context).build().apply {
             addListener(
@@ -109,24 +115,10 @@ internal fun VideoPage(
         }
     }
 
-    Column(modifier = Modifier.fillMaxSize()) {
+    Box(modifier = Modifier.fillMaxSize()) {
+        // 视频始终按整屏居中，进度条单独覆盖在底部，不参与布局计算。
         BoxWithConstraints(
-            modifier = Modifier
-                .fillMaxWidth()
-                .weight(1f)
-                .pointerInput(photo.uri) {
-                    detectVerticalDragGestures(
-                        onDragEnd = {
-                            if (swipeY < -120f) {
-                                onInfo()
-                            } else if (swipeY > 160f) {
-                                onDismiss()
-                            }
-                            swipeY = 0f
-                        },
-                        onVerticalDrag = { _, delta -> swipeY += delta },
-                    )
-                },
+            modifier = Modifier.fillMaxSize(),
             contentAlignment = Alignment.Center,
         ) {
             val videoWidth = photo.width ?: 0
@@ -203,12 +195,56 @@ internal fun VideoPage(
                     }
                 }
             }
+            if (errorMessage == null) {
+                // 透明手势层：单击切换信息条/操作条，上滑信息、下滑关闭；
+                // 横向滑动不消费，继续交给外层 Pager 翻页。
+                Box(
+                    modifier = Modifier
+                        .matchParentSize()
+                        .pointerInput(photo.uri) {
+                            awaitEachGesture {
+                                awaitFirstDown(requireUnconsumed = false)
+                                var totalX = 0f
+                                var totalY = 0f
+                                var axis = 0
+                                do {
+                                    val event = awaitPointerEvent()
+                                    if (event.changes.none { it.pressed }) break
+                                    val pan = event.calculatePan()
+                                    totalX += pan.x
+                                    totalY += pan.y
+                                    if (axis == 0 &&
+                                        (abs(totalX) > viewConfiguration.touchSlop ||
+                                            abs(totalY) > viewConfiguration.touchSlop)
+                                    ) {
+                                        axis = if (abs(totalX) > abs(totalY)) 1 else 2
+                                    }
+                                    if (axis == 2) {
+                                        event.changes.forEach { change ->
+                                            if (change.position != change.previousPosition) {
+                                                change.consume()
+                                            }
+                                        }
+                                    }
+                                } while (true)
+                                when {
+                                    axis == 0 -> onToggleChrome()
+                                    totalY < -120f -> onInfo()
+                                    totalY > 160f -> onDismiss()
+                                }
+                            }
+                        },
+                )
+            }
         }
-        if (errorMessage == null) {
+        if (showChrome && errorMessage == null) {
             Row(
                 modifier = Modifier
+                    .align(Alignment.BottomCenter)
                     .fillMaxWidth()
-                    .padding(horizontal = 12.dp, vertical = 2.dp),
+                    .background(Color.Black.copy(alpha = 0.45f))
+                    .padding(horizontal = 12.dp, vertical = 2.dp)
+                    .padding(bottom = bottomReserved),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
