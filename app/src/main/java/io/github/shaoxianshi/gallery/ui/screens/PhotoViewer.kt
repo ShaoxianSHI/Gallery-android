@@ -171,32 +171,146 @@ internal fun PhotoViewer(
                 modifier = Modifier.fillMaxSize(),
             ) { page ->
                 when (page) {
-                    VIEWER_IMAGE_PAGE -> HorizontalPager(
-                        state = pagerState,
-                        beyondViewportPageCount = 0,
-                        modifier = Modifier.fillMaxSize(),
-                    ) { photoPage ->
-                        val photo = photos[photoPage]
-                        if (photo.isVideo) {
-                            VideoPage(
-                                photo = photo,
-                                showChrome = showChrome,
-                                onToggleChrome = { showChrome = !showChrome },
-                                bottomReserved = if (showChrome) chromeBottomReserve else 0.dp,
-                                onDismiss = onDismiss,
-                            )
-                        } else if (isHuge(photo)) {
-                            SubsamplingImage(
-                                photo = photo,
-                                onTap = { showChrome = !showChrome },
-                            )
-                        } else {
-                            ZoomableImage(
-                                photo = photo,
-                                imageLoader = imageLoader,
-                                onDismiss = onDismiss,
-                                onTap = { showChrome = !showChrome },
-                            )
+                    VIEWER_IMAGE_PAGE -> Box(modifier = Modifier.fillMaxSize()) {
+                        HorizontalPager(
+                            state = pagerState,
+                            beyondViewportPageCount = 0,
+                            modifier = Modifier.fillMaxSize(),
+                        ) { photoPage ->
+                            val photo = photos[photoPage]
+                            if (photo.isVideo) {
+                                VideoPage(
+                                    photo = photo,
+                                    showChrome = showChrome,
+                                    onToggleChrome = { showChrome = !showChrome },
+                                    bottomReserved = if (showChrome) chromeBottomReserve else 0.dp,
+                                    onDismiss = onDismiss,
+                                )
+                            } else if (isHuge(photo)) {
+                                SubsamplingImage(
+                                    photo = photo,
+                                    onTap = { showChrome = !showChrome },
+                                )
+                            } else {
+                                ZoomableImage(
+                                    photo = photo,
+                                    imageLoader = imageLoader,
+                                    onDismiss = onDismiss,
+                                    onTap = { showChrome = !showChrome },
+                                )
+                            }
+                        }
+                        if (showChrome) {
+                            Column(
+                                modifier = Modifier
+                                    .align(Alignment.TopCenter)
+                                    .fillMaxWidth()
+                                    .background(chromeBackground)
+                                    .statusBarsPadding()
+                                    .padding(horizontal = 16.dp, vertical = 10.dp),
+                                verticalArrangement = Arrangement.spacedBy(2.dp),
+                            ) {
+                                Text(
+                                    text = "${pagerState.currentPage + 1}/${photos.size}  ${current.name}",
+                                    color = Color.White,
+                                    style = MaterialTheme.typography.titleMedium,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                Text(
+                                    text = "$whenText  ·  $sizeText",
+                                    color = Color.White.copy(alpha = 0.75f),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    maxLines = 1,
+                                )
+                            }
+
+                            Row(
+                                modifier = Modifier
+                                    .align(Alignment.BottomCenter)
+                                    .fillMaxWidth()
+                                    .background(chromeBackground)
+                                    .navigationBarsPadding()
+                                    .padding(horizontal = 8.dp, vertical = 4.dp)
+                                    .padding(bottom = 10.dp),
+                                horizontalArrangement = Arrangement.SpaceEvenly,
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                fun isVisible(action: UiAction): Boolean = when (action) {
+                                    UiAction.Edit -> showEdit && !current.isVideo
+                                    UiAction.Rename,
+                                    UiAction.Favorite,
+                                    -> true
+                                    UiAction.Share -> showShare
+                                    UiAction.Delete -> showDelete
+                                    UiAction.Copy,
+                                    UiAction.CopyPath,
+                                    UiAction.CopyToAlbum,
+                                    UiAction.MoveToAlbum,
+                                    UiAction.AssignEvent,
+                                    -> true
+                                    UiAction.SetEventCover -> current.eventIds.isNotEmpty() ||
+                                        current.eventId != null
+                                    else -> false
+                                }
+                                fun perform(action: UiAction) {
+                                    when (action) {
+                                        UiAction.Edit -> onEdit(current)
+                                        UiAction.Rename -> renameOpen = true
+                                        UiAction.Favorite -> onToggleFavorite(current)
+                                        UiAction.Share -> onShare(current)
+                                        UiAction.Delete -> onDelete(current)
+                                        UiAction.Copy -> copyFile(current)
+                                        UiAction.CopyPath -> copyText(current.relPath)
+                                        UiAction.CopyToAlbum -> albumAction = AlbumAction.Copy
+                                        UiAction.MoveToAlbum -> albumAction = AlbumAction.Move
+                                        UiAction.AssignEvent -> onAssignEvent(current)
+                                        UiAction.SetEventCover -> coverDialogOpen = true
+                                        else -> Unit
+                                    }
+                                }
+                                viewerActions
+                                    .filter { (viewerPlacements[it.name] ?: "more") == "outside" }
+                                    .filter { isVisible(it) }
+                                    .forEach { action ->
+                                        ViewerActionButton(
+                                            icon = if (action == UiAction.Favorite && current.favorite) {
+                                                Icons.Default.Star
+                                            } else {
+                                                action.icon
+                                            },
+                                            label = stringResource(action.label),
+                                            modifier = Modifier.weight(1f),
+                                            onClick = { perform(action) },
+                                        )
+                                    }
+                                Box(modifier = Modifier.weight(1f)) {
+                                    ViewerActionButton(
+                                        icon = Icons.Default.MoreVert,
+                                        label = stringResource(R.string.viewer_more),
+                                        modifier = Modifier.fillMaxWidth(),
+                                        onClick = { moreOpen = true },
+                                    )
+                                    DropdownMenu(
+                                        expanded = moreOpen,
+                                        onDismissRequest = { moreOpen = false },
+                                    ) {
+                                        viewerActions
+                                            .filter { (viewerPlacements[it.name] ?: "more") == "more" }
+                                            .filter { isVisible(it) }
+                                            .forEach { action ->
+                                                DropdownMenuItem(
+                                                    text = { Text(stringResource(action.label)) },
+                                                    leadingIcon = { Icon(action.icon, null) },
+                                                    onClick = {
+                                                        moreOpen = false
+                                                        perform(action)
+                                                    },
+                                                )
+                                            }
+                                    }
+                                }
+                            }
                         }
                     }
 
@@ -210,118 +324,6 @@ internal fun PhotoViewer(
                 }
             }
 
-            if (showChrome && verticalPager.currentPage == VIEWER_IMAGE_PAGE) {
-                Column(
-                    modifier = Modifier
-                        .align(Alignment.TopCenter)
-                        .fillMaxWidth()
-                        .background(chromeBackground)
-                        .statusBarsPadding()
-                        .padding(horizontal = 16.dp, vertical = 10.dp),
-                    verticalArrangement = Arrangement.spacedBy(2.dp),
-                ) {
-                    Text(
-                        text = "${pagerState.currentPage + 1}/${photos.size}  ${current.name}",
-                        color = Color.White,
-                        style = MaterialTheme.typography.titleMedium,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    Text(
-                        text = "$whenText  ·  $sizeText",
-                        color = Color.White.copy(alpha = 0.75f),
-                        style = MaterialTheme.typography.bodySmall,
-                        maxLines = 1,
-                    )
-                }
-
-                Row(
-                    modifier = Modifier
-                        .align(Alignment.BottomCenter)
-                        .fillMaxWidth()
-                        .background(chromeBackground)
-                        .navigationBarsPadding()
-                        .padding(horizontal = 8.dp, vertical = 4.dp)
-                        .padding(bottom = 10.dp),
-                    horizontalArrangement = Arrangement.SpaceEvenly,
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    fun isVisible(action: UiAction): Boolean = when (action) {
-                        UiAction.Edit -> showEdit && !current.isVideo
-                        UiAction.Rename,
-                        UiAction.Favorite,
-                        -> true
-                        UiAction.Share -> showShare
-                        UiAction.Delete -> showDelete
-                        UiAction.Copy,
-                        UiAction.CopyPath,
-                        UiAction.CopyToAlbum,
-                        UiAction.MoveToAlbum,
-                        UiAction.AssignEvent,
-                        -> true
-                        UiAction.SetEventCover -> current.eventIds.isNotEmpty() ||
-                            current.eventId != null
-                        else -> false
-                    }
-                    fun perform(action: UiAction) {
-                        when (action) {
-                            UiAction.Edit -> onEdit(current)
-                            UiAction.Rename -> renameOpen = true
-                            UiAction.Favorite -> onToggleFavorite(current)
-                            UiAction.Share -> onShare(current)
-                            UiAction.Delete -> onDelete(current)
-                            UiAction.Copy -> copyFile(current)
-                            UiAction.CopyPath -> copyText(current.relPath)
-                            UiAction.CopyToAlbum -> albumAction = AlbumAction.Copy
-                            UiAction.MoveToAlbum -> albumAction = AlbumAction.Move
-                            UiAction.AssignEvent -> onAssignEvent(current)
-                            UiAction.SetEventCover -> coverDialogOpen = true
-                            else -> Unit
-                        }
-                    }
-                    viewerActions
-                        .filter { (viewerPlacements[it.name] ?: "more") == "outside" }
-                        .filter { isVisible(it) }
-                        .forEach { action ->
-                            ViewerActionButton(
-                                icon = if (action == UiAction.Favorite && current.favorite) {
-                                    Icons.Default.Star
-                                } else {
-                                    action.icon
-                                },
-                                label = stringResource(action.label),
-                                modifier = Modifier.weight(1f),
-                                onClick = { perform(action) },
-                            )
-                        }
-                    Box(modifier = Modifier.weight(1f)) {
-                        ViewerActionButton(
-                            icon = Icons.Default.MoreVert,
-                            label = stringResource(R.string.viewer_more),
-                            modifier = Modifier.fillMaxWidth(),
-                            onClick = { moreOpen = true },
-                        )
-                        DropdownMenu(
-                            expanded = moreOpen,
-                            onDismissRequest = { moreOpen = false },
-                        ) {
-                            viewerActions
-                                .filter { (viewerPlacements[it.name] ?: "more") == "more" }
-                                .filter { isVisible(it) }
-                                .forEach { action ->
-                                    DropdownMenuItem(
-                                        text = { Text(stringResource(action.label)) },
-                                        leadingIcon = { Icon(action.icon, null) },
-                                        onClick = {
-                                            moreOpen = false
-                                            perform(action)
-                                        },
-                                    )
-                                }
-                        }
-                    }
-                }
-            }
 
         }
     }
