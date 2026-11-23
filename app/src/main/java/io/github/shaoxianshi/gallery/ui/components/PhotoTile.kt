@@ -45,18 +45,19 @@ fun PhotoTile(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     selected: Boolean = false,
+    thumbnailEdge: Int = ThumbnailStore.DEFAULT_MAX_EDGE,
     onLongClick: (() -> Unit)? = null,
 ) {
     val context = LocalContext.current
-    var thumbnail by remember(photo.uri, photo.size, photo.lastModified) {
-        mutableStateOf(ThumbnailStore.cached(context, photo))
+    var thumbnail by remember(photo.uri, photo.size, photo.lastModified, thumbnailEdge) {
+        mutableStateOf(ThumbnailStore.cached(context, photo, thumbnailEdge))
     }
-    var thumbnailFailed by remember(photo.uri, photo.size, photo.lastModified) {
+    var thumbnailFailed by remember(photo.uri, photo.size, photo.lastModified, thumbnailEdge) {
         mutableStateOf(false)
     }
-    LaunchedEffect(photo.uri, photo.size, photo.lastModified) {
+    LaunchedEffect(photo.uri, photo.size, photo.lastModified, thumbnailEdge) {
         if (thumbnail == null && !thumbnailFailed) {
-            val file = ThumbnailStore.ensure(context, photo)
+            val file = ThumbnailStore.ensure(context, photo, thumbnailEdge)
             if (file == null) {
                 thumbnailFailed = true
             } else {

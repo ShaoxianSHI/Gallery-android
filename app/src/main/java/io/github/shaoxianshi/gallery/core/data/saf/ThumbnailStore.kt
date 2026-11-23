@@ -12,6 +12,7 @@ import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.security.MessageDigest
+import java.util.concurrent.ConcurrentHashMap
 import kotlin.math.max
 
 /**
@@ -19,22 +20,43 @@ import kotlin.math.max
  *
  * Coil 对 `content://` 的 SAF 文件不写磁盘缓存（ContentUriFetcher 没有 diskCacheKey），
  * 所以每次冷启动、每次滚回同一张照片都会重新解码原图。这里在应用 cache 里放一份
- * 512px 的小图，网格只读小图；原图只在查看器里用。
+ * 小图，网格只读小图；原图只在查看器里用。
  */
 object ThumbnailStore {
-    private const val MAX_EDGE = 512
+    const val DEFAULT_MAX_EDGE = 512
     private const val DIR_NAME = "thumbnails"
     private val semaphore = Semaphore(4)
 
-    fun cached(context: Context, photo: ScannedPhoto, maxEdge: Int = MAX_EDGE): File? {
-        val file = fileFor(context, photo, maxEdge)
-        return file.takeIf { it.isFile && it.length() > 0L }
+    /**
+     * 网格每进一格都会在组合阶段查询缩略图文件。文件名的摘要和十六进制编码
+     * 只做一次，之后按 `relPath|size|lastModified|maxEdge` 直接命中内存，
+     * 组合阶段只剩一次 stat，滚动时主线程几乎零成本。
+     */
+    private val names = ConcurrentHashMap<String, String>()
+
+    /**
+     * 按格子像素选缩略图边长。源图略大于显示尺寸最划算：
+     * Coil 的 BitmapFactory 采样是 2 的幂，源图 512 缩到 260 仍会先解出 512。
+     */
+    fun edgeForCell(cellPx: Int): Int = when {
+        cellPx <= 272 -> 256
+        cellPx <= 400 -> 384
+        else -> DEFAULT_MAX_EDGE
+    }
+
+    fun cached(
+        context: Context,
+        photo: ScannedPhoto,
+        maxEdge: Int = DEFAULT_MAX_EDGE,
+    ): File? {
+        val target = fileFor(context, photo, maxEdge)
+        return target.takeIf { it.isFile && it.length() > 0L }
     }
 
     suspend fun ensure(
         context: Context,
         photo: ScannedPhoto,
-        maxEdge: Int = MAX_EDGE,
+        maxEdge: Int = DEFAULT_MAX_EDGE,
     ): File? = withContext(Dispatchers.IO) {
         val target = fileFor(context, photo, maxEdge)
         if (target.isFile && target.length() > 0L) return@withContext target
@@ -125,15 +147,25 @@ object ThumbnailStore {
     }
 
     private fun fileFor(context: Context, photo: ScannedPhoto, maxEdge: Int): File {
-        val dir = File(context.cacheDir, DIR_NAME)
-        val key = sha256(
-            "${photo.relPath}|${photo.size}|${photo.lastModified}|$maxEdge",
-        )
-        return File(dir, "$key.jpg")
+        val identity = buildString(48) {
+            append(photo.relPath).append('|')
+            append(photo.size).append('|')
+            append(photo.lastModified).append('|')
+            append(maxEdge)
+        }
+        val name = names.getOrPut(identity) { sha256Hex(identity).take(40) }
+        return File(File(context.cacheDir, DIR_NAME), "$name.jpg")
     }
 
-    private fun sha256(value: String): String {
+    private fun sha256Hex(value: String): String {
         val bytes = MessageDigest.getInstance("SHA-256").digest(value.toByteArray())
-        return bytes.joinToString("") { "%02x".format(it) }.take(40)
+        val digits = "0123456789abcdef"
+        val out = CharArray(bytes.size * 2)
+        for (i in bytes.indices) {
+            val b = bytes[i].toInt() and 0xff
+            out[i * 2] = digits[b ushr 4]
+            out[i * 2 + 1] = digits[b and 0x0f]
+        }
+        return String(out)
     }
 }

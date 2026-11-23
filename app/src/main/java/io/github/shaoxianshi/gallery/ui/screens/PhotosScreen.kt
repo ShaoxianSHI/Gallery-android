@@ -79,6 +79,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -89,8 +90,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.platform.LocalLocale
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLocale
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -98,6 +100,7 @@ import coil3.ImageLoader
 import io.github.shaoxianshi.gallery.core.data.events.EventKind
 import io.github.shaoxianshi.gallery.core.data.saf.LibraryProbe
 import io.github.shaoxianshi.gallery.core.data.saf.ScannedPhoto
+import io.github.shaoxianshi.gallery.core.data.saf.ThumbnailStore
 import io.github.shaoxianshi.gallery.core.data.settings.NavigationConfig
 import io.github.shaoxianshi.gallery.core.data.saf.isVideo
 import io.github.shaoxianshi.gallery.core.data.saf.localDate
@@ -356,12 +359,17 @@ internal fun PhotosScreen(
     }
     // 分区模式把各组照片按屏幕顺序摊平，大图翻页可以越过组边界继续到下一组/上一组。
     val sectionPhotos = remember(groups) { groups.flatMap { it.second } }
+    // layoutInfo 在每次测量时都会被替换成新实例，且用的是 neverEqualPolicy。
+    // 直接在组合里读 totalItemsCount 会让整个 PhotosScreen 每滚一帧重组合一次，
+    // 所以先收进 derivedStateOf：只有条目数真正变化时才触发。
+    val gridItemCount by remember { derivedStateOf { gridState.layoutInfo.totalItemsCount } }
+    val groupGridItemCount by remember { derivedStateOf { groupGridState.layoutInfo.totalItemsCount } }
     LaunchedEffect(
         pendingScroll,
         groupMode,
         groupLayout,
-        gridState.layoutInfo.totalItemsCount,
-        groupGridState.layoutInfo.totalItemsCount,
+        gridItemCount,
+        groupGridItemCount,
     ) {
         val pending = pendingScroll ?: return@LaunchedEffect
         val target = if (pending.groupCards) groupGridState else gridState
@@ -409,6 +417,24 @@ internal fun PhotosScreen(
         }
     }
     val density = LocalDensity.current
+    // 缩略图按格子实际像素取尺寸：4 列时约 260px，用 256 的缓存直接 1:1 显示，
+    // 比一律用 512 少 4 倍解码像素，Coil 的位图内存缓存也能多放 4 倍缩略图。
+    val windowWidthPx = LocalWindowInfo.current.containerSize.width
+    val thumbnailEdge = remember(gridColumns, windowWidthPx, density) {
+        val widthPx = if (windowWidthPx > 0) {
+            windowWidthPx.toFloat()
+        } else {
+            with(density) { 411.dp.toPx() }
+        }
+        val contentPx = widthPx -
+            2f * with(density) { 12.dp.toPx() } -
+            (gridColumns - 1).coerceAtLeast(0) * with(density) { 4.dp.toPx() }
+        val cellPx = (contentPx / gridColumns.coerceAtLeast(1)).roundToInt()
+        ThumbnailStore.edgeForCell(cellPx)
+    }
+    // 分组卡片封面按事件名 / URI 查表，避免每张卡片线性扫全库照片。
+    val coverByUri = remember(photos) { photos.associateBy { it.uri.toString() } }
+    val eventByName = remember(events) { events.associateBy { it.name } }
     val groupSpacingPx = with(density) { 10.dp.toPx() }
     val groupPaddingPx = with(density) { 12.dp.toPx() }
     fun groupGridMetrics(): Pair<Float, Float> {
@@ -754,8 +780,7 @@ internal fun PhotosScreen(
                 ) {
                 items(groups, key = { it.first }) { (groupTitle, items) ->
                     val eventCover = if (groupMode == GroupMode.Event) {
-                        events.firstOrNull { it.name == groupTitle }?.coverUri
-                            ?.let { uri -> photos.firstOrNull { it.uri.toString() == uri } }
+                        eventByName[groupTitle]?.coverUri?.let(coverByUri::get)
                     } else {
                         null
                     }
@@ -890,6 +915,7 @@ internal fun PhotosScreen(
                                 PhotoTile(
                                     photo = photo,
                                     imageLoader = imageLoader,
+                                    thumbnailEdge = thumbnailEdge,
                                     selected = photo.relPath in selected,
                                     onClick = {
                                         if (selected.isEmpty()) {
@@ -940,6 +966,7 @@ internal fun PhotosScreen(
                                     PhotoTile(
                                         photo = photo,
                                         imageLoader = imageLoader,
+                                        thumbnailEdge = thumbnailEdge,
                                         selected = photo.relPath in selected,
                                         onClick = {
                                             if (selected.isEmpty()) {
