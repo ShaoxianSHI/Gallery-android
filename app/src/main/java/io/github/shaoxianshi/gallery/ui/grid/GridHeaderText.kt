@@ -27,8 +27,16 @@ fun GridHeaderText(
         null
     }
     val text = when {
-        day != null -> stringResource(
+        // 今年只显示月日；非今年加年份，避免跨年照片的日期标题看起来像今年。
+        day != null && day.year == LocalDate.now().year -> stringResource(
             R.string.date_header,
+            day.monthValue,
+            day.dayOfMonth,
+            day.dayOfWeek.getDisplayName(JavaTextStyle.SHORT, locale),
+        )
+        day != null -> stringResource(
+            R.string.date_header_with_year,
+            day.year,
             day.monthValue,
             day.dayOfMonth,
             day.dayOfWeek.getDisplayName(JavaTextStyle.SHORT, locale),
