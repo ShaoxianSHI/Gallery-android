@@ -52,9 +52,6 @@ object ThumbnailStore {
         else -> DEFAULT_MAX_EDGE
     }
 
-    /** 网格内存缓存键：同一份缩略图文件按目标显示像素区分。 */
-    fun gridMemoryKey(file: File, sizePx: Int): String = "grid:${file.path}|$sizePx"
-
     fun cached(
         context: Context,
         photo: ScannedPhoto,
@@ -62,6 +59,25 @@ object ThumbnailStore {
     ): File? {
         val target = fileFor(context, photo, maxEdge)
         return target.takeIf { it.isFile && it.length() > 0L }
+    }
+
+    /** 已生成过的缩略图边长，换档时按这个顺序找可用的兜底尺寸。 */
+    private val EDGES = intArrayOf(DEFAULT_MAX_EDGE, 384, 256)
+
+    /**
+     * 换档（列数变化导致缩略图边长变化）时，新尺寸的缩略图可能还没生成。
+     * 这时先用任意已生成的尺寸顶上，避免格子出现一帧空白；新尺寸生成完再替换。
+     */
+    fun cachedAny(
+        context: Context,
+        photo: ScannedPhoto,
+        preferredEdge: Int = DEFAULT_MAX_EDGE,
+    ): File? {
+        cached(context, photo, preferredEdge)?.let { return it }
+        return EDGES
+            .asSequence()
+            .filter { it != preferredEdge }
+            .firstNotNullOfOrNull { cached(context, photo, it) }
     }
 
     suspend fun ensure(

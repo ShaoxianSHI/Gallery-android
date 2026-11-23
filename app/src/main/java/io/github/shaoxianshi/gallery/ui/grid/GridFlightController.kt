@@ -144,6 +144,7 @@ class GridFlightController(
     private fun buildFlight(
         old: Snapshot,
         new: Snapshot,
+        thumbnailEdge: Int,
     ): GridFlight {
         val viewport = new.viewportHeight
         val margin = viewport
@@ -172,12 +173,14 @@ class GridFlightController(
             newFraction = new.fraction,
             oldContentHeight = old.layout.contentHeight,
             newContentHeight = new.layout.contentHeight,
+            thumbnailEdge = thumbnailEdge,
         )
     }
 
     fun start(
         columns: Int,
         targetColumns: Int,
+        thumbnailEdge: Int,
         onColumnsChange: (Int) -> Unit,
         durationMs: Int = 160,
     ) {
@@ -191,7 +194,7 @@ class GridFlightController(
         )
         // 先在旧布局上占住画面：列数还没改，overlay 已经盖住网格，第一帧不会闪到新位置。
         // 先放 overlay 再隐藏网格：两者分两帧生效时也不会出现“网格没了、画面还没来”的空帧。
-        flight = buildFlight(old, old)
+        flight = buildFlight(old, old, thumbnailEdge)
         hidden = true
         animating = true
         onColumnsChange(targetColumns)
@@ -220,7 +223,7 @@ class GridFlightController(
                     viewportWidth = nextInfo.viewportSize.width,
                     viewportHeight = nextInfo.viewportSize.height,
                 )
-                val full = buildFlight(old, new)
+                val full = buildFlight(old, new, thumbnailEdge)
                 progress.snapTo(0f)
                 flight = full
                 progress.animateTo(

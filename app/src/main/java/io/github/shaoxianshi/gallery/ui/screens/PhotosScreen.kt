@@ -99,7 +99,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil3.ImageLoader
-import coil3.memory.MemoryCache
+import coil3.compose.useExistingImageAsPlaceholder
 import coil3.request.ImageRequest
 import io.github.shaoxianshi.gallery.core.data.events.EventKind
 import io.github.shaoxianshi.gallery.core.data.saf.LibraryProbe
@@ -589,7 +589,7 @@ internal fun PhotosScreen(
     // 格子真正进入视野时直接命中缓存，不再先显示空位再等解码（约 30–50ms）。
     if (!showGroupCards && visiblePhotos.isNotEmpty()) {
         val context = LocalContext.current
-        LaunchedEffect(gridState, gridModel, thumbnailEdge, tileSizePx) {
+        LaunchedEffect(gridState, gridModel, thumbnailEdge) {
             val entries = gridModel.entries
             if (entries.isEmpty()) return@LaunchedEffect
             val wanted = MutableStateFlow<IntRange?>(null)
@@ -620,14 +620,10 @@ internal fun PhotosScreen(
                                     ThumbnailStore.cached(context, photo, thumbnailEdge)
                                         ?: ThumbnailStore.ensure(context, photo, thumbnailEdge)
                                 } ?: return@async
-                                val key = ThumbnailStore.gridMemoryKey(file, tileSizePx)
-                                if (imageLoader.memoryCache?.get(MemoryCache.Key(key)) != null) {
-                                    return@async
-                                }
                                 val request = ImageRequest.Builder(context)
                                     .data(file)
-                                    .size(tileSizePx)
-                                    .memoryCacheKey(key)
+                                    .size(thumbnailEdge)
+                                    .useExistingImageAsPlaceholder(true)
                                     .build()
                                 runCatching { imageLoader.execute(request) }
                             }
@@ -910,6 +906,7 @@ internal fun PhotosScreen(
 
             else -> {
                 val currentColumns by rememberUpdatedState(gridColumns)
+                val currentThumbnailEdge by rememberUpdatedState(thumbnailEdge)
                 val currentOnColumnsChange by rememberUpdatedState(onGridColumnsChange)
                 val pinch = remember { GridPinchController(2, 6) }
                 Box(
@@ -934,6 +931,7 @@ internal fun PhotosScreen(
                                                 gridFlight.start(
                                                     columns = currentColumns,
                                                     targetColumns = next,
+                                                    thumbnailEdge = currentThumbnailEdge,
                                                     onColumnsChange = currentOnColumnsChange,
                                                 )
                                             }
@@ -981,7 +979,6 @@ internal fun PhotosScreen(
                                     photo = photo,
                                     imageLoader = imageLoader,
                                     thumbnailEdge = thumbnailEdge,
-                                    tileSizePx = tileSizePx,
                                     selected = photo.relPath in selected,
                                     onClick = {
                                         if (selected.isEmpty()) {
@@ -1033,7 +1030,6 @@ internal fun PhotosScreen(
                                         photo = photo,
                                         imageLoader = imageLoader,
                                         thumbnailEdge = thumbnailEdge,
-                                        tileSizePx = tileSizePx,
                                         selected = photo.relPath in selected,
                                         onClick = {
                                             if (selected.isEmpty()) {

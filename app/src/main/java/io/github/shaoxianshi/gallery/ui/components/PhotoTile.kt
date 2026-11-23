@@ -33,12 +33,12 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.dp
 import coil3.ImageLoader
 import coil3.compose.AsyncImage
+import coil3.compose.useExistingImageAsPlaceholder
 import coil3.request.ImageRequest
 import io.github.shaoxianshi.gallery.R
 import io.github.shaoxianshi.gallery.core.data.saf.ScannedPhoto
 import io.github.shaoxianshi.gallery.core.data.saf.ThumbnailStore
 import io.github.shaoxianshi.gallery.core.data.saf.isVideo
-import java.io.File
 
 @Composable
 fun PhotoTile(
@@ -48,24 +48,27 @@ fun PhotoTile(
     modifier: Modifier = Modifier,
     selected: Boolean = false,
     thumbnailEdge: Int = ThumbnailStore.DEFAULT_MAX_EDGE,
-    tileSizePx: Int = 0,
     onLongClick: (() -> Unit)? = null,
 ) {
     val context = LocalContext.current
+    // 列数变化会换缩略图边长。新边长的小图可能还没生成，先用任意已有的尺寸顶上，
+    // 生成完再替换；否则换档瞬间整屏格子都会先闪成空位。
     var thumbnail by remember(photo.uri, photo.size, photo.lastModified, thumbnailEdge) {
-        mutableStateOf(ThumbnailStore.cached(context, photo, thumbnailEdge))
+        mutableStateOf(
+            ThumbnailStore.cached(context, photo, thumbnailEdge)
+                ?: ThumbnailStore.cachedAny(context, photo, thumbnailEdge),
+        )
     }
     var thumbnailFailed by remember(photo.uri, photo.size, photo.lastModified, thumbnailEdge) {
         mutableStateOf(false)
     }
     LaunchedEffect(photo.uri, photo.size, photo.lastModified, thumbnailEdge) {
-        if (thumbnail == null && !thumbnailFailed) {
-            val file = ThumbnailStore.ensure(context, photo, thumbnailEdge)
-            if (file == null) {
-                thumbnailFailed = true
-            } else {
-                thumbnail = file
-            }
+        if (thumbnailFailed) return@LaunchedEffect
+        val file = ThumbnailStore.ensure(context, photo, thumbnailEdge)
+        if (file == null) {
+            if (thumbnail == null) thumbnailFailed = true
+        } else if (file != thumbnail) {
+            thumbnail = file
         }
     }
     Box(
@@ -78,24 +81,17 @@ fun PhotoTile(
             ),
     ) {
         val model: Any? = thumbnail ?: if (thumbnailFailed) photo.uri else null
-        // 预取和格子必须用同一套请求参数（尺寸 + memoryCacheKey），
-        // 否则预取解出来的位图无法被这里直接命中。
-        val imageRequest = remember(model, tileSizePx) {
-            val data = model
-            when {
-                data == null -> null
-                data is File && tileSizePx > 0 -> ImageRequest.Builder(context)
+        // 预取和格子用同一套请求参数（同一份缩略图文件 + 同一边长）。
+        // 这里刻意不写 memoryCacheKey：Coil 对同一个文件用文件路径当键，列数在同一档内
+        // 变化时位图大小仍然够用，可以直接复用内存缓存，不会整屏重新解码闪一下。
+        // 换档后新图还没解出来时先留着旧图当占位，避免格子出现一帧空位。
+        val imageRequest = remember(model, thumbnailEdge) {
+            model?.let { data ->
+                ImageRequest.Builder(context)
                     .data(data)
-                    .size(tileSizePx)
-                    .memoryCacheKey(ThumbnailStore.gridMemoryKey(data, tileSizePx))
+                    .size(thumbnailEdge)
+                    .useExistingImageAsPlaceholder(true)
                     .build()
-
-                tileSizePx > 0 -> ImageRequest.Builder(context)
-                    .data(data)
-                    .size(tileSizePx)
-                    .build()
-
-                else -> data
             }
         }
         if (imageRequest != null) {

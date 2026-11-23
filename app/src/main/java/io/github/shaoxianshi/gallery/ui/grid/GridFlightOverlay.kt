@@ -70,6 +70,7 @@ fun GridFlightOverlay(
                             photo = item.entry.photo,
                             imageLoader = imageLoader,
                             onClick = {},
+                            thumbnailEdge = flight.thumbnailEdge,
                             modifier = Modifier.matchParentSize(),
                         )
                     } else if (title != null) {
