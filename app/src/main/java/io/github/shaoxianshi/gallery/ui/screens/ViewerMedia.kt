@@ -121,40 +121,36 @@ internal fun ZoomableImage(
     photo: ScannedPhoto,
     imageLoader: ImageLoader,
     onDismiss: (() -> Unit)? = null,
-    onInfo: (() -> Unit)? = null,
     onTap: (() -> Unit)? = null,
 ) {
     val scope = rememberCoroutineScope()
-    var dragSettleJob by remember(photo.uri) { mutableStateOf<Job?>(null) }
+    var settleJob by remember(photo.uri) { mutableStateOf<Job?>(null) }
     var scale by remember(photo.uri) { mutableFloatStateOf(1f) }
     var offset by remember(photo.uri) { mutableStateOf(Offset.Zero) }
     var dragY by remember(photo.uri) { mutableFloatStateOf(0f) }
-    var dragUp by remember(photo.uri) { mutableFloatStateOf(0f) }
-    var infoHandled by remember(photo.uri) { mutableStateOf(false) }
     Box(
         modifier = Modifier
             .fillMaxSize()
             .pointerInput(photo.uri) {
-                val infoTrigger = viewConfiguration.touchSlop * 2f
                 awaitEachGesture {
                     awaitFirstDown(requireUnconsumed = false)
-                    var axis = 0 // 0 未定，1 横向（交给 pager），2 纵向（大图手势）
+                    var axis = 0 // 0 未定，1 横向（交给 Pager），2 纵向
+                    var ownsDismiss = false
                     var pinchSeen = false
                     var totalX = 0f
                     var totalY = 0f
                     do {
                         val event = awaitPointerEvent()
-                        val pressed = event.changes.count { it.pressed }
-                        if (pressed == 0) break
+                        if (event.changes.none { it.pressed }) break
                         val zoom = event.calculateZoom()
                         val pan = event.calculatePan()
-                        if (pressed >= 2 || zoom != 1f) {
+                        if (event.changes.count { it.pressed } >= 2 || zoom != 1f) {
                             pinchSeen = true
                             scale = (scale * zoom).coerceIn(1f, 5f)
                             if (scale > 1f) {
                                 offset += pan
-                                dragY = 0f
-                                dragUp = 0f
+                            } else {
+                                offset = Offset.Zero
                             }
                             event.changes.forEach { change ->
                                 if (change.position != change.previousPosition) {
@@ -163,37 +159,33 @@ internal fun ZoomableImage(
                             }
                             continue
                         }
-                        if (pinchSeen) {
-                            if (scale > 1f) {
-                                offset += pan
-                                event.changes.forEach { change ->
-                                    if (change.position != change.previousPosition) {
-                                        change.consume()
-                                    }
+                        if (scale > 1f) {
+                            // 放大后单指拖动是平移；消费掉，避免翻页或切信息页。
+                            offset += pan
+                            event.changes.forEach { change ->
+                                if (change.position != change.previousPosition) {
+                                    change.consume()
                                 }
                             }
                             continue
                         }
+                        if (pinchSeen) continue
                         totalX += pan.x
                         totalY += pan.y
-                        if (axis == 0) {
-                            if (abs(totalX) > viewConfiguration.touchSlop ||
-                                abs(totalY) > viewConfiguration.touchSlop
-                            ) {
-                                axis = if (abs(totalX) > abs(totalY)) 1 else 2
-                            }
+                        if (axis == 0 &&
+                            (abs(totalX) > viewConfiguration.touchSlop ||
+                                abs(totalY) > viewConfiguration.touchSlop)
+                        ) {
+                            axis = if (abs(totalX) > abs(totalY)) 1 else 2
+                            // 只有“一开始就向下”的纵向手势才接管为关闭手势；
+                            // 向上留给外层纵向 Pager 打开信息页。
+                            ownsDismiss = axis == 2 && totalY > 0f
                         }
-                        if (axis == 2) {
-                            if (pan.y >= 0f) {
-                                dragSettleJob?.cancel()
-                                dragUp = 0f
+                        if (axis == 2 && ownsDismiss) {
+                            // 关闭手势从 0 开始跟手，不允许把图片往上推。
+                            if (pan.y > 0f) {
+                                settleJob?.cancel()
                                 dragY = (dragY + pan.y).coerceAtLeast(0f)
-                            } else {
-                                dragUp = (dragUp - pan.y).coerceAtLeast(0f)
-                                if (!infoHandled && dragUp > infoTrigger) {
-                                    infoHandled = true
-                                    onInfo?.invoke()
-                                }
                             }
                             event.changes.forEach { change ->
                                 if (change.position != change.previousPosition) {
@@ -204,8 +196,8 @@ internal fun ZoomableImage(
                     } while (true)
 
                     if (dragY > 0f) {
-                        dragSettleJob?.cancel()
-                        dragSettleJob = scope.launch {
+                        settleJob?.cancel()
+                        settleJob = scope.launch {
                             if (dragY > 140f) {
                                 dragY = 0f
                                 onDismiss?.invoke()
@@ -218,8 +210,6 @@ internal fun ZoomableImage(
                             }
                         }
                     }
-                    dragUp = 0f
-                    infoHandled = false
                 }
             }
             .pointerInput(photo.uri) {

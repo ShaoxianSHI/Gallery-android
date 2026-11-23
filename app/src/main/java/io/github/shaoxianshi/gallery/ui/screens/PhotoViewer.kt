@@ -6,18 +6,12 @@ import android.content.Context
 import android.content.ClipboardManager
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
-import androidx.compose.animation.core.animate
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.Orientation
-import androidx.compose.foundation.gestures.draggable
-import androidx.compose.foundation.gestures.rememberDraggableState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
@@ -29,12 +23,12 @@ import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.VerticalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -55,9 +49,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -68,10 +60,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
@@ -86,7 +76,6 @@ import kotlinx.coroutines.launch
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
-import kotlin.math.roundToInt
 
 
 @Composable
@@ -118,15 +107,22 @@ internal fun PhotoViewer(
         initialPage = start,
         pageCount = { photos.size },
     )
+    // 纵向两页：0 = 大图，1 = 信息页。上下滑动由同一个 Pager 接管，
+    // 和 Aves 的 ViewerVerticalPageView 一样，信息页不再是一个可拖拽的浮层，
+    // 因此不会出现“横向翻页的同时又触发上滑信息”或“上滑后下滑直接退出”。
+    val verticalPager = rememberPagerState(
+        initialPage = if (initialInfo) VIEWER_INFO_PAGE else VIEWER_IMAGE_PAGE,
+        pageCount = { 2 },
+    )
     val context = LocalContext.current
     val copiedLabel = stringResource(R.string.copied)
-    var showInfo by remember { mutableStateOf(initialInfo) }
     // 顶部信息条与底部操作条覆盖在照片上；单击照片切换显示。
     var showChrome by remember { mutableStateOf(true) }
     var renameOpen by remember { mutableStateOf(false) }
     var moreOpen by remember { mutableStateOf(false) }
     var albumAction by remember { mutableStateOf<AlbumAction?>(null) }
     var coverDialogOpen by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
     val current = photos[pagerState.currentPage]
 
     val whenText = Instant.ofEpochMilli(current.displayTime)
@@ -150,6 +146,10 @@ internal fun PhotoViewer(
         Toast.makeText(context, copiedLabel, Toast.LENGTH_SHORT).show()
     }
 
+    BackHandler(enabled = verticalPager.currentPage == VIEWER_INFO_PAGE) {
+        scope.launch { verticalPager.animateScrollToPage(VIEWER_IMAGE_PAGE) }
+    }
+
     Dialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(
@@ -157,65 +157,60 @@ internal fun PhotoViewer(
             decorFitsSystemWindows = false,
         ),
     ) {
-        BoxWithConstraints(
+        Box(
             modifier = Modifier
                 .fillMaxSize()
                 .background(Color.Black),
         ) {
-            val screenHeightPx = constraints.maxHeight.toFloat()
-            val panelHeightPx = screenHeightPx * 0.94f
-            val panelScope = rememberCoroutineScope()
-            var panelOffset by remember { mutableFloatStateOf(panelHeightPx) }
-            val closeThresholdPx = with(LocalDensity.current) { 56.dp.toPx() }
-            val closeVelocityPx = with(LocalDensity.current) { 125.dp.toPx() }
-
-            LaunchedEffect(showInfo, panelHeightPx) {
-                animate(
-                    initialValue = panelOffset,
-                    targetValue = if (showInfo) 0f else panelHeightPx,
-                    animationSpec = tween<Float>(200),
-                ) { value, _ -> panelOffset = value }
-            }
-
-            BackHandler(enabled = showInfo) {
-                showInfo = false
-            }
-
             val chromeBackground = Color.Black.copy(alpha = 0.58f)
             val chromeBottomReserve = 84.dp +
                 WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
-            HorizontalPager(
-                state = pagerState,
-                beyondViewportPageCount = 0,
+            VerticalPager(
+                state = verticalPager,
+                beyondViewportPageCount = 1,
                 modifier = Modifier.fillMaxSize(),
             ) { page ->
-                val photo = photos[page]
-                if (photo.isVideo) {
-                    VideoPage(
-                        photo = photo,
-                        showChrome = showChrome,
-                        onToggleChrome = { showChrome = !showChrome },
-                        bottomReserved = if (showChrome) chromeBottomReserve else 0.dp,
-                        onInfo = { showInfo = true },
-                        onDismiss = onDismiss,
-                    )
-                } else if (isHuge(photo)) {
-                    SubsamplingImage(
-                        photo = photo,
-                        onTap = { showChrome = !showChrome },
-                    )
-                } else {
-                    ZoomableImage(
-                        photo = photo,
-                        imageLoader = imageLoader,
-                        onDismiss = onDismiss,
-                        onInfo = { showInfo = true },
-                        onTap = { showChrome = !showChrome },
+                when (page) {
+                    VIEWER_IMAGE_PAGE -> HorizontalPager(
+                        state = pagerState,
+                        beyondViewportPageCount = 0,
+                        modifier = Modifier.fillMaxSize(),
+                    ) { photoPage ->
+                        val photo = photos[photoPage]
+                        if (photo.isVideo) {
+                            VideoPage(
+                                photo = photo,
+                                showChrome = showChrome,
+                                onToggleChrome = { showChrome = !showChrome },
+                                bottomReserved = if (showChrome) chromeBottomReserve else 0.dp,
+                                onDismiss = onDismiss,
+                            )
+                        } else if (isHuge(photo)) {
+                            SubsamplingImage(
+                                photo = photo,
+                                onTap = { showChrome = !showChrome },
+                            )
+                        } else {
+                            ZoomableImage(
+                                photo = photo,
+                                imageLoader = imageLoader,
+                                onDismiss = onDismiss,
+                                onTap = { showChrome = !showChrome },
+                            )
+                        }
+                    }
+
+                    else -> ViewerInfoPage(
+                        photo = current,
+                        events = events.filter { event ->
+                            event.id in current.eventIds ||
+                                event.name == current.eventName
+                        }.distinctBy { it.id },
                     )
                 }
             }
 
-            if (showChrome) {
+            if (showChrome && verticalPager.currentPage == VIEWER_IMAGE_PAGE) {
                 Column(
                     modifier = Modifier
                         .align(Alignment.TopCenter)
@@ -328,53 +323,8 @@ internal fun PhotoViewer(
                 }
             }
 
-            if (showInfo || panelOffset < panelHeightPx - 0.5f) {
-                Surface(
-                    modifier = Modifier
-                        .align(Alignment.BottomCenter)
-                        .fillMaxWidth()
-                        .fillMaxHeight(0.94f)
-                        .offset { IntOffset(0, panelOffset.roundToInt()) }
-                        .draggable(
-                            state = rememberDraggableState { delta ->
-                                panelOffset = (panelOffset + delta)
-                                    .coerceIn(0f, panelHeightPx)
-                            },
-                            orientation = Orientation.Vertical,
-                            onDragStopped = { velocity ->
-                                val close =
-                                    panelOffset > closeThresholdPx ||
-                                        velocity > closeVelocityPx
-                                if (close) {
-                                    showInfo = false
-                                } else {
-                                    panelScope.launch {
-                                        animate(
-                                            initialValue = panelOffset,
-                                            targetValue = 0f,
-                                            animationSpec = tween<Float>(180),
-                                        ) { value, _ -> panelOffset = value }
-                                    }
-                                }
-                            },
-                        )
-                        .clip(
-                            RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
-                        ),
-                    color = MaterialTheme.colorScheme.background,
-                ) {
-                    PhotoInfoScreen(
-                        photo = current,
-                        events = events.filter { event ->
-                            event.id in current.eventIds ||
-                                event.name == current.eventName
-                        }.distinctBy { it.id },
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                }
-            }
         }
-        }
+    }
 
     if (renameOpen) {
         var input by remember(current.uri) {
@@ -465,6 +415,34 @@ internal fun PhotoViewer(
             },
             onDismiss = { coverDialogOpen = false },
         )
+    }
+}
+
+/** 纵向 Pager：0 = 大图，1 = 信息页。 */
+private const val VIEWER_IMAGE_PAGE = 0
+private const val VIEWER_INFO_PAGE = 1
+
+/** 信息页：和原来的底部浮层长得一样，只是现在是大图页上方的一页。 */
+@Composable
+private fun ViewerInfoPage(
+    photo: ScannedPhoto,
+    events: List<EventEntity>,
+) {
+    Box(modifier = Modifier.fillMaxSize()) {
+        Surface(
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .fillMaxWidth()
+                .fillMaxHeight(0.94f)
+                .clip(RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp)),
+            color = MaterialTheme.colorScheme.background,
+        ) {
+            PhotoInfoScreen(
+                photo = photo,
+                events = events,
+                modifier = Modifier.fillMaxWidth(),
+            )
+        }
     }
 }
 

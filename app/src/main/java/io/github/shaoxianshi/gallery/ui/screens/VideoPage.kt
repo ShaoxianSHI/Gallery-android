@@ -72,7 +72,6 @@ internal fun VideoPage(
     showChrome: Boolean,
     onToggleChrome: () -> Unit,
     bottomReserved: Dp,
-    onInfo: () -> Unit,
     onDismiss: () -> Unit,
 ) {
     val context = LocalContext.current
@@ -196,8 +195,9 @@ internal fun VideoPage(
                 }
             }
             if (errorMessage == null) {
-                // 透明手势层：单击切换信息条/操作条，上滑信息、下滑关闭；
-                // 横向滑动不消费，继续交给外层 Pager 翻页。
+                // 透明手势层：单击切换信息条/操作条。
+                // 上滑不消费，交给外层纵向 Pager 打开信息页；只有明确向下拖才接管为关闭手势，
+                // 这样信息页打开后先下滑只会回到大图，不会直接退出。
                 Box(
                     modifier = Modifier
                         .matchParentSize()
@@ -207,6 +207,7 @@ internal fun VideoPage(
                                 var totalX = 0f
                                 var totalY = 0f
                                 var axis = 0
+                                var ownsDismiss = false
                                 do {
                                     val event = awaitPointerEvent()
                                     if (event.changes.none { it.pressed }) break
@@ -218,8 +219,9 @@ internal fun VideoPage(
                                             abs(totalY) > viewConfiguration.touchSlop)
                                     ) {
                                         axis = if (abs(totalX) > abs(totalY)) 1 else 2
+                                        ownsDismiss = axis == 2 && totalY > 0f
                                     }
-                                    if (axis == 2) {
+                                    if (axis == 2 && ownsDismiss) {
                                         event.changes.forEach { change ->
                                             if (change.position != change.previousPosition) {
                                                 change.consume()
@@ -229,8 +231,7 @@ internal fun VideoPage(
                                 } while (true)
                                 when {
                                     axis == 0 -> onToggleChrome()
-                                    totalY < -120f -> onInfo()
-                                    totalY > 160f -> onDismiss()
+                                    ownsDismiss && totalY > 160f -> onDismiss()
                                 }
                             }
                         },
