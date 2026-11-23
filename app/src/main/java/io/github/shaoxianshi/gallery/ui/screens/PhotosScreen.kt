@@ -85,11 +85,13 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLocale
 import androidx.compose.ui.platform.LocalWindowInfo
@@ -97,6 +99,8 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil3.ImageLoader
+import coil3.memory.MemoryCache
+import coil3.request.ImageRequest
 import io.github.shaoxianshi.gallery.core.data.events.EventKind
 import io.github.shaoxianshi.gallery.core.data.saf.LibraryProbe
 import io.github.shaoxianshi.gallery.core.data.saf.ScannedPhoto
@@ -116,6 +120,14 @@ import io.github.shaoxianshi.gallery.ui.grid.gridPhotoKey
 import io.github.shaoxianshi.gallery.ui.grid.rememberGridFlightController
 import io.github.shaoxianshi.gallery.ui.components.PhotoTile
 import java.time.LocalDate
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlin.math.roundToInt
 
 
@@ -420,7 +432,7 @@ internal fun PhotosScreen(
     // 缩略图按格子实际像素取尺寸：4 列时约 260px，用 256 的缓存直接 1:1 显示，
     // 比一律用 512 少 4 倍解码像素，Coil 的位图内存缓存也能多放 4 倍缩略图。
     val windowWidthPx = LocalWindowInfo.current.containerSize.width
-    val thumbnailEdge = remember(gridColumns, windowWidthPx, density) {
+    val tileSizePx = remember(gridColumns, windowWidthPx, density) {
         val widthPx = if (windowWidthPx > 0) {
             windowWidthPx.toFloat()
         } else {
@@ -429,9 +441,9 @@ internal fun PhotosScreen(
         val contentPx = widthPx -
             2f * with(density) { 12.dp.toPx() } -
             (gridColumns - 1).coerceAtLeast(0) * with(density) { 4.dp.toPx() }
-        val cellPx = (contentPx / gridColumns.coerceAtLeast(1)).roundToInt()
-        ThumbnailStore.edgeForCell(cellPx)
+        (contentPx / gridColumns.coerceAtLeast(1)).roundToInt().coerceAtLeast(1)
     }
+    val thumbnailEdge = remember(tileSizePx) { ThumbnailStore.edgeForCell(tileSizePx) }
     // 分组卡片封面按事件名 / URI 查表，避免每张卡片线性扫全库照片。
     val coverByUri = remember(photos) { photos.associateBy { it.uri.toString() } }
     val eventByName = remember(events) { events.associateBy { it.name } }
@@ -572,6 +584,59 @@ internal fun PhotosScreen(
     val showGroupCards = groupLayout == GroupLayout.Groups &&
         groupMode != GroupMode.None &&
         !insideFilteredLevel
+
+    // 滚动时提前把视野前后各一屏缩略图解码进 Coil 的内存缓存。
+    // 格子真正进入视野时直接命中缓存，不再先显示空位再等解码（约 30–50ms）。
+    if (!showGroupCards && visiblePhotos.isNotEmpty()) {
+        val context = LocalContext.current
+        LaunchedEffect(gridState, gridModel, thumbnailEdge, tileSizePx) {
+            val entries = gridModel.entries
+            if (entries.isEmpty()) return@LaunchedEffect
+            val wanted = MutableStateFlow<IntRange?>(null)
+            launch {
+                snapshotFlow {
+                    val info = gridState.layoutInfo
+                    val first = info.visibleItemsInfo.firstOrNull()?.index
+                        ?: return@snapshotFlow null
+                    val last = info.visibleItemsInfo.lastOrNull()?.index
+                        ?: return@snapshotFlow null
+                    val span = (last - first + 1).coerceAtLeast(gridColumns * 4)
+                    ((first - span).coerceAtLeast(0))..(last + span)
+                }
+                    .filterNotNull()
+                    .collect { wanted.value = it }
+            }
+            val prefetched = HashSet<Int>()
+            wanted.filterNotNull().collect { range ->
+                val missing = range.filter { it in entries.indices && it !in prefetched }
+                if (missing.isEmpty()) return@collect
+                missing.forEach { prefetched += it }
+                missing.chunked(4).forEach { chunk ->
+                    coroutineScope {
+                        chunk.map { index ->
+                            async {
+                                val photo = entries[index].photo ?: return@async
+                                val file = withContext(Dispatchers.IO) {
+                                    ThumbnailStore.cached(context, photo, thumbnailEdge)
+                                        ?: ThumbnailStore.ensure(context, photo, thumbnailEdge)
+                                } ?: return@async
+                                val key = ThumbnailStore.gridMemoryKey(file, tileSizePx)
+                                if (imageLoader.memoryCache?.get(MemoryCache.Key(key)) != null) {
+                                    return@async
+                                }
+                                val request = ImageRequest.Builder(context)
+                                    .data(file)
+                                    .size(tileSizePx)
+                                    .memoryCacheKey(key)
+                                    .build()
+                                runCatching { imageLoader.execute(request) }
+                            }
+                        }.awaitAll()
+                    }
+                }
+            }
+        }
+    }
 
     Column(modifier = modifier.fillMaxSize()) {
         PhotosTopBar(
@@ -916,6 +981,7 @@ internal fun PhotosScreen(
                                     photo = photo,
                                     imageLoader = imageLoader,
                                     thumbnailEdge = thumbnailEdge,
+                                    tileSizePx = tileSizePx,
                                     selected = photo.relPath in selected,
                                     onClick = {
                                         if (selected.isEmpty()) {
@@ -967,6 +1033,7 @@ internal fun PhotosScreen(
                                         photo = photo,
                                         imageLoader = imageLoader,
                                         thumbnailEdge = thumbnailEdge,
+                                        tileSizePx = tileSizePx,
                                         selected = photo.relPath in selected,
                                         onClick = {
                                             if (selected.isEmpty()) {

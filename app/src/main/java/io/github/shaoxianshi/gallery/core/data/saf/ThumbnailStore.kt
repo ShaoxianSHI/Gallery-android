@@ -9,6 +9,10 @@ import android.os.Build
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Deferred
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.security.MessageDigest
@@ -26,6 +30,7 @@ object ThumbnailStore {
     const val DEFAULT_MAX_EDGE = 512
     private const val DIR_NAME = "thumbnails"
     private val semaphore = Semaphore(4)
+    private val ioScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     /**
      * 网格每进一格都会在组合阶段查询缩略图文件。文件名的摘要和十六进制编码
@@ -33,6 +38,9 @@ object ThumbnailStore {
      * 组合阶段只剩一次 stat，滚动时主线程几乎零成本。
      */
     private val names = ConcurrentHashMap<String, String>()
+
+    /** 正在生成的任务：同一张照片在多个分组/预取里同时出现时只解码一次。 */
+    private val inFlight = ConcurrentHashMap<String, Deferred<File?>>()
 
     /**
      * 按格子像素选缩略图边长。源图略大于显示尺寸最划算：
@@ -43,6 +51,9 @@ object ThumbnailStore {
         cellPx <= 400 -> 384
         else -> DEFAULT_MAX_EDGE
     }
+
+    /** 网格内存缓存键：同一份缩略图文件按目标显示像素区分。 */
+    fun gridMemoryKey(file: File, sizePx: Int): String = "grid:${file.path}|$sizePx"
 
     fun cached(
         context: Context,
@@ -57,8 +68,30 @@ object ThumbnailStore {
         context: Context,
         photo: ScannedPhoto,
         maxEdge: Int = DEFAULT_MAX_EDGE,
-    ): File? = withContext(Dispatchers.IO) {
+    ): File? {
         val target = fileFor(context, photo, maxEdge)
+        if (target.isFile && target.length() > 0L) return target
+        val key = target.path
+        inFlight[key]?.let { return it.await() }
+        val job = ioScope.async { createFile(context, photo, maxEdge, target) }
+        val existing = inFlight.putIfAbsent(key, job)
+        if (existing != null) {
+            job.cancel()
+            return existing.await()
+        }
+        return try {
+            job.await()
+        } finally {
+            inFlight.remove(key, job)
+        }
+    }
+
+    private suspend fun createFile(
+        context: Context,
+        photo: ScannedPhoto,
+        maxEdge: Int,
+        target: File,
+    ): File? = withContext(Dispatchers.IO) {
         if (target.isFile && target.length() > 0L) return@withContext target
         semaphore.withPermit {
             if (target.isFile && target.length() > 0L) return@withPermit target

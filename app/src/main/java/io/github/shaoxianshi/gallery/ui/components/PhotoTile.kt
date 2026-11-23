@@ -33,10 +33,12 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.dp
 import coil3.ImageLoader
 import coil3.compose.AsyncImage
+import coil3.request.ImageRequest
 import io.github.shaoxianshi.gallery.R
 import io.github.shaoxianshi.gallery.core.data.saf.ScannedPhoto
 import io.github.shaoxianshi.gallery.core.data.saf.ThumbnailStore
 import io.github.shaoxianshi.gallery.core.data.saf.isVideo
+import java.io.File
 
 @Composable
 fun PhotoTile(
@@ -46,6 +48,7 @@ fun PhotoTile(
     modifier: Modifier = Modifier,
     selected: Boolean = false,
     thumbnailEdge: Int = ThumbnailStore.DEFAULT_MAX_EDGE,
+    tileSizePx: Int = 0,
     onLongClick: (() -> Unit)? = null,
 ) {
     val context = LocalContext.current
@@ -75,9 +78,29 @@ fun PhotoTile(
             ),
     ) {
         val model: Any? = thumbnail ?: if (thumbnailFailed) photo.uri else null
-        if (model != null) {
+        // 预取和格子必须用同一套请求参数（尺寸 + memoryCacheKey），
+        // 否则预取解出来的位图无法被这里直接命中。
+        val imageRequest = remember(model, tileSizePx) {
+            val data = model
+            when {
+                data == null -> null
+                data is File && tileSizePx > 0 -> ImageRequest.Builder(context)
+                    .data(data)
+                    .size(tileSizePx)
+                    .memoryCacheKey(ThumbnailStore.gridMemoryKey(data, tileSizePx))
+                    .build()
+
+                tileSizePx > 0 -> ImageRequest.Builder(context)
+                    .data(data)
+                    .size(tileSizePx)
+                    .build()
+
+                else -> data
+            }
+        }
+        if (imageRequest != null) {
             AsyncImage(
-                model = model,
+                model = imageRequest,
                 imageLoader = imageLoader,
                 contentDescription = photo.name,
                 contentScale = ContentScale.Crop,
