@@ -210,6 +210,12 @@ internal fun PhotosScreen(
     var albumTransfer by remember { mutableStateOf<AlbumTransfer?>(null) }
     var coverTarget by remember { mutableStateOf<ScannedPhoto?>(null) }
     var leaveEventTargets by remember { mutableStateOf<List<ScannedPhoto>?>(null) }
+    // 扫描也会由打开 App、换库、编辑返回等自动触发，这些时候保持静默。
+    // 只有用户下拉刷新（或它触发的那次扫描）才显示转圈，扫描结束再收起。
+    var pullRefreshing by remember { mutableStateOf(false) }
+    LaunchedEffect(scanning) {
+        if (!scanning) pullRefreshing = false
+    }
     val visiblePhotos = remember(
         events,
         photos,
@@ -947,8 +953,11 @@ internal fun PhotosScreen(
                         },
                 ) {
                 PullToRefreshBox(
-                    isRefreshing = scanning,
-                    onRefresh = onScan,
+                    isRefreshing = pullRefreshing,
+                    onRefresh = {
+                        pullRefreshing = true
+                        onScan()
+                    },
                     modifier = Modifier.fillMaxSize(),
                 ) {
                     LazyVerticalGrid(
