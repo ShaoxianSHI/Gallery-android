@@ -117,6 +117,7 @@ import io.github.shaoxianshi.gallery.ui.grid.GridHeaderText
 import io.github.shaoxianshi.gallery.ui.grid.GridModel
 import io.github.shaoxianshi.gallery.ui.grid.GridPinchController
 import io.github.shaoxianshi.gallery.ui.grid.gridPhotoKey
+import io.github.shaoxianshi.gallery.ui.grid.gridDragSelect
 import io.github.shaoxianshi.gallery.ui.grid.rememberGridFlightController
 import io.github.shaoxianshi.gallery.ui.components.PhotoTile
 import java.time.LocalDate
@@ -215,6 +216,26 @@ internal fun PhotosScreen(
     var pullRefreshing by remember { mutableStateOf(false) }
     LaunchedEffect(scanning) {
         if (!scanning) pullRefreshing = false
+    }
+    // 长按拖动多选需要在同一个手势里连续读写选择状态，不能等重组后的参数。
+    // 这里保留一份实时镜像：格子的点击/长按回调也走它，保证镜像立即更新。
+    val selectedState = remember { mutableStateOf(selected) }
+    if (selectedState.value != selected) selectedState.value = selected
+    val selectedGroupsState = remember { mutableStateOf(selectedGroups) }
+    if (selectedGroupsState.value != selectedGroups) {
+        selectedGroupsState.value = selectedGroups
+    }
+    // 拖动选择期间禁用捏合切列数。
+    val dragSelectActive = remember { mutableStateOf(false) }
+    fun updateSelection(next: Set<String>) {
+        if (next == selectedState.value) return
+        selectedState.value = next
+        onSelectedChange(next)
+    }
+    fun updateSelectedGroups(next: Set<String>) {
+        if (next == selectedGroupsState.value) return
+        selectedGroupsState.value = next
+        onSelectedGroupsChange(next)
     }
     val visiblePhotos = remember(
         events,
@@ -501,6 +522,41 @@ internal fun PhotosScreen(
         GridModel(entries = entries, headerKind = headerKind)
     }
     val gridFlight = rememberGridFlightController(gridState, gridModel)
+    // 拖动多选的顺序表：照片按网格顺序排列，分组卡片按标题排列。
+    val photoDragKeys = remember(gridModel) {
+        gridModel.entries.mapNotNull { it.photo?.relPath }
+    }
+    val photoDragIndexAt = remember(gridModel) {
+        val map = HashMap<Any, Int>(gridModel.entries.size)
+        var index = -1
+        gridModel.entries.forEach { entry ->
+            if (entry.photo != null) {
+                index++
+                map[entry.key] = index
+            }
+        }
+        map
+    }
+    val groupDragKeys = remember(groups) { groups.map { it.first } }
+    val groupDragIndexAt = remember(groups) {
+        groups.withIndex().associate { (index, group) -> group.first to index }
+    }
+    val photoDragSelectModifier = Modifier.gridDragSelect(
+        gridState = gridState,
+        keys = photoDragKeys,
+        selected = selectedState,
+        onSelectionChange = ::updateSelection,
+        indexAt = { key -> photoDragIndexAt[key] },
+        onDragStateChange = { dragSelectActive.value = it },
+    )
+    val groupDragSelectModifier = Modifier.gridDragSelect(
+        gridState = groupGridState,
+        keys = groupDragKeys,
+        selected = selectedGroupsState,
+        onSelectionChange = ::updateSelectedGroups,
+        indexAt = { key -> (key as? String)?.let(groupDragIndexAt::get) },
+        onDragStateChange = { dragSelectActive.value = it },
+    )
     val hasFilter = folderFilter != null || dateFilter != null || placeOnly ||
         eventFilterName != null || facetFilterMode != null
     val openedGroup = if (selectedGroupMode != null && selectedGroupKey != null) {
@@ -808,7 +864,8 @@ internal fun PhotosScreen(
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
-                        .weight(1f),
+                        .weight(1f)
+                        .then(groupDragSelectModifier),
                 ) {
                 LazyVerticalGrid(
                     columns = GridCells.Fixed(groupColumns),
@@ -821,7 +878,9 @@ internal fun PhotosScreen(
                                 groupPinch.begin()
                                 do {
                                     val event = awaitPointerEvent(PointerEventPass.Initial)
-                                    if (event.changes.count { it.pressed } >= 2) {
+                                    if (event.changes.count { it.pressed } >= 2 &&
+                                        !dragSelectActive.value
+                                    ) {
                                         val zoom = event.calculateZoom()
                                         if (zoom != 1f) {
                                             val next = groupPinch.next(
@@ -859,11 +918,12 @@ internal fun PhotosScreen(
                             .animateContentSize(),
                         selected = groupTitle in selectedGroups || allPhotosSelected,
                         onLongClick = {
-                            onSelectedGroupsChange(
-                                if (groupTitle in selectedGroups) {
-                                    selectedGroups - groupTitle
+                            val current = selectedGroupsState.value
+                            updateSelectedGroups(
+                                if (groupTitle in current) {
+                                    current - groupTitle
                                 } else {
-                                    selectedGroups + groupTitle
+                                    current + groupTitle
                                 },
                             )
                         },
@@ -880,12 +940,13 @@ internal fun PhotosScreen(
                         cover = eventCover ?: items.firstOrNull(),
                         imageLoader = imageLoader,
                         onClick = {
-                            if (selectedGroups.isNotEmpty()) {
-                                onSelectedGroupsChange(
-                                    if (groupTitle in selectedGroups) {
-                                        selectedGroups - groupTitle
+                            val current = selectedGroupsState.value
+                            if (current.isNotEmpty()) {
+                                updateSelectedGroups(
+                                    if (groupTitle in current) {
+                                        current - groupTitle
                                     } else {
-                                        selectedGroups + groupTitle
+                                        current + groupTitle
                                     },
                                 )
                             } else {
@@ -925,7 +986,9 @@ internal fun PhotosScreen(
                                 pinch.begin()
                                 do {
                                     val event = awaitPointerEvent(PointerEventPass.Initial)
-                                    if (event.changes.count { it.pressed } >= 2) {
+                                    if (event.changes.count { it.pressed } >= 2 &&
+                                        !dragSelectActive.value
+                                    ) {
                                         val zoom = event.calculateZoom()
                                         if (zoom != 1f) {
                                             val next = pinch.next(
@@ -950,7 +1013,8 @@ internal fun PhotosScreen(
                                     }
                                 } while (event.changes.any { it.pressed })
                             }
-                        },
+                        }
+                        .then(photoDragSelectModifier),
                 ) {
                 PullToRefreshBox(
                     isRefreshing = pullRefreshing,
@@ -990,24 +1054,26 @@ internal fun PhotosScreen(
                                     thumbnailEdge = thumbnailEdge,
                                     selected = photo.relPath in selected,
                                     onClick = {
-                                        if (selected.isEmpty()) {
+                                        val current = selectedState.value
+                                        if (current.isEmpty()) {
                                             onOpenPhoto(visiblePhotos, index)
                                         } else {
-                                            onSelectedChange(
-                                                if (photo.relPath in selected) {
-                                                    selected - photo.relPath
+                                            updateSelection(
+                                                if (photo.relPath in current) {
+                                                    current - photo.relPath
                                                 } else {
-                                                    selected + photo.relPath
+                                                    current + photo.relPath
                                                 },
                                             )
                                         }
                                     },
                                     onLongClick = {
-                                        onSelectedChange(
-                                            if (photo.relPath in selected) {
-                                                selected - photo.relPath
+                                        val current = selectedState.value
+                                        updateSelection(
+                                            if (photo.relPath in current) {
+                                                current - photo.relPath
                                             } else {
-                                                selected + photo.relPath
+                                                current + photo.relPath
                                             },
                                         )
                                     },
@@ -1041,24 +1107,26 @@ internal fun PhotosScreen(
                                         thumbnailEdge = thumbnailEdge,
                                         selected = photo.relPath in selected,
                                         onClick = {
-                                            if (selected.isEmpty()) {
+                                            val current = selectedState.value
+                                            if (current.isEmpty()) {
                                                 onOpenPhoto(sectionPhotos, groupStart + index)
                                             } else {
-                                                onSelectedChange(
-                                                    if (photo.relPath in selected) {
-                                                        selected - photo.relPath
+                                                updateSelection(
+                                                    if (photo.relPath in current) {
+                                                        current - photo.relPath
                                                     } else {
-                                                        selected + photo.relPath
+                                                        current + photo.relPath
                                                     },
                                                 )
                                             }
                                         },
                                         onLongClick = {
-                                            onSelectedChange(
-                                                if (photo.relPath in selected) {
-                                                    selected - photo.relPath
+                                            val current = selectedState.value
+                                            updateSelection(
+                                                if (photo.relPath in current) {
+                                                    current - photo.relPath
                                                 } else {
-                                                    selected + photo.relPath
+                                                    current + photo.relPath
                                                 },
                                             )
                                         },
@@ -1192,8 +1260,8 @@ internal fun PhotosScreen(
                                 } else {
                                     onMoveMany(transfer.photos, folder)
                                 }
-                                onSelectedChange(emptySet())
-                                onSelectedGroupsChange(emptySet())
+                                updateSelection(emptySet())
+                                updateSelectedGroups(emptySet())
                             },
                             modifier = Modifier.fillMaxWidth(),
                         ) {
