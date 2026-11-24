@@ -9,11 +9,11 @@
 
 ## 下载
 
-[**Gallery Android 0.1.0 APK**](releases/Gallery-Android-0.1.0.apk)
+[**Gallery Android 0.1.1 APK**](releases/Gallery-Android-0.1.1.apk)
 
 - Android 8.0 及以上
 - 安装时需要允许「安装未知应用」
-- 校验文件：[SHA-256](releases/Gallery-Android-0.1.0.apk.sha256)
+- 校验文件：[SHA-256](releases/Gallery-Android-0.1.1.apk.sha256)
 
 ## 功能
 
@@ -38,7 +38,7 @@
 2. 首次启动选择一个文件夹作为库，并允许读取照片和视频。
 3. 底部导航可以在「设置 › 显示与导航」里增删、排序。
 4. 照片页左上角 `☰` 打开抽屉；顶栏可以搜索、全选、外部打开和进入更多菜单。
-5. 长按照片或分组进入多选，返回键退出多选。
+5. 长按照片或分组进入多选，不松手继续拖动可连续多选；拖到顶栏或底部导航条会自动滚动。返回键退出多选。
 
 ## 与桌面版共用
 
