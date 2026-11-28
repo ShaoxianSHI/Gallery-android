@@ -125,7 +125,21 @@ data class NavigationConfig(
 
     private fun <T> normalizeActions(items: List<T>, all: List<T>): List<T> {
         val known = items.distinct().filter { it in all }
-        return known + all.filterNot { it in known }
+        val missing = all.filterNot { it in known }
+        if (missing.isEmpty()) return known
+        // 新增动作按默认顺序插到已有顺序里最接近的位置，而不是一律追加到末尾。
+        // 用户自己调整过的相对顺序保持不变。
+        val merged = known.toMutableList()
+        missing.forEach { item ->
+            val defaultIndex = all.indexOf(item)
+            val insertAt = merged.indexOfFirst { all.indexOf(it) > defaultIndex }
+            if (insertAt >= 0) {
+                merged.add(insertAt, item)
+            } else {
+                merged.add(item)
+            }
+        }
+        return merged
     }
 
     fun normalized(): NavigationConfig {
@@ -280,6 +294,8 @@ data class NavigationConfig(
             UiAction.CopyToAlbum,
             UiAction.MoveToAlbum,
             UiAction.Delete,
+            UiAction.Sort,
+            UiAction.GridColumns,
             UiAction.BackToGroups,
             UiAction.ClearEventCover,
         )

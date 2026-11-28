@@ -220,11 +220,13 @@ internal fun PhotosTopBar(
         UiAction.LeaveEvent -> actionContext == ActionContext.ThumbSelected &&
             selectedPhotos.any(::photoHasEvent)
         UiAction.Favorite -> false
-        UiAction.ToggleGroupLayout,
+        UiAction.ToggleGroupLayout -> actionContext == ActionContext.ThumbUnselected ||
+            actionContext == ActionContext.GroupUnselected
         UiAction.Sort,
         UiAction.GridColumns,
         -> actionContext == ActionContext.ThumbUnselected ||
-            actionContext == ActionContext.GroupUnselected
+            actionContext == ActionContext.GroupUnselected ||
+            actionContext == ActionContext.GroupInnerUnselected
         UiAction.GroupColumns -> actionContext == ActionContext.GroupUnselected &&
             showGroupCards
         UiAction.CopyFilter,
