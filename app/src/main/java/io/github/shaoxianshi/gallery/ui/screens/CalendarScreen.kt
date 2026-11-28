@@ -8,7 +8,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
-import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -25,6 +24,9 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.PagerState
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -35,16 +37,15 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLocale
 import androidx.compose.ui.res.stringResource
@@ -62,16 +63,40 @@ import io.github.shaoxianshi.gallery.core.data.settings.NavigationConfig
 import io.github.shaoxianshi.gallery.core.data.settings.UiAction
 import io.github.shaoxianshi.gallery.ui.components.CachedPhotoImage
 import io.github.shaoxianshi.gallery.ui.components.CalendarTopBar
+import kotlinx.coroutines.launch
 import java.time.DayOfWeek
 import java.time.Instant
 import java.time.LocalDate
 import java.time.YearMonth
 import java.time.ZoneId
 import java.time.format.TextStyle
+import java.time.temporal.ChronoUnit
 import java.time.temporal.TemporalAdjusters
 import java.util.Locale
 
 enum class CalendarLevel { Week, Month }
+
+// 月 / 周翻页使用固定 epoch 映射到 Pager 页码，这样按钮、滑动和「今天」都能落到同一套
+// 可保存的页码上；范围覆盖 1900–2299 年，足够日常照片库使用。
+private val MONTH_EPOCH: YearMonth = YearMonth.of(1900, 1)
+private const val MONTH_PAGE_COUNT = 4_800
+private val WEEK_EPOCH: LocalDate = LocalDate.of(1900, 1, 7) // 周日
+private const val WEEK_PAGE_COUNT = 20_880
+
+internal fun monthAtPage(page: Int): YearMonth = MONTH_EPOCH.plusMonths(page.toLong())
+
+internal fun pageOfMonth(month: YearMonth): Int =
+    ChronoUnit.MONTHS.between(MONTH_EPOCH, month).toInt()
+        .coerceIn(0, MONTH_PAGE_COUNT - 1)
+
+internal fun weekStartAtPage(page: Int): LocalDate = WEEK_EPOCH.plusWeeks(page.toLong())
+
+internal fun pageOfWeekStart(start: LocalDate): Int =
+    ChronoUnit.WEEKS.between(WEEK_EPOCH, start).toInt()
+        .coerceIn(0, WEEK_PAGE_COUNT - 1)
+
+internal fun currentWeekStart(today: LocalDate): LocalDate =
+    today.with(TemporalAdjusters.previousOrSame(DayOfWeek.SUNDAY))
 
 private data class CalendarAlbumTransfer(
     val photos: List<ScannedPhoto>,
@@ -101,20 +126,27 @@ fun CalendarScreen(
     onExit: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    var monthText by rememberSaveable { mutableStateOf(YearMonth.now().toString()) }
-    var weekStartText by rememberSaveable {
-        mutableStateOf(
-            LocalDate.now()
-                .with(TemporalAdjusters.previousOrSame(DayOfWeek.SUNDAY))
-                .toString(),
-        )
-    }
     var levelName by rememberSaveable { mutableStateOf(CalendarLevel.Month.name) }
     var selectedKeys by remember { mutableStateOf<Set<String>>(emptySet()) }
     var albumTransfer by remember { mutableStateOf<CalendarAlbumTransfer?>(null) }
     val level = CalendarLevel.valueOf(levelName)
-    val month = remember(monthText) { YearMonth.parse(monthText) }
-    val weekStart = remember(weekStartText) { LocalDate.parse(weekStartText) }
+    val today = LocalDate.now()
+    val todayWeekStart = remember(today) { currentWeekStart(today) }
+    val monthPager = rememberPagerState(
+        initialPage = pageOfMonth(YearMonth.now()),
+        pageCount = { MONTH_PAGE_COUNT },
+    )
+    val weekPager = rememberPagerState(
+        initialPage = pageOfWeekStart(todayWeekStart),
+        pageCount = { WEEK_PAGE_COUNT },
+    )
+    // 页面切换完成（settledPage）才更新标题和筛选，拖动未过阈值时保持原状态。
+    val month = remember(monthPager.settledPage) { monthAtPage(monthPager.settledPage) }
+    val weekStart = remember(weekPager.settledPage) {
+        weekStartAtPage(weekPager.settledPage)
+    }
+    val periodPager: PagerState = if (level == CalendarLevel.Month) monthPager else weekPager
+    val scope = rememberCoroutineScope()
     val byDate = remember(photos) { photos.groupBy { it.localDate() } }
     val byHour = remember(byDate) {
         val map = HashMap<Pair<LocalDate, Int>, List<ScannedPhoto>>()
@@ -129,7 +161,6 @@ fun CalendarScreen(
         }
         map
     }
-    val today = LocalDate.now()
     val locale = LocalLocale.current.platformLocale
     val context = LocalContext.current
     val copiedLabel = stringResource(R.string.copied)
@@ -231,33 +262,32 @@ fun CalendarScreen(
 
     fun previousPeriod() {
         clearSelection()
-        when (level) {
-            CalendarLevel.Week -> weekStartText = weekStart.minusWeeks(1).toString()
-            CalendarLevel.Month -> monthText = month.minusMonths(1).toString()
-        }
+        val target = (periodPager.targetPage - 1).coerceIn(0, periodPager.pageCount - 1)
+        scope.launch { periodPager.animateScrollToPage(target) }
     }
 
     fun nextPeriod() {
         clearSelection()
-        when (level) {
-            CalendarLevel.Week -> weekStartText = weekStart.plusWeeks(1).toString()
-            CalendarLevel.Month -> monthText = month.plusMonths(1).toString()
-        }
+        val target = (periodPager.targetPage + 1).coerceIn(0, periodPager.pageCount - 1)
+        scope.launch { periodPager.animateScrollToPage(target) }
     }
 
     fun goToday() {
         clearSelection()
-        monthText = YearMonth.now().toString()
-        weekStartText = today
-            .with(TemporalAdjusters.previousOrSame(DayOfWeek.SUNDAY))
-            .toString()
+        scope.launch {
+            monthPager.scrollToPage(pageOfMonth(YearMonth.now()))
+            weekPager.scrollToPage(pageOfWeekStart(currentWeekStart(LocalDate.now())))
+        }
+    }
+
+    // 翻页真正落到新的一页后才清空选择；拖动不足阈值回弹时 settledPage 不变，选择保留。
+    LaunchedEffect(level, monthPager.settledPage, weekPager.settledPage) {
+        selectedKeys = emptySet()
     }
 
     BackHandler {
         if (hasSelection) clearSelection() else onExit()
     }
-
-    var swipeX by remember { mutableFloatStateOf(0f) }
 
     Column(
         modifier = modifier.fillMaxSize(),
@@ -400,27 +430,17 @@ fun CalendarScreen(
             }
         }
 
-        Box(
+        HorizontalPager(
+            state = periodPager,
             modifier = Modifier
                 .fillMaxWidth()
                 .weight(1f)
-                .padding(horizontal = 16.dp)
-                .pointerInput(level, monthText, weekStartText) {
-                    detectHorizontalDragGestures(
-                        onDragEnd = {
-                            when {
-                                swipeX > 80f -> previousPeriod()
-                                swipeX < -80f -> nextPeriod()
-                            }
-                            swipeX = 0f
-                        },
-                        onHorizontalDrag = { _, delta -> swipeX += delta },
-                    )
-                },
-        ) {
+                .padding(horizontal = 16.dp),
+        ) { page ->
+            // 每个页面自带星期标题和日期格子，翻页时整块内容一起平移。
             when (level) {
                 CalendarLevel.Week -> WeekView(
-                    start = weekStart,
+                    start = weekStartAtPage(page),
                     byHour = byHour,
                     selectedKeys = selectedKeys,
                     selectionActive = hasSelection,
@@ -432,7 +452,7 @@ fun CalendarScreen(
                 )
 
                 CalendarLevel.Month -> MonthView(
-                    month = month,
+                    month = monthAtPage(page),
                     today = today,
                     byDate = byDate,
                     selectedKeys = selectedKeys,
