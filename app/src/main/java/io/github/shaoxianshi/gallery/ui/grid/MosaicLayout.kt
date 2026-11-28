@@ -109,7 +109,12 @@ internal fun buildMosaicLayout(
                 heightPx = row.tileHeightPx,
                 trailingGapPx = gap,
             )
-            positions[cell.entry.key] = GridRect(x, y, slots[i], row.tileHeightPx)
+            positions[cell.entry.key] = GridRect(
+                x = x,
+                y = y,
+                width = (slots[i] - gap).coerceAtLeast(1f),
+                height = row.tileHeightPx,
+            )
             x += slots[i]
         }
         if (hasSpacer) {

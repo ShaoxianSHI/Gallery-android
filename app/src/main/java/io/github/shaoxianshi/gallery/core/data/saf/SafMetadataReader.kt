@@ -1,6 +1,7 @@
 package io.github.shaoxianshi.gallery.core.data.saf
 
 import android.content.Context
+import android.graphics.BitmapFactory
 import android.net.Uri
 import androidx.exifinterface.media.ExifInterface
 import java.text.SimpleDateFormat
@@ -58,6 +59,15 @@ object SafMetadataReader {
                     orientation == ExifInterface.ORIENTATION_ROTATE_90 ||
                     orientation == ExifInterface.ORIENTATION_TRANSVERSE ||
                     orientation == ExifInterface.ORIENTATION_ROTATE_270
+                // HEIC / PNG 经常没有 EXIF 宽高；用解码边界补上，
+                // 否则马赛克会把这些照片当成 1:1。
+                val bounds = if (rawWidth == null || rawHeight == null) {
+                    readImageBounds(context, uri)
+                } else {
+                    null
+                }
+                val resolvedWidth = rawWidth ?: bounds?.first
+                val resolvedHeight = rawHeight ?: bounds?.second
                 val latLong = parsedGps ?: exif.latLong
                 Metadata(
                     capturedAt = captured,
@@ -68,13 +78,28 @@ object SafMetadataReader {
                     lens = exif.getAttribute(ExifInterface.TAG_LENS_MODEL)
                         ?.trim()
                         ?.takeIf { it.isNotEmpty() },
-                    width = if (swap) rawHeight else rawWidth,
-                    height = if (swap) rawWidth else rawHeight,
+                    width = if (swap) resolvedHeight else resolvedWidth,
+                    height = if (swap) resolvedWidth else resolvedHeight,
                     latitude = latLong?.getOrNull(0),
                     longitude = latLong?.getOrNull(1),
                 )
             } ?: Metadata()
         }.getOrDefault(Metadata())
+    }
+
+    /** 只读图片头，拿真实像素宽高；HEIC / PNG 的 EXIF 常常没有尺寸。 */
+    private fun readImageBounds(context: Context, uri: Uri): Pair<Int, Int>? {
+        return runCatching {
+            val options = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            context.contentResolver.openInputStream(uri)?.use { stream ->
+                BitmapFactory.decodeStream(stream, null, options)
+            }
+            if (options.outWidth > 0 && options.outHeight > 0) {
+                options.outWidth to options.outHeight
+            } else {
+                null
+            }
+        }.getOrNull()
     }
 
     /** 只读文件头；EXIF/GPS 都在 JPEG 前部，避免为每张照片读整个文件。 */

@@ -126,6 +126,7 @@ import io.github.shaoxianshi.gallery.ui.grid.buildMosaicLayout
 import io.github.shaoxianshi.gallery.ui.grid.gridIsHeaderKey
 import io.github.shaoxianshi.gallery.ui.grid.gridPhotoCell
 import io.github.shaoxianshi.gallery.ui.grid.mosaicScrollProgress
+import io.github.shaoxianshi.gallery.ui.grid.rememberMosaicFlightController
 import io.github.shaoxianshi.gallery.ui.grid.ScrubberLabel
 import io.github.shaoxianshi.gallery.ui.grid.dateGroupText
 import io.github.shaoxianshi.gallery.ui.grid.gridPhotoKey
@@ -745,6 +746,16 @@ internal fun PhotosScreen(
         )
     }
     val mosaicActive = mosaicEnabled && mosaicLayout != null
+    val mosaicFlight = rememberMosaicFlightController(
+        gridState = gridState,
+        entries = mosaicEntries,
+        headerHeightPx = mosaicHeaderHeightPx,
+        paddingPx = gridPaddingPx,
+        spacingPx = gridSpacingPx,
+    )
+    LaunchedEffect(mosaicActive) {
+        if (mosaicActive) gridFlight.cancel() else mosaicFlight.cancel()
+    }
     val gridThumbnailEdge = if (mosaicActive) {
         // 马赛克行高最大到基础格子的 2.4 倍；按最大格子选缩略图，
         // 缩放到 2 列时不会糊，缩到 6 列时也不白解 512。
@@ -1112,12 +1123,13 @@ internal fun PhotosScreen(
                 val currentMosaic by rememberUpdatedState(mosaicActive)
                 val currentMosaicColumns by rememberUpdatedState(mosaicColumns)
                 val currentOnMosaicColumnsChange by rememberUpdatedState(onMosaicColumnsChange)
+                val currentGridThumbnailEdge by rememberUpdatedState(gridThumbnailEdge)
                 val pinch = remember { GridPinchController(2, 6) }
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
                         .weight(1f)
-                        .pointerInput(gridModel) {
+                        .pointerInput(gridModel, mosaicFlight) {
                             awaitEachGesture {
                                 awaitFirstDown(requireUnconsumed = false)
                                 pinch.begin()
@@ -1144,9 +1156,15 @@ internal fun PhotosScreen(
                                             )
                                             if (next != null) {
                                                 if (currentMosaic) {
-                                                    // 马赛克没有逐格飞行：直接换基础格子大小，
-                                                    // 行高和拼行立即重算，保留当前滚动位置。
-                                                    currentOnMosaicColumnsChange(next)
+                                                    // 和普通网格同一套过渡：先盖住旧画面，
+                                                    // 换成新格子大小后再从旧位置飞到新位置。
+                                                    mosaicFlight.start(
+                                                        columns = currentMosaicColumns,
+                                                        targetColumns = next,
+                                                        thumbnailEdge = currentGridThumbnailEdge,
+                                                        onColumnsChange =
+                                                            currentOnMosaicColumnsChange,
+                                                    )
                                                 } else {
                                                     gridFlight.start(
                                                         columns = columns,
@@ -1184,7 +1202,12 @@ internal fun PhotosScreen(
                         modifier = Modifier
                             .fillMaxSize()
                             .graphicsLayer {
-                                alpha = if (!mosaicActive && gridFlight.hidden) 0f else 1f
+                                val hidden = if (mosaicActive) {
+                                    mosaicFlight.hidden
+                                } else {
+                                    gridFlight.hidden
+                                }
+                                alpha = if (hidden) 0f else 1f
                             },
                         contentPadding = PaddingValues(12.dp),
                         horizontalArrangement = if (mosaicActive) {
@@ -1394,6 +1417,16 @@ internal fun PhotosScreen(
                         modifier = Modifier.fillMaxSize(),
                     )
                 }
+                if (mosaicActive && mosaicFlight.flight != null) {
+                    GridFlightOverlay(
+                        flight = mosaicFlight.flight,
+                        progress = mosaicFlight.progress,
+                        imageLoader = imageLoader,
+                        onCancel = { mosaicFlight.cancel() },
+                        modifier = Modifier.fillMaxSize(),
+                        mosaic = true,
+                    )
+                }
                 if (visiblePhotos.isNotEmpty()) {
                     GridFastScroller(
                         labels = if (mosaicActive) {
@@ -1404,18 +1437,21 @@ internal fun PhotosScreen(
                         state = gridState,
                         progressProvider = {
                             val layout = mosaicLayout
-                            if (mosaicActive && layout != null) {
-                                mosaicScrollProgress(gridState, layout, gridPaddingPx)
-                            } else {
-                                gridFlight.currentProgress(gridColumns)
+                            when {
+                                mosaicActive && mosaicFlight.flight != null ->
+                                    mosaicFlight.currentProgress(mosaicColumns)
+                                mosaicActive && layout != null ->
+                                    mosaicScrollProgress(gridState, layout, gridPaddingPx)
+                                else -> gridFlight.currentProgress(gridColumns)
                             }
                         },
                         contentHeightProvider = {
                             val layout = mosaicLayout
-                            if (mosaicActive && layout != null) {
-                                layout.contentHeightPx
-                            } else {
-                                gridFlight.currentContentHeight(gridColumns)
+                            when {
+                                mosaicActive && mosaicFlight.flight != null ->
+                                    mosaicFlight.currentContentHeight(mosaicColumns)
+                                mosaicActive && layout != null -> layout.contentHeightPx
+                                else -> gridFlight.currentContentHeight(gridColumns)
                             }
                         },
                         modifier = Modifier

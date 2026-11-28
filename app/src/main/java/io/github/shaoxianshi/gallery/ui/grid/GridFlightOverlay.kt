@@ -33,6 +33,7 @@ fun GridFlightOverlay(
     imageLoader: ImageLoader,
     onCancel: () -> Unit,
     modifier: Modifier = Modifier,
+    mosaic: Boolean = false,
 ) {
     if (flight == null) return
     val density = LocalDensity.current
@@ -71,6 +72,7 @@ fun GridFlightOverlay(
                             imageLoader = imageLoader,
                             onClick = {},
                             thumbnailEdge = flight.thumbnailEdge,
+                            mosaic = mosaic,
                             modifier = Modifier.matchParentSize(),
                         )
                     } else if (title != null) {
