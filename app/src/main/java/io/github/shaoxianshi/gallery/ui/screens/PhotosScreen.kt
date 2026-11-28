@@ -765,6 +765,13 @@ internal fun PhotosScreen(
     } else {
         thumbnailEdge
     }
+    // 过渡期间隐藏的真实网格仍会重组；沿用旧缩略图边长，避免它在飞行时
+    // 同时生成 / 解码新一档缩略图，抢主线程让动画发抖。
+    val renderThumbnailEdge = if (mosaicActive && mosaicFlight.animating) {
+        mosaicFlight.flight?.thumbnailEdge ?: gridThumbnailEdge
+    } else {
+        gridThumbnailEdge
+    }
     val photoSequence = if (groupMode == GroupMode.None) visiblePhotos else sectionPhotos
     val mosaicScrubberLabels = remember(mosaicLayout) {
         mosaicLayout?.items?.map { item ->
@@ -782,7 +789,7 @@ internal fun PhotosScreen(
         LaunchedEffect(
             gridState,
             gridModel,
-            gridThumbnailEdge,
+            renderThumbnailEdge,
             mosaicActive,
             mosaicLayout,
         ) {
@@ -820,12 +827,12 @@ internal fun PhotosScreen(
                             async {
                                 val photo = entries[index]?.photo ?: return@async
                                 val file = withContext(Dispatchers.IO) {
-                                    ThumbnailStore.cached(context, photo, gridThumbnailEdge)
-                                        ?: ThumbnailStore.ensure(context, photo, gridThumbnailEdge)
+                                    ThumbnailStore.cached(context, photo, renderThumbnailEdge)
+                                        ?: ThumbnailStore.ensure(context, photo, renderThumbnailEdge)
                                 } ?: return@async
                                 val request = ImageRequest.Builder(context)
                                     .data(file)
-                                    .size(gridThumbnailEdge)
+                                    .size(renderThumbnailEdge)
                                     .useExistingImageAsPlaceholder(true)
                                     .build()
                                 runCatching { imageLoader.execute(request) }
@@ -1265,7 +1272,7 @@ internal fun PhotosScreen(
                                             PhotoTile(
                                                 photo = photo,
                                                 imageLoader = imageLoader,
-                                                thumbnailEdge = gridThumbnailEdge,
+                                                thumbnailEdge = renderThumbnailEdge,
                                                 mosaic = true,
                                                 selected = photo.relPath in selected,
                                                 modifier = Modifier

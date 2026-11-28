@@ -6,19 +6,18 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.key
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.unit.IntOffset
 import coil3.ImageLoader
 import io.github.shaoxianshi.gallery.ui.components.PhotoTile
-import kotlin.math.roundToInt
 
 /**
  * 切档过渡的绘制层：按第 t 帧的矩形摆每一格。
@@ -37,7 +36,6 @@ fun GridFlightOverlay(
 ) {
     if (flight == null) return
     val density = LocalDensity.current
-    val t = progress.value.coerceIn(0f, 1f)
     Box(
         modifier = modifier
             .clipToBounds()
@@ -53,17 +51,25 @@ fun GridFlightOverlay(
             key(item.entry.key) {
                 val old = item.oldRect
                 val new = item.newRect
-                val x = old.x + (new.x - old.x) * t
-                val y = old.y + (new.y - old.y) * t
-                val width = old.width + (new.width - old.width) * t
-                val height = old.height + (new.height - old.height) * t
+                // 以旧矩形为底，在绘制阶段用 graphicsLayer 平移 / 缩放。
+                // 这样动画每帧只更新图层，不再重新测量每个格子，也不会因为
+                // 逐帧改 offset / size 的取整让照片轻微跳动。
+                val baseWidth = old.width.coerceAtLeast(1f)
+                val baseHeight = old.height.coerceAtLeast(1f)
                 Box(
                     modifier = Modifier
-                        .offset { IntOffset(x.roundToInt(), y.roundToInt()) }
                         .size(
-                            width = with(density) { width.toDp() },
-                            height = with(density) { height.toDp() },
-                        ),
+                            width = with(density) { baseWidth.toDp() },
+                            height = with(density) { baseHeight.toDp() },
+                        )
+                        .graphicsLayer {
+                            val t = progress.value.coerceIn(0f, 1f)
+                            translationX = old.x + (new.x - old.x) * t
+                            translationY = old.y + (new.y - old.y) * t
+                            scaleX = (old.width + (new.width - old.width) * t) / baseWidth
+                            scaleY = (old.height + (new.height - old.height) * t) / baseHeight
+                            transformOrigin = TransformOrigin(0f, 0f)
+                        },
                 ) {
                     val title = item.entry.headerTitle
                     if (item.entry.photo != null) {
