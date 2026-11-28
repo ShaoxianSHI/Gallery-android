@@ -70,7 +70,11 @@ class NavigationActionsTest {
         assertFalse(UiAction.Slideshow in config.actions(ActionContext.ThumbSelected))
         assertFalse(UiAction.Slideshow in config.actions(ActionContext.GroupUnselected))
         assertFalse(UiAction.Slideshow in config.actions(ActionContext.GroupSelected))
-        assertTrue(UiAction.Slideshow in config.outsideActions(ActionContext.Viewer))
+        assertFalse(UiAction.Slideshow in config.outsideActions(ActionContext.Viewer))
+        assertEquals(
+            UiAction.Slideshow,
+            config.moreActions(ActionContext.Viewer).last(),
+        )
         assertEquals(
             "more",
             config.placement(ActionContext.ThumbUnselected, UiAction.Slideshow),

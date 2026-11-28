@@ -272,7 +272,6 @@ data class NavigationConfig(
             UiAction.Rename,
             UiAction.Favorite,
             UiAction.Share,
-            UiAction.Slideshow,
             UiAction.Delete,
             UiAction.Copy,
             UiAction.CopyPath,
@@ -280,6 +279,7 @@ data class NavigationConfig(
             UiAction.MoveToAlbum,
             UiAction.AssignEvent,
             UiAction.SetEventCover,
+            UiAction.Slideshow,
         )
         private val THUMB_UNSELECTED_ACTIONS = listOf(
             UiAction.Search,
@@ -358,7 +358,6 @@ data class NavigationConfig(
                 UiAction.Rename,
                 UiAction.Favorite,
                 UiAction.Share,
-                UiAction.Slideshow,
                 UiAction.Delete,
             )
             ActionContext.ThumbUnselected -> listOf(
