@@ -34,6 +34,7 @@ class MosaicFlightController(
     private val headerHeightPx: Float,
     private val paddingPx: Float,
     private val spacingPx: Float,
+    private val spanCount: Int,
     private val scope: CoroutineScope,
 ) {
     var flight by mutableStateOf<GridFlight?>(null)
@@ -73,6 +74,7 @@ class MosaicFlightController(
             spacingPx = spacingPx,
             paddingPx = paddingPx,
             headerHeightPx = headerHeightPx,
+            spanCount = spanCount,
         )
         layoutKey = key
         layoutCache = layout
@@ -252,6 +254,7 @@ fun rememberMosaicFlightController(
     headerHeightPx: Float,
     paddingPx: Float,
     spacingPx: Float,
+    spanCount: Int,
 ): MosaicFlightController {
     val density = LocalDensity.current
     val scope = rememberCoroutineScope()
@@ -261,6 +264,7 @@ fun rememberMosaicFlightController(
         headerHeightPx,
         paddingPx,
         spacingPx,
+        spanCount,
         density,
     ) {
         MosaicFlightController(
@@ -269,6 +273,7 @@ fun rememberMosaicFlightController(
             headerHeightPx = headerHeightPx,
             paddingPx = paddingPx,
             spacingPx = spacingPx,
+            spanCount = spanCount,
             scope = scope,
         )
     }

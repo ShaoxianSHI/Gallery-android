@@ -8,6 +8,7 @@ import io.github.shaoxianshi.gallery.ui.dialogs.LeaveEventsDialog
 import io.github.shaoxianshi.gallery.ui.dialogs.SetEventCoverDialog
 import io.github.shaoxianshi.gallery.ui.dialogs.SortDialog
 import io.github.shaoxianshi.gallery.ui.gallery.*
+import android.annotation.SuppressLint
 import android.content.Context
 import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.rememberScrollState
@@ -93,6 +94,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLocale
 import androidx.compose.ui.platform.LocalWindowInfo
@@ -120,7 +122,6 @@ import io.github.shaoxianshi.gallery.ui.grid.GridHeaderText
 import io.github.shaoxianshi.gallery.ui.grid.GridModel
 import io.github.shaoxianshi.gallery.ui.grid.GridPinchController
 import io.github.shaoxianshi.gallery.ui.grid.MOSAIC_MAX_HEIGHT_FACTOR
-import io.github.shaoxianshi.gallery.ui.grid.MOSAIC_SPAN_COUNT
 import io.github.shaoxianshi.gallery.ui.grid.MosaicLayout
 import io.github.shaoxianshi.gallery.ui.grid.buildMosaicLayout
 import io.github.shaoxianshi.gallery.ui.grid.gridIsHeaderKey
@@ -146,6 +147,7 @@ import kotlinx.coroutines.withContext
 import kotlin.math.roundToInt
 
 
+@SuppressLint("ConfigurationScreenWidthHeight")
 @Composable
 internal fun PhotosScreen(
     libraryUri: String,
@@ -484,7 +486,10 @@ internal fun PhotosScreen(
     val density = LocalDensity.current
     // 缩略图按格子实际像素取尺寸：4 列时约 260px，用 256 的缓存直接 1:1 显示，
     // 比一律用 512 少 4 倍解码像素，Coil 的位图内存缓存也能多放 4 倍缩略图。
-    val windowWidthPx = LocalWindowInfo.current.containerSize.width
+    val screenWidthPx = with(density) {
+        LocalConfiguration.current.screenWidthDp.dp.roundToPx()
+    }
+    val windowWidthPx = screenWidthPx
     val tileSizePx = remember(gridColumns, windowWidthPx, density) {
         val widthPx = if (windowWidthPx > 0) {
             windowWidthPx.toFloat()
@@ -693,9 +698,14 @@ internal fun PhotosScreen(
     val mosaicEnabled = photoMosaic && !showGroupCards
     val gridPaddingPx = with(density) { 12.dp.toPx() }
     val gridSpacingPx = with(density) { 4.dp.toPx() }
+    var measuredHeaderHeightPx by remember { mutableFloatStateOf(0f) }
     val mosaicViewportWidthPx = windowWidthPx.takeIf { it > 0 }
         ?: with(density) { 411.dp.toPx() }.roundToInt()
-    var measuredHeaderHeightPx by remember { mutableFloatStateOf(0f) }
+    // 1 像素 = 1 跨度。这样 span 取整最多差 0.5px，不会让没变大的行
+    // 因为跨度取整产生 4px 级别的横向差异。
+    val mosaicSpanCount = (mosaicViewportWidthPx - gridPaddingPx * 2f)
+        .roundToInt()
+        .coerceAtLeast(1)
     LaunchedEffect(gridState, mosaicEnabled) {
         if (!mosaicEnabled) return@LaunchedEffect
         snapshotFlow {
@@ -720,6 +730,7 @@ internal fun PhotosScreen(
         mosaicEnabled,
         mosaicEntries,
         mosaicViewportWidthPx,
+        mosaicSpanCount,
         mosaicColumns,
         density,
         mosaicHeaderHeightPx,
@@ -743,6 +754,7 @@ internal fun PhotosScreen(
             } else {
                 0f
             },
+            spanCount = mosaicSpanCount,
         )
     }
     val mosaicActive = mosaicEnabled && mosaicLayout != null
@@ -752,6 +764,7 @@ internal fun PhotosScreen(
         headerHeightPx = mosaicHeaderHeightPx,
         paddingPx = gridPaddingPx,
         spacingPx = gridSpacingPx,
+        spanCount = mosaicSpanCount,
     )
     LaunchedEffect(mosaicActive) {
         if (mosaicActive) gridFlight.cancel() else mosaicFlight.cancel()
@@ -1203,7 +1216,7 @@ internal fun PhotosScreen(
                 ) {
                     LazyVerticalGrid(
                         columns = GridCells.Fixed(
-                            if (mosaicActive) MOSAIC_SPAN_COUNT else gridColumns,
+                            if (mosaicActive) mosaicSpanCount else gridColumns,
                         ),
                         state = gridState,
                         modifier = Modifier

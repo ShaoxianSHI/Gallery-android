@@ -9,6 +9,7 @@ import kotlin.math.roundToInt
  * - 一行太矮会让单张照片小于基础格子，太高的行最多到基础格子的 2.4 倍；
  * - 极端长图按 9:32 / 32:9 截断比例，避免一张照片占满整屏。
  */
+/** 默认跨度仅用于测试；实际渲染使用“内容宽度像素数”作为跨度，1 像素 = 1 跨度。 */
 internal const val MOSAIC_SPAN_COUNT = 1_000
 internal const val MOSAIC_MAX_HEIGHT_FACTOR = 2.4f
 internal const val MOSAIC_MIN_ASPECT = 9f / 32f
