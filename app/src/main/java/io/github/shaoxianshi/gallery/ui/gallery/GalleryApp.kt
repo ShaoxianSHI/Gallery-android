@@ -117,6 +117,18 @@ fun GalleryApp() {
     val photosGridState = rememberLazyGridState()
     val groupGridState = rememberLazyGridState()
     val drawerState = rememberDrawerState(DrawerValue.Closed)
+    fun resetPhotoGridScroll() {
+        photosGridState.requestScrollToItem(0, 0)
+    }
+    fun resetGroupGridScroll() {
+        groupGridState.requestScrollToItem(0, 0)
+    }
+    // 切换分组、换库等整页级变化：两块网格都回到顶部，并丢掉可能还没消费的恢复位置。
+    fun resetAllGridScrolls() {
+        resetPhotoGridScroll()
+        resetGroupGridScroll()
+        nav.pendingScroll = null
+    }
 
     var pendingPermissionDelete by remember { mutableStateOf<List<ScannedPhoto>>(emptyList()) }
     var lastScanAt by remember { mutableStateOf(0L) }
@@ -157,6 +169,7 @@ fun GalleryApp() {
             libraryUri = uri.toString()
             photos = emptyList()
             lastScanAt = 0L
+            resetAllGridScrolls()
             navConfigLoaded = false
             scope.launch {
                 navConfig = AppSettings.loadLibraryNavigation(context, uri.toString())
@@ -277,8 +290,12 @@ fun GalleryApp() {
             drawerState.isOpen -> scope.launch { drawerState.close() }
             nav.selectedPaths.isNotEmpty() -> nav.selectedPaths = emptySet()
             nav.selectedGroupKeys.isNotEmpty() -> nav.selectedGroupKeys = emptySet()
-            nav.levelStack.isNotEmpty() -> nav.popLevel()
+            nav.levelStack.isNotEmpty() -> {
+                resetPhotoGridScroll()
+                nav.popLevel()
+            }
             nav.selectedGroupKey != null -> {
+                resetPhotoGridScroll()
                 nav.selectedGroupModeName = null
                 nav.selectedGroupKey = null
                 nav.folderFilter = null
@@ -291,6 +308,7 @@ fun GalleryApp() {
             }
 
             nav.returnToCalendarOnBack -> {
+                resetPhotoGridScroll()
                 nav.folderFilter = null
                 nav.dateFilter = null
                 nav.eventFilterName = null
@@ -589,6 +607,7 @@ fun GalleryApp() {
             }
             if (!available) {
                 nav.selectNavItem(navItems.first())
+                resetAllGridScrolls()
             }
         }
     }
@@ -653,6 +672,7 @@ fun GalleryApp() {
         nav.folderFilter = null
         nav.dateFilter = null
         nav.favoriteOnly = false
+        resetAllGridScrolls()
         lastScanAt = 0L
         scope.launch {
             photoDao.clear()
@@ -672,7 +692,10 @@ fun GalleryApp() {
 
     fun handleDrawerAction(action: GalleryDrawerAction) {
         when (action) {
-            GalleryDrawerAction.ToggleGroupLayout -> navConfig = nav.toggledGroupLayout(navConfig)
+            GalleryDrawerAction.ToggleGroupLayout -> {
+                navConfig = nav.toggledGroupLayout(navConfig)
+                resetAllGridScrolls()
+            }
             GalleryDrawerAction.Sort -> showSortDialog = true
             GalleryDrawerAction.GridColumns -> showGridDialog = true
             GalleryDrawerAction.Rescan -> startScan()
@@ -707,7 +730,18 @@ fun GalleryApp() {
         drawerContent = drawerContent,
         navItems = navItems,
         selectedNavKey = selectedNavKey,
-        onSelectNav = { nav.selectNavItem(it) },
+        onSelectNav = { item ->
+            val pageBefore = nav.page
+            val groupBefore = GroupMode.entries[nav.groupIndex]
+            val kindBefore = nav.eventKindFilterName
+            val temporaryBefore = nav.temporaryLevel
+            nav.selectNavItem(item)
+            val changed = pageBefore != nav.page ||
+                groupBefore != GroupMode.entries[nav.groupIndex] ||
+                kindBefore != nav.eventKindFilterName ||
+                temporaryBefore
+            if (changed) resetAllGridScrolls()
+        },
     ) { padding ->
         GalleryPageRouter(
             state = GalleryPageState(
@@ -759,8 +793,14 @@ fun GalleryApp() {
                 onGroupColumnsChange = {
                     navConfig = navConfig.copy(groupColumns = it).normalized()
                 },
-                onSelectGroup = { nav.groupIndex = GroupMode.entries.indexOf(it) },
-                onToggleGroupLayout = { navConfig = nav.toggledGroupLayout(navConfig) },
+                onSelectGroup = {
+                    nav.groupIndex = GroupMode.entries.indexOf(it)
+                    resetAllGridScrolls()
+                },
+                onToggleGroupLayout = {
+                    navConfig = nav.toggledGroupLayout(navConfig)
+                    resetAllGridScrolls()
+                },
                 onGridColumnsChange = {
                     navConfig = navConfig.copy(gridColumns = it).normalized()
                 },
@@ -775,13 +815,20 @@ fun GalleryApp() {
                 onOpenFolderExternal = ::openFolderExternal,
                 onOpenCalendarExternal = ::openCalendarExternal,
                 onPick = { picker.launch(null) },
-                onClearFilters = { nav.clearFiltersOrPop() },
-                onOpenGroup = { mode, key -> nav.openGroup(mode, key) { pushCurrentLevel() } },
+                onClearFilters = {
+                    resetPhotoGridScroll()
+                    nav.clearFiltersOrPop()
+                },
+                onOpenGroup = { mode, key ->
+                    resetPhotoGridScroll()
+                    nav.openGroup(mode, key) { pushCurrentLevel() }
+                },
                 onEditEventGroup = { mode, key -> editEventForGroup(mode, key) },
                 onSetEventCoverGroup = { mode, key -> setCoverForGroup(mode, key) },
                 onEditEventGroups = { mode, keys -> editEventForGroups(mode, keys) },
                 onSetEventCover = { selected, uri -> eventActions.setCoverMany(selected, uri) },
                 onBackToGroups = {
+                    resetPhotoGridScroll()
                     if (!nav.popLevel()) nav.clearGroupFilter()
                 },
                 onOpenPhoto = { list, index ->
@@ -802,15 +849,20 @@ fun GalleryApp() {
                 onClearEventCoverGroup = { mode, key -> clearEventCoverForGroup(mode, key) },
                 onScan = startScan,
                 onOpenFolder = { folder ->
+                    resetPhotoGridScroll()
                     pushCurrentLevel()
                     nav.folderFilter = folder
                     nav.dateFilter = null
                     nav.pageName = Page.Photos.name
                 },
-                onOpenDay = { day -> nav.openCalendarDay(day) { pushCurrentLevel() } },
+                onOpenDay = { day ->
+                    resetPhotoGridScroll()
+                    nav.openCalendarDay(day) { pushCurrentLevel() }
+                },
                 onExitCalendar = {
                     nav.levelStack = emptyList()
                     nav.pageName = Page.Photos.name
+                    resetAllGridScrolls()
                 },
                 onNewAlbum = { folder ->
                     albumDialog = AlbumNameRequest(
@@ -968,6 +1020,7 @@ fun GalleryApp() {
                     photoActions.renameAlbum(request.folder, name) {
                         nav.selectedGroupKeys = emptySet()
                         if (nav.folderFilter == request.folder) {
+                            resetPhotoGridScroll()
                             if (!nav.popLevel()) nav.clearGroupFilter()
                         }
                     }
