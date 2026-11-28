@@ -51,6 +51,8 @@ fun PhotoTile(
     onLongClick: (() -> Unit)? = null,
     /** 马赛克模式由父级给出真实宽高，不再强制 1:1。 */
     mosaic: Boolean = false,
+    /** 过渡层自己处理圆角时关掉这里的裁切，避免缩放时圆角跟着变大。 */
+    clip: Boolean = true,
 ) {
     val context = LocalContext.current
     // 列数变化会换缩略图边长。新边长的小图可能还没生成，先用任意已有的尺寸顶上，
@@ -76,7 +78,7 @@ fun PhotoTile(
     Box(
         modifier = modifier
             .then(if (mosaic) Modifier else Modifier.aspectRatio(1f))
-            .clip(RoundedCornerShape(8.dp))
+            .then(if (clip) Modifier.clip(RoundedCornerShape(8.dp)) else Modifier)
             .combinedClickable(
                 onClick = onClick,
                 onLongClick = onLongClick,
