@@ -18,6 +18,8 @@
     <string name="folder_clear">清除筛选</string>
     <string name="folder_filter_empty">这个文件夹里没有照片。</string>
     <string name="viewer_share">分享</string>
+    <string name="action_mosaic">马赛克</string>
+    <string name="action_grid">网格</string>
     <string name="action_slideshow">放映</string>
     <string name="slideshow_exit">退出放映</string>
     <string name="slideshow_previous">上一张</string>

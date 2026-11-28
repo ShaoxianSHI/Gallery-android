@@ -17,6 +17,7 @@ import androidx.compose.material.icons.filled.Slideshow
 import androidx.compose.material.icons.filled.Sort
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.ViewAgenda
+import androidx.compose.material.icons.filled.ViewQuilt
 import androidx.compose.material.icons.filled.Wallpaper
 import androidx.compose.ui.graphics.vector.ImageVector
 import io.github.shaoxianshi.gallery.R
@@ -68,6 +69,7 @@ enum class UiAction(@param:StringRes val label: Int, val icon: ImageVector) {
     Sort(R.string.settings_sort, Icons.Default.Sort),
     GridColumns(R.string.action_grid_columns, Icons.Default.GridView),
     GroupColumns(R.string.action_group_columns, Icons.Default.GridView),
+    ToggleMosaic(R.string.action_mosaic, Icons.Default.ViewQuilt),
     CopyFilter(R.string.action_copy_filter, Icons.Default.ContentCopy),
     BackToGroups(R.string.menu_back_groups, Icons.Default.GridView),
     NewAlbum(R.string.album_new, Icons.Default.Add),
@@ -86,6 +88,10 @@ data class NavigationConfig(
     val gridColumns: Int = 3,
     /** 分组卡片模式的列数：2 / 3 / 4。 */
     val groupColumns: Int = 2,
+    /** 照片缩略图使用马赛克拼贴；分组卡片始终是普通网格。 */
+    val photoMosaic: Boolean = false,
+    /** 马赛克的基础格子档位 2..6，只由双指缩放调整，和普通网格的列数分开。 */
+    val mosaicColumns: Int = 4,
     /** 日期分组按年 / 月 / 日聚合。 */
     val dateGrouping: DateGrouping = DateGrouping.Day,
     val searchAllLibrary: Boolean = true,
@@ -178,6 +184,7 @@ data class NavigationConfig(
             tabs = cleaned.ifEmpty { DEFAULT_TABS },
             gridColumns = gridColumns.coerceIn(2, 6),
             groupColumns = groupColumns.coerceIn(2, 4),
+            mosaicColumns = mosaicColumns.coerceIn(2, 6),
             groupLayouts = groupLayouts.filter { (key, value) ->
                 key.isNotBlank() && (value == "sections" || value == "groups")
             },
@@ -289,6 +296,7 @@ data class NavigationConfig(
             UiAction.ToggleGroupLayout,
             UiAction.Sort,
             UiAction.GridColumns,
+            UiAction.ToggleMosaic,
         )
         private val GROUP_INNER_UNSELECTED_ACTIONS = listOf(
             UiAction.Edit,
@@ -303,6 +311,7 @@ data class NavigationConfig(
             UiAction.Delete,
             UiAction.Sort,
             UiAction.GridColumns,
+            UiAction.ToggleMosaic,
             UiAction.BackToGroups,
             UiAction.ClearEventCover,
         )

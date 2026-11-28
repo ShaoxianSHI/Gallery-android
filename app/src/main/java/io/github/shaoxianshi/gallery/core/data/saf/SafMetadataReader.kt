@@ -40,14 +40,24 @@ object SafMetadataReader {
                 val captured = (exif.getAttribute(ExifInterface.TAG_DATETIME_ORIGINAL)
                     ?: exif.getAttribute(ExifInterface.TAG_DATETIME))
                     ?.let { raw -> runCatching { DATE_FORMAT.parse(raw)?.time }.getOrNull() }
-                val width = firstPositive(
+                val rawWidth = firstPositive(
                     exif.getAttributeInt(ExifInterface.TAG_IMAGE_WIDTH, 0),
                     exif.getAttributeInt(ExifInterface.TAG_PIXEL_X_DIMENSION, 0),
                 )
-                val height = firstPositive(
+                val rawHeight = firstPositive(
                     exif.getAttributeInt(ExifInterface.TAG_IMAGE_LENGTH, 0),
                     exif.getAttributeInt(ExifInterface.TAG_PIXEL_Y_DIMENSION, 0),
                 )
+                // EXIF 的宽高是传感器方向；旋转 90/270 时按显示方向交换，
+                // 否则竖拍照片在马赛克布局里会被当成横图。
+                val orientation = exif.getAttributeInt(
+                    ExifInterface.TAG_ORIENTATION,
+                    ExifInterface.ORIENTATION_NORMAL,
+                )
+                val swap = orientation == ExifInterface.ORIENTATION_TRANSPOSE ||
+                    orientation == ExifInterface.ORIENTATION_ROTATE_90 ||
+                    orientation == ExifInterface.ORIENTATION_TRANSVERSE ||
+                    orientation == ExifInterface.ORIENTATION_ROTATE_270
                 val latLong = parsedGps ?: exif.latLong
                 Metadata(
                     capturedAt = captured,
@@ -58,8 +68,8 @@ object SafMetadataReader {
                     lens = exif.getAttribute(ExifInterface.TAG_LENS_MODEL)
                         ?.trim()
                         ?.takeIf { it.isNotEmpty() },
-                    width = width,
-                    height = height,
+                    width = if (swap) rawHeight else rawWidth,
+                    height = if (swap) rawWidth else rawHeight,
                     latitude = latLong?.getOrNull(0),
                     longitude = latLong?.getOrNull(1),
                 )
@@ -90,13 +100,19 @@ object SafMetadataReader {
             fun key(name: Int): String? {
                 return retriever.extractMetadata(name)
             }
+            val rawWidth = key(android.media.MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH)
+                ?.toIntOrNull()
+            val rawHeight = key(android.media.MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT)
+                ?.toIntOrNull()
+            val rotation = key(
+                android.media.MediaMetadataRetriever.METADATA_KEY_VIDEO_ROTATION,
+            )?.toIntOrNull() ?: 0
+            val swap = rotation % 180 != 0
             Metadata(
                 durationMs = key(android.media.MediaMetadataRetriever.METADATA_KEY_DURATION)
                     ?.toLongOrNull(),
-                width = key(android.media.MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH)
-                    ?.toIntOrNull(),
-                height = key(android.media.MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT)
-                    ?.toIntOrNull(),
+                width = if (swap) rawHeight else rawWidth,
+                height = if (swap) rawWidth else rawHeight,
             )
         }.getOrDefault(Metadata()).also {
             runCatching { retriever.release() }

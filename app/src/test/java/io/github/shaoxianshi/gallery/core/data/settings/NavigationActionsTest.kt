@@ -55,6 +55,7 @@ class NavigationActionsTest {
                 UiAction.ToggleGroupLayout,
                 UiAction.Sort,
                 UiAction.GridColumns,
+                UiAction.ToggleMosaic,
             ),
             more.toSet(),
         )
@@ -79,6 +80,33 @@ class NavigationActionsTest {
             "more",
             config.placement(ActionContext.ThumbUnselected, UiAction.Slideshow),
         )
+    }
+
+    @Test
+    fun mosaicOnlyOfferedForPhotoThumbnails() {
+        val config = NavigationConfig().normalized()
+
+        assertTrue(UiAction.ToggleMosaic in config.actions(ActionContext.ThumbUnselected))
+        assertTrue(UiAction.ToggleMosaic in config.actions(ActionContext.GroupInnerUnselected))
+        assertFalse(UiAction.ToggleMosaic in config.actions(ActionContext.GroupUnselected))
+        assertFalse(UiAction.ToggleMosaic in config.actions(ActionContext.ThumbSelected))
+        assertFalse(UiAction.ToggleMosaic in config.actions(ActionContext.GroupSelected))
+        assertFalse(UiAction.ToggleMosaic in config.actions(ActionContext.Viewer))
+        assertEquals(
+            "more",
+            config.placement(ActionContext.ThumbUnselected, UiAction.ToggleMosaic),
+        )
+        assertEquals(
+            "more",
+            config.placement(ActionContext.GroupInnerUnselected, UiAction.ToggleMosaic),
+        )
+    }
+
+    @Test
+    fun mosaicColumnsStayInRange() {
+        assertEquals(2, NavigationConfig(mosaicColumns = 1).normalized().mosaicColumns)
+        assertEquals(6, NavigationConfig(mosaicColumns = 9).normalized().mosaicColumns)
+        assertEquals(4, NavigationConfig().normalized().mosaicColumns)
     }
 
     @Test

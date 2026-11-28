@@ -81,6 +81,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -118,6 +119,13 @@ import io.github.shaoxianshi.gallery.ui.grid.GridHeaderKind
 import io.github.shaoxianshi.gallery.ui.grid.GridHeaderText
 import io.github.shaoxianshi.gallery.ui.grid.GridModel
 import io.github.shaoxianshi.gallery.ui.grid.GridPinchController
+import io.github.shaoxianshi.gallery.ui.grid.MOSAIC_MAX_HEIGHT_FACTOR
+import io.github.shaoxianshi.gallery.ui.grid.MOSAIC_SPAN_COUNT
+import io.github.shaoxianshi.gallery.ui.grid.MosaicLayout
+import io.github.shaoxianshi.gallery.ui.grid.buildMosaicLayout
+import io.github.shaoxianshi.gallery.ui.grid.gridIsHeaderKey
+import io.github.shaoxianshi.gallery.ui.grid.gridPhotoCell
+import io.github.shaoxianshi.gallery.ui.grid.mosaicScrollProgress
 import io.github.shaoxianshi.gallery.ui.grid.ScrubberLabel
 import io.github.shaoxianshi.gallery.ui.grid.dateGroupText
 import io.github.shaoxianshi.gallery.ui.grid.gridPhotoKey
@@ -130,6 +138,7 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -170,6 +179,10 @@ internal fun PhotosScreen(
     selectedGroupKey: String?,
     events: List<EventEntity>,
     gridColumns: Int,
+    photoMosaic: Boolean,
+    mosaicColumns: Int,
+    onToggleMosaic: () -> Unit,
+    onMosaicColumnsChange: (Int) -> Unit,
     onGridColumnsChange: (Int) -> Unit,
     gridState: LazyGridState,
     groupGridState: LazyGridState,
@@ -482,6 +495,17 @@ internal fun PhotosScreen(
             (gridColumns - 1).coerceAtLeast(0) * with(density) { 4.dp.toPx() }
         (contentPx / gridColumns.coerceAtLeast(1)).roundToInt().coerceAtLeast(1)
     }
+    val mosaicTileSizePx = remember(mosaicColumns, windowWidthPx, density) {
+        val widthPx = if (windowWidthPx > 0) {
+            windowWidthPx.toFloat()
+        } else {
+            with(density) { 411.dp.toPx() }
+        }
+        val contentPx = widthPx -
+            2f * with(density) { 12.dp.toPx() } -
+            (mosaicColumns - 1).coerceAtLeast(0) * with(density) { 4.dp.toPx() }
+        (contentPx / mosaicColumns.coerceAtLeast(1)).roundToInt().coerceAtLeast(1)
+    }
     val thumbnailEdge = remember(tileSizePx) { ThumbnailStore.edgeForCell(tileSizePx) }
     // 分组卡片封面按事件名 / URI 查表，避免每张卡片线性扫全库照片。
     val coverByUri = remember(photos) { photos.associateBy { it.uri.toString() } }
@@ -664,12 +688,100 @@ internal fun PhotosScreen(
         groupMode != GroupMode.None &&
         !insideFilteredLevel
 
+    // 马赛克只作用于照片缩略图；分组卡片仍走上面的普通网格。
+    val mosaicEnabled = photoMosaic && !showGroupCards
+    val gridPaddingPx = with(density) { 12.dp.toPx() }
+    val gridSpacingPx = with(density) { 4.dp.toPx() }
+    val mosaicViewportWidthPx = windowWidthPx.takeIf { it > 0 }
+        ?: with(density) { 411.dp.toPx() }.roundToInt()
+    var measuredHeaderHeightPx by remember { mutableFloatStateOf(0f) }
+    LaunchedEffect(gridState, mosaicEnabled) {
+        if (!mosaicEnabled) return@LaunchedEffect
+        snapshotFlow {
+            gridState.layoutInfo.visibleItemsInfo
+                .firstOrNull { gridIsHeaderKey(it.key) }
+                ?.size?.height
+        }
+            .filterNotNull()
+            .distinctUntilChanged()
+            .collect { measuredHeaderHeightPx = it.toFloat() }
+    }
+    val mosaicHeaderHeightPx = measuredHeaderHeightPx.takeIf { it > 0f }
+        ?: with(density) { 36.dp.toPx() }
+    val mosaicEntries = remember(gridModel, openedGroup, mosaicEnabled) {
+        when {
+            !mosaicEnabled -> emptyList()
+            openedGroup == null -> gridModel.entries
+            else -> gridModel.entries.filter { it.photo != null }
+        }
+    }
+    val mosaicLayout: MosaicLayout? = remember(
+        mosaicEnabled,
+        mosaicEntries,
+        mosaicViewportWidthPx,
+        mosaicColumns,
+        density,
+        mosaicHeaderHeightPx,
+    ) {
+        if (!mosaicEnabled || mosaicEntries.isEmpty()) return@remember null
+        val contentWidth = mosaicViewportWidthPx - gridPaddingPx * 2f
+        val targetTile = gridPhotoCell(
+            viewportWidth = mosaicViewportWidthPx,
+            columns = mosaicColumns,
+            spacing = gridSpacingPx,
+            padding = gridPaddingPx,
+        )
+        buildMosaicLayout(
+            entries = mosaicEntries,
+            targetTilePx = targetTile,
+            contentWidthPx = contentWidth,
+            spacingPx = gridSpacingPx,
+            paddingPx = gridPaddingPx,
+            headerHeightPx = if (mosaicEntries.any { it.photo == null }) {
+                mosaicHeaderHeightPx
+            } else {
+                0f
+            },
+        )
+    }
+    val mosaicActive = mosaicEnabled && mosaicLayout != null
+    val gridThumbnailEdge = if (mosaicActive) {
+        // 马赛克行高最大到基础格子的 2.4 倍；按最大格子选缩略图，
+        // 缩放到 2 列时不会糊，缩到 6 列时也不白解 512。
+        ThumbnailStore.edgeForCell(
+            (mosaicTileSizePx * MOSAIC_MAX_HEIGHT_FACTOR).roundToInt(),
+        )
+    } else {
+        thumbnailEdge
+    }
+    val photoSequence = if (groupMode == GroupMode.None) visiblePhotos else sectionPhotos
+    val mosaicScrubberLabels = remember(mosaicLayout) {
+        mosaicLayout?.items?.map { item ->
+            item.entry?.photo?.let { photo ->
+                val date = photo.localDate()
+                ScrubberLabel(date.year, date.monthValue)
+            }
+        }
+    }
+
     // 滚动时提前把视野前后各一屏缩略图解码进 Coil 的内存缓存。
     // 格子真正进入视野时直接命中缓存，不再先显示空位再等解码（约 30–50ms）。
     if (!showGroupCards && visiblePhotos.isNotEmpty()) {
         val context = LocalContext.current
-        LaunchedEffect(gridState, gridModel, thumbnailEdge) {
-            val entries = gridModel.entries
+        LaunchedEffect(
+            gridState,
+            gridModel,
+            gridThumbnailEdge,
+            mosaicActive,
+            mosaicLayout,
+        ) {
+            // 马赛克条目之间可能有空白占位，预取时用它自己的条目顺序，
+            // 否则滚动后取到的“第 N 项”会错位。
+            val entries: List<GridEntry?> = if (mosaicActive) {
+                mosaicLayout?.items?.map { it.entry }.orEmpty()
+            } else {
+                gridModel.entries
+            }
             if (entries.isEmpty()) return@LaunchedEffect
             val wanted = MutableStateFlow<IntRange?>(null)
             launch {
@@ -679,7 +791,8 @@ internal fun PhotosScreen(
                         ?: return@snapshotFlow null
                     val last = info.visibleItemsInfo.lastOrNull()?.index
                         ?: return@snapshotFlow null
-                    val span = (last - first + 1).coerceAtLeast(gridColumns * 4)
+                    val base = if (mosaicActive) 12 else gridColumns * 4
+                    val span = (last - first + 1).coerceAtLeast(base)
                     ((first - span).coerceAtLeast(0))..(last + span)
                 }
                     .filterNotNull()
@@ -694,14 +807,14 @@ internal fun PhotosScreen(
                     coroutineScope {
                         chunk.map { index ->
                             async {
-                                val photo = entries[index].photo ?: return@async
+                                val photo = entries[index]?.photo ?: return@async
                                 val file = withContext(Dispatchers.IO) {
-                                    ThumbnailStore.cached(context, photo, thumbnailEdge)
-                                        ?: ThumbnailStore.ensure(context, photo, thumbnailEdge)
+                                    ThumbnailStore.cached(context, photo, gridThumbnailEdge)
+                                        ?: ThumbnailStore.ensure(context, photo, gridThumbnailEdge)
                                 } ?: return@async
                                 val request = ImageRequest.Builder(context)
                                     .data(file)
-                                    .size(thumbnailEdge)
+                                    .size(gridThumbnailEdge)
                                     .useExistingImageAsPlaceholder(true)
                                     .build()
                                 runCatching { imageLoader.execute(request) }
@@ -729,6 +842,7 @@ internal fun PhotosScreen(
             groupMode = groupMode,
             groupLayout = groupLayout,
             showGroupCards = showGroupCards,
+            mosaic = mosaicEnabled,
             displayConfig = displayConfig,
             onBackToGroups = onBackToGroups,
             onOpenDrawer = onOpenDrawer,
@@ -758,6 +872,7 @@ internal fun PhotosScreen(
             onOpenSortDialog = { sortDialogOpen = true },
             onOpenGridDialog = { gridDialogOpen = true },
             onOpenGroupGridDialog = { groupGridDialogOpen = true },
+            onToggleMosaic = onToggleMosaic,
             onStartSlideshow = { list ->
                 SlideshowLaunch.from(list)?.let { slideshowLaunch = it }
             },
@@ -994,6 +1109,9 @@ internal fun PhotosScreen(
                 val currentColumns by rememberUpdatedState(gridColumns)
                 val currentThumbnailEdge by rememberUpdatedState(thumbnailEdge)
                 val currentOnColumnsChange by rememberUpdatedState(onGridColumnsChange)
+                val currentMosaic by rememberUpdatedState(mosaicActive)
+                val currentMosaicColumns by rememberUpdatedState(mosaicColumns)
+                val currentOnMosaicColumnsChange by rememberUpdatedState(onMosaicColumnsChange)
                 val pinch = remember { GridPinchController(2, 6) }
                 Box(
                     modifier = Modifier
@@ -1010,18 +1128,33 @@ internal fun PhotosScreen(
                                     ) {
                                         val zoom = event.calculateZoom()
                                         if (zoom != 1f) {
+                                            val columns = if (currentMosaic) {
+                                                currentMosaicColumns
+                                            } else {
+                                                currentColumns
+                                            }
                                             val next = pinch.next(
-                                                currentColumns = currentColumns,
+                                                currentColumns = columns,
                                                 zoom = zoom,
-                                                canStep = !gridFlight.animating,
+                                                canStep = if (currentMosaic) {
+                                                    true
+                                                } else {
+                                                    !gridFlight.animating
+                                                },
                                             )
                                             if (next != null) {
-                                                gridFlight.start(
-                                                    columns = currentColumns,
-                                                    targetColumns = next,
-                                                    thumbnailEdge = currentThumbnailEdge,
-                                                    onColumnsChange = currentOnColumnsChange,
-                                                )
+                                                if (currentMosaic) {
+                                                    // 马赛克没有逐格飞行：直接换基础格子大小，
+                                                    // 行高和拼行立即重算，保留当前滚动位置。
+                                                    currentOnMosaicColumnsChange(next)
+                                                } else {
+                                                    gridFlight.start(
+                                                        columns = columns,
+                                                        targetColumns = next,
+                                                        thumbnailEdge = currentThumbnailEdge,
+                                                        onColumnsChange = currentOnColumnsChange,
+                                                    )
+                                                }
                                             }
                                             event.changes.forEach { change ->
                                                 if (change.position != change.previousPosition) {
@@ -1044,13 +1177,21 @@ internal fun PhotosScreen(
                     modifier = Modifier.fillMaxSize(),
                 ) {
                     LazyVerticalGrid(
-                        columns = GridCells.Fixed(gridColumns),
+                        columns = GridCells.Fixed(
+                            if (mosaicActive) MOSAIC_SPAN_COUNT else gridColumns,
+                        ),
                         state = gridState,
                         modifier = Modifier
                             .fillMaxSize()
-                            .graphicsLayer { alpha = if (gridFlight.hidden) 0f else 1f },
+                            .graphicsLayer {
+                                alpha = if (!mosaicActive && gridFlight.hidden) 0f else 1f
+                            },
                         contentPadding = PaddingValues(12.dp),
-                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        horizontalArrangement = if (mosaicActive) {
+                            Arrangement.spacedBy(0.dp)
+                        } else {
+                            Arrangement.spacedBy(4.dp)
+                        },
                         verticalArrangement = Arrangement.spacedBy(4.dp),
                     ) {
                         if (visiblePhotos.isEmpty()) {
@@ -1062,7 +1203,96 @@ internal fun PhotosScreen(
                                 )
                             }
                         }
-                        if (groupMode == GroupMode.None) {
+                        val layout = mosaicLayout
+                        if (mosaicActive && layout != null) {
+                            layout.items.forEach { layoutItem ->
+                                val entry = layoutItem.entry
+                                val photo = entry?.photo
+                                when {
+                                    layoutItem.spacer -> item(
+                                        key = layoutItem.key,
+                                        span = { GridItemSpan(layoutItem.span) },
+                                    ) {
+                                        Spacer(
+                                            Modifier.height(
+                                                with(density) {
+                                                    layoutItem.heightPx.toDp()
+                                                },
+                                            ),
+                                        )
+                                    }
+
+                                    photo == null -> item(
+                                        key = layoutItem.key,
+                                        span = { GridItemSpan(layoutItem.span) },
+                                    ) {
+                                        GridHeaderText(
+                                            title = entry?.headerTitle.orEmpty(),
+                                            kind = entry?.headerKind ?: GridHeaderKind.Other,
+                                        )
+                                    }
+
+                                    else -> {
+                                        val safeEntry = entry ?: return@forEach
+                                        val photoIndex = photoDragIndexAt[safeEntry.key] ?: 0
+                                        item(
+                                            key = safeEntry.key,
+                                            span = { GridItemSpan(layoutItem.span) },
+                                        ) {
+                                            PhotoTile(
+                                                photo = photo,
+                                                imageLoader = imageLoader,
+                                                thumbnailEdge = gridThumbnailEdge,
+                                                mosaic = true,
+                                                selected = photo.relPath in selected,
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .height(
+                                                        with(density) {
+                                                            layoutItem.heightPx.toDp()
+                                                        },
+                                                    )
+                                                    .then(
+                                                        if (layoutItem.trailingGapPx > 0f) {
+                                                            Modifier.padding(
+                                                                end = with(density) {
+                                                                    layoutItem.trailingGapPx.toDp()
+                                                                },
+                                                            )
+                                                        } else {
+                                                            Modifier
+                                                        },
+                                                    ),
+                                                onClick = {
+                                                    val current = selectedState.value
+                                                    if (current.isEmpty()) {
+                                                        onOpenPhoto(photoSequence, photoIndex)
+                                                    } else {
+                                                        updateSelection(
+                                                            if (photo.relPath in current) {
+                                                                current - photo.relPath
+                                                            } else {
+                                                                current + photo.relPath
+                                                            },
+                                                        )
+                                                    }
+                                                },
+                                                onLongClick = {
+                                                    val current = selectedState.value
+                                                    updateSelection(
+                                                        if (photo.relPath in current) {
+                                                            current - photo.relPath
+                                                        } else {
+                                                            current + photo.relPath
+                                                        },
+                                                    )
+                                                },
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        } else if (groupMode == GroupMode.None) {
                             itemsIndexed(
                                 visiblePhotos,
                                 key = { _, photo -> gridPhotoKey(null, photo) },
@@ -1155,7 +1385,7 @@ internal fun PhotosScreen(
                         }
                     }
                 }
-                if (gridFlight.flight != null) {
+                if (!mosaicActive && gridFlight.flight != null) {
                     GridFlightOverlay(
                         flight = gridFlight.flight,
                         progress = gridFlight.progress,
@@ -1166,13 +1396,27 @@ internal fun PhotosScreen(
                 }
                 if (visiblePhotos.isNotEmpty()) {
                     GridFastScroller(
-                        labels = scrubberLabels,
+                        labels = if (mosaicActive) {
+                            mosaicScrubberLabels ?: scrubberLabels
+                        } else {
+                            scrubberLabels
+                        },
                         state = gridState,
                         progressProvider = {
-                            gridFlight.currentProgress(gridColumns)
+                            val layout = mosaicLayout
+                            if (mosaicActive && layout != null) {
+                                mosaicScrollProgress(gridState, layout, gridPaddingPx)
+                            } else {
+                                gridFlight.currentProgress(gridColumns)
+                            }
                         },
                         contentHeightProvider = {
-                            gridFlight.currentContentHeight(gridColumns)
+                            val layout = mosaicLayout
+                            if (mosaicActive && layout != null) {
+                                layout.contentHeightPx
+                            } else {
+                                gridFlight.currentContentHeight(gridColumns)
+                            }
                         },
                         modifier = Modifier
                             .align(Alignment.CenterEnd)

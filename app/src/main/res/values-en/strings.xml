@@ -18,6 +18,8 @@
     <string name="folder_clear">Clear filter</string>
     <string name="folder_filter_empty">No photos in this folder.</string>
     <string name="viewer_share">Share</string>
+    <string name="action_mosaic">Mosaic</string>
+    <string name="action_grid">Grid</string>
     <string name="action_slideshow">Slideshow</string>
     <string name="slideshow_exit">Exit slideshow</string>
     <string name="slideshow_previous">Previous</string>

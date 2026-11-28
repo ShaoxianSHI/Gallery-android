@@ -49,6 +49,8 @@ fun PhotoTile(
     selected: Boolean = false,
     thumbnailEdge: Int = ThumbnailStore.DEFAULT_MAX_EDGE,
     onLongClick: (() -> Unit)? = null,
+    /** 马赛克模式由父级给出真实宽高，不再强制 1:1。 */
+    mosaic: Boolean = false,
 ) {
     val context = LocalContext.current
     // 列数变化会换缩略图边长。新边长的小图可能还没生成，先用任意已有的尺寸顶上，
@@ -73,7 +75,7 @@ fun PhotoTile(
     }
     Box(
         modifier = modifier
-            .aspectRatio(1f)
+            .then(if (mosaic) Modifier else Modifier.aspectRatio(1f))
             .clip(RoundedCornerShape(8.dp))
             .combinedClickable(
                 onClick = onClick,

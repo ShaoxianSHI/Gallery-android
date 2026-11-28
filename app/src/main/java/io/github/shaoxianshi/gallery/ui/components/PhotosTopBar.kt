@@ -64,6 +64,7 @@ internal fun PhotosTopBar(
     groupMode: GroupMode,
     groupLayout: GroupLayout,
     showGroupCards: Boolean,
+    mosaic: Boolean,
     displayConfig: NavigationConfig,
     events: List<EventEntity>,
     onBackToGroups: () -> Unit,
@@ -87,6 +88,7 @@ internal fun PhotosTopBar(
     onOpenSortDialog: () -> Unit,
     onOpenGridDialog: () -> Unit,
     onOpenGroupGridDialog: () -> Unit,
+    onToggleMosaic: () -> Unit,
     onStartSlideshow: (List<ScannedPhoto>) -> Unit,
     onNewAlbum: (String) -> Unit,
     onRenameAlbum: (String) -> Unit,
@@ -230,13 +232,18 @@ internal fun PhotosTopBar(
         UiAction.Favorite -> false
         UiAction.ToggleGroupLayout -> actionContext == ActionContext.ThumbUnselected ||
             actionContext == ActionContext.GroupUnselected
-        UiAction.Sort,
-        UiAction.GridColumns,
-        -> actionContext == ActionContext.ThumbUnselected ||
+        UiAction.Sort -> actionContext == ActionContext.ThumbUnselected ||
             actionContext == ActionContext.GroupUnselected ||
             actionContext == ActionContext.GroupInnerUnselected
+        UiAction.GridColumns -> !mosaic && (
+            actionContext == ActionContext.ThumbUnselected ||
+                actionContext == ActionContext.GroupUnselected ||
+                actionContext == ActionContext.GroupInnerUnselected
+            )
         UiAction.GroupColumns -> actionContext == ActionContext.GroupUnselected &&
             showGroupCards
+        UiAction.ToggleMosaic -> actionContext == ActionContext.ThumbUnselected ||
+            actionContext == ActionContext.GroupInnerUnselected
         UiAction.CopyFilter,
         UiAction.BackToGroups,
         -> actionContext == ActionContext.GroupInnerUnselected && openedGroup != null
@@ -356,6 +363,7 @@ internal fun PhotosTopBar(
             UiAction.Sort -> onOpenSortDialog()
             UiAction.GridColumns -> onOpenGridDialog()
             UiAction.GroupColumns -> onOpenGroupGridDialog()
+            UiAction.ToggleMosaic -> onToggleMosaic()
             UiAction.CopyFilter -> copyText(filterText)
             UiAction.BackToGroups -> onBackToGroups()
             UiAction.NewAlbum -> when {
@@ -433,6 +441,7 @@ internal fun PhotosTopBar(
                                 groupMode = groupMode,
                                 openedGroup = openedGroup,
                                 groupLayout = groupLayout,
+                                mosaic = mosaic,
                             ),
                         )
                     }
@@ -460,6 +469,7 @@ internal fun PhotosTopBar(
                                             groupMode = groupMode,
                                             openedGroup = openedGroup,
                                             groupLayout = groupLayout,
+                                            mosaic = mosaic,
                                         ),
                                     )
                                 },
@@ -523,6 +533,7 @@ private fun topBarActionLabel(
     groupMode: GroupMode,
     openedGroup: Pair<GroupMode, String>?,
     groupLayout: GroupLayout,
+    mosaic: Boolean,
 ): String = when (action) {
     UiAction.Edit -> when {
         actionContext == ActionContext.GroupSelected && groupMode == GroupMode.Folder ->
@@ -539,6 +550,9 @@ private fun topBarActionLabel(
         } else {
             R.string.menu_show_groups
         },
+    )
+    UiAction.ToggleMosaic -> stringResource(
+        if (mosaic) R.string.action_grid else R.string.action_mosaic,
     )
     else -> stringResource(action.label)
 }

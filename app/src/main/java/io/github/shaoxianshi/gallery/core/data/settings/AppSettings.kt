@@ -36,6 +36,8 @@ object AppSettings {
     private val MOVIE_ADULT_SOURCES = booleanPreferencesKey("movie_adult_sources")
     private val PHOTO_SORT = booleanPreferencesKey("photo_sort")
     private val PHOTO_GROUP = booleanPreferencesKey("photo_group")
+    private val PHOTO_MOSAIC = booleanPreferencesKey("photo_mosaic")
+    private val MOSAIC_COLUMNS = intPreferencesKey("mosaic_columns")
     private val SEARCH_HISTORY = stringPreferencesKey("search_history")
     private val LAST_SCAN = longPreferencesKey("last_scan_at")
     private val ALBUM_FOLDERS = stringPreferencesKey("album_folders")
@@ -76,6 +78,8 @@ object AppSettings {
             movieAdultSources = prefs[MOVIE_ADULT_SOURCES] ?: false,
             photoSort = prefs[PHOTO_SORT] ?: true,
             photoGroup = prefs[PHOTO_GROUP] ?: true,
+            photoMosaic = prefs[PHOTO_MOSAIC] ?: false,
+            mosaicColumns = prefs[MOSAIC_COLUMNS] ?: 4,
         ).normalized()
     }
 
@@ -95,6 +99,8 @@ object AppSettings {
             prefs[MOVIE_ADULT_SOURCES] = normalized.movieAdultSources
             prefs[PHOTO_SORT] = normalized.photoSort
             prefs[PHOTO_GROUP] = normalized.photoGroup
+            prefs[PHOTO_MOSAIC] = normalized.photoMosaic
+            prefs[MOSAIC_COLUMNS] = normalized.mosaicColumns
         }
     }
 
@@ -135,6 +141,8 @@ object AppSettings {
             put("viewerDelete", config.viewerDelete)
             put("photoSort", config.photoSort)
             put("photoGroup", config.photoGroup)
+            put("photoMosaic", config.photoMosaic)
+            put("mosaicColumns", config.mosaicColumns)
             put("movieAdultSources", config.movieAdultSources)
             put("calendarApp", config.calendarApp)
             put("actionVersion", ACTION_CONFIG_VERSION)
@@ -197,6 +205,8 @@ object AppSettings {
             viewerDelete = json.optBoolean("viewerDelete", true),
             photoSort = json.optBoolean("photoSort", true),
             photoGroup = json.optBoolean("photoGroup", true),
+            photoMosaic = json.optBoolean("photoMosaic", false),
+            mosaicColumns = json.optInt("mosaicColumns", 4),
             movieAdultSources = json.optBoolean("movieAdultSources", false),
             calendarApp = json.optString(
                 "calendarApp",

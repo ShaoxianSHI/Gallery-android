@@ -781,6 +781,8 @@ fun GalleryApp() {
                 selectedGroupMode = nav.selectedGroupModeName?.let { GroupMode.valueOf(it) },
                 selectedGroupKey = nav.selectedGroupKey,
                 gridColumns = navConfig.gridColumns,
+                photoMosaic = navConfig.photoMosaic,
+                mosaicColumns = navConfig.mosaicColumns,
                 gridState = photosGridState,
                 groupGridState = groupGridState,
                 pendingScroll = nav.pendingScroll,
@@ -821,6 +823,14 @@ fun GalleryApp() {
                 },
                 onOpenSortDialog = { showSortDialog = true },
                 onOpenGridDialog = { showGridDialog = true },
+                onToggleMosaic = {
+                    navConfig = navConfig.copy(photoMosaic = !navConfig.photoMosaic)
+                        .normalized()
+                    resetAllGridScrolls()
+                },
+                onMosaicColumnsChange = { columns ->
+                    navConfig = navConfig.copy(mosaicColumns = columns).normalized()
+                },
                 onOpenFolderExternal = ::openFolderExternal,
                 onOpenCalendarExternal = ::openCalendarExternal,
                 onPick = { picker.launch(null) },
