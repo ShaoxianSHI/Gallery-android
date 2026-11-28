@@ -97,6 +97,7 @@ internal fun PhotoViewer(
     onToggleFavorite: (ScannedPhoto) -> Unit,
     onAssignEvent: (ScannedPhoto) -> Unit,
     onSetEventCover: (List<EventEntity>, String) -> Unit,
+    onSlideshow: (List<ScannedPhoto>, Int) -> Unit,
     viewerActions: List<UiAction>,
     viewerPlacements: Map<String, String>,
     onCopyToAlbum: (ScannedPhoto, String) -> Unit,
@@ -242,6 +243,7 @@ internal fun PhotoViewer(
                                     UiAction.Favorite,
                                     -> true
                                     UiAction.Share -> showShare
+                                    UiAction.Slideshow -> photos.any { !it.isVideo }
                                     UiAction.Delete -> showDelete
                                     UiAction.Copy,
                                     UiAction.CopyPath,
@@ -266,6 +268,8 @@ internal fun PhotoViewer(
                                         UiAction.MoveToAlbum -> albumAction = AlbumAction.Move
                                         UiAction.AssignEvent -> onAssignEvent(current)
                                         UiAction.SetEventCover -> coverDialogOpen = true
+                                        UiAction.Slideshow ->
+                                            onSlideshow(photos, pagerState.currentPage)
                                         else -> Unit
                                     }
                                 }

@@ -13,6 +13,7 @@ import androidx.compose.material.icons.filled.GridView
 import androidx.compose.material.icons.filled.OpenInNew
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Share
+import androidx.compose.material.icons.filled.Slideshow
 import androidx.compose.material.icons.filled.Sort
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.ViewAgenda
@@ -51,6 +52,7 @@ enum class UiAction(@param:StringRes val label: Int, val icon: ImageVector) {
     SelectAll(R.string.selection_all, Icons.Default.CheckCircleOutline),
     External(R.string.topbar_open_external, Icons.Default.OpenInNew),
     Share(R.string.viewer_share, Icons.Default.Share),
+    Slideshow(R.string.action_slideshow, Icons.Default.Slideshow),
     ShareGroup(R.string.menu_share_group, Icons.Default.Share),
     Copy(R.string.action_copy, Icons.Default.ContentCopy),
     CopyPath(R.string.action_copy_path, Icons.Default.ContentCopy),
@@ -270,6 +272,7 @@ data class NavigationConfig(
             UiAction.Rename,
             UiAction.Favorite,
             UiAction.Share,
+            UiAction.Slideshow,
             UiAction.Delete,
             UiAction.Copy,
             UiAction.CopyPath,
@@ -282,6 +285,7 @@ data class NavigationConfig(
             UiAction.Search,
             UiAction.SelectAll,
             UiAction.External,
+            UiAction.Slideshow,
             UiAction.ToggleGroupLayout,
             UiAction.Sort,
             UiAction.GridColumns,
@@ -290,6 +294,7 @@ data class NavigationConfig(
             UiAction.Edit,
             UiAction.SelectAll,
             UiAction.External,
+            UiAction.Slideshow,
             UiAction.ShareGroup,
             UiAction.Copy,
             UiAction.CopyPath,
@@ -353,6 +358,7 @@ data class NavigationConfig(
                 UiAction.Rename,
                 UiAction.Favorite,
                 UiAction.Share,
+                UiAction.Slideshow,
                 UiAction.Delete,
             )
             ActionContext.ThumbUnselected -> listOf(

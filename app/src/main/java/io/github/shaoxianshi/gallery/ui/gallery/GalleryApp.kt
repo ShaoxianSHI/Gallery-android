@@ -73,6 +73,8 @@ import io.github.shaoxianshi.gallery.ui.dialogs.GridColumnsDialog
 import io.github.shaoxianshi.gallery.ui.dialogs.PhotoRenameDialog
 import io.github.shaoxianshi.gallery.ui.dialogs.SettingsOverlay
 import io.github.shaoxianshi.gallery.ui.dialogs.SortDialog
+import io.github.shaoxianshi.gallery.ui.screens.SlideshowLaunch
+import io.github.shaoxianshi.gallery.ui.screens.SlideshowOverlay
 import io.github.shaoxianshi.gallery.core.data.settings.ActionContext
 import io.github.shaoxianshi.gallery.core.data.settings.AppSettings
 import io.github.shaoxianshi.gallery.core.data.settings.NavigationConfig
@@ -112,6 +114,7 @@ fun GalleryApp() {
     var scanError by remember { mutableStateOf<String?>(null) }
     var viewerPhotos by remember { mutableStateOf<List<ScannedPhoto>>(emptyList()) }
     var viewerIndex by remember { mutableStateOf<Int?>(null) }
+    var slideshowLaunch by remember { mutableStateOf<SlideshowLaunch?>(null) }
     var deleteRequest by remember { mutableStateOf<DeleteRequest?>(null) }
     var pendingTrash by remember { mutableStateOf<List<ScannedPhoto>>(emptyList()) }
     val photosGridState = rememberLazyGridState()
@@ -1056,10 +1059,26 @@ fun GalleryApp() {
         onToggleFavorite = toggleFavorite,
         onAssignEvent = { photo -> assignEventRequest = listOf(photo) },
         onSetEventCover = { selected, uri -> eventActions.setCoverMany(selected, uri) },
+        onSlideshow = { list, index ->
+            SlideshowLaunch.from(list, index)?.let { launch ->
+                viewerIndex = null
+                slideshowLaunch = launch
+            }
+        },
         viewerActions = navConfig.actions(ActionContext.Viewer),
         viewerPlacements = navConfig.placements(ActionContext.Viewer),
         onCopyToAlbum = copyToAlbum,
         onMoveToAlbum = moveToAlbum,
     )
+
+    slideshowLaunch?.let { launch ->
+        SlideshowOverlay(
+            launch = launch,
+            intervalSeconds = probe?.sharedConfig?.slideshowIntervalSeconds ?: 3,
+            keepScreenOn = probe?.sharedConfig?.slideshowKeepScreenOn ?: true,
+            imageLoader = imageLoader,
+            onDismiss = { slideshowLaunch = null },
+        )
+    }
 
 }

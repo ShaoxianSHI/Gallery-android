@@ -214,6 +214,7 @@ internal fun PhotosScreen(
     var groupGridDialogOpen by remember { mutableStateOf(false) }
     var sortDialogOpen by remember { mutableStateOf(false) }
     var albumTransfer by remember { mutableStateOf<AlbumTransfer?>(null) }
+    var slideshowLaunch by remember { mutableStateOf<SlideshowLaunch?>(null) }
     var coverTarget by remember { mutableStateOf<ScannedPhoto?>(null) }
     var leaveEventTargets by remember { mutableStateOf<List<ScannedPhoto>?>(null) }
     // 扫描也会由打开 App、换库、编辑返回等自动触发，这些时候保持静默。
@@ -757,6 +758,9 @@ internal fun PhotosScreen(
             onOpenSortDialog = { sortDialogOpen = true },
             onOpenGridDialog = { gridDialogOpen = true },
             onOpenGroupGridDialog = { groupGridDialogOpen = true },
+            onStartSlideshow = { list ->
+                SlideshowLaunch.from(list)?.let { slideshowLaunch = it }
+            },
             onNewAlbum = onNewAlbum,
             onRenameAlbum = onRenameAlbum,
         )
@@ -1243,6 +1247,16 @@ internal fun PhotosScreen(
             columns = gridColumns,
             onColumnsChange = onGridColumnsChange,
             onDismiss = { gridDialogOpen = false },
+        )
+    }
+
+    slideshowLaunch?.let { launch ->
+        SlideshowOverlay(
+            launch = launch,
+            intervalSeconds = probe?.sharedConfig?.slideshowIntervalSeconds ?: 3,
+            keepScreenOn = probe?.sharedConfig?.slideshowKeepScreenOn ?: true,
+            imageLoader = imageLoader,
+            onDismiss = { slideshowLaunch = null },
         )
     }
 

@@ -40,6 +40,7 @@ import androidx.compose.ui.unit.dp
 import io.github.shaoxianshi.gallery.R
 import io.github.shaoxianshi.gallery.core.data.index.EventEntity
 import io.github.shaoxianshi.gallery.core.data.saf.ScannedPhoto
+import io.github.shaoxianshi.gallery.core.data.saf.isVideo
 import io.github.shaoxianshi.gallery.core.data.settings.ActionContext
 import io.github.shaoxianshi.gallery.core.data.settings.NavigationConfig
 import io.github.shaoxianshi.gallery.core.data.settings.UiAction
@@ -86,6 +87,7 @@ internal fun PhotosTopBar(
     onOpenSortDialog: () -> Unit,
     onOpenGridDialog: () -> Unit,
     onOpenGroupGridDialog: () -> Unit,
+    onStartSlideshow: (List<ScannedPhoto>) -> Unit,
     onNewAlbum: (String) -> Unit,
     onRenameAlbum: (String) -> Unit,
 ) {
@@ -193,6 +195,12 @@ internal fun PhotosTopBar(
             ActionContext.ThumbSelected -> true
             ActionContext.Viewer -> false
             else -> true
+        }
+        UiAction.Slideshow -> when (actionContext) {
+            ActionContext.ThumbUnselected,
+            ActionContext.GroupInnerUnselected,
+            -> visiblePhotos.any { !it.isVideo }
+            else -> false
         }
         UiAction.Share -> actionContext == ActionContext.ThumbSelected
         UiAction.ShareGroup -> actionContext == ActionContext.GroupSelected ||
@@ -307,6 +315,7 @@ internal fun PhotosTopBar(
             UiAction.Share -> if (actionContext == ActionContext.ThumbSelected) {
                 onShareMany(selectedPhotos)
             }
+            UiAction.Slideshow -> onStartSlideshow(targetPhotos())
             UiAction.ShareGroup -> onShareMany(targetPhotos())
             UiAction.Copy -> copyFiles(targetPhotos())
             UiAction.CopyPath -> copyText(targetPhotos().joinToString("\n") { it.relPath })

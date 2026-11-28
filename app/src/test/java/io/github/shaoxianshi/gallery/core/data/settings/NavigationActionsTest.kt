@@ -51,11 +51,29 @@ class NavigationActionsTest {
 
         assertEquals(
             setOf(
+                UiAction.Slideshow,
                 UiAction.ToggleGroupLayout,
                 UiAction.Sort,
                 UiAction.GridColumns,
             ),
             more.toSet(),
+        )
+    }
+
+    @Test
+    fun slideshowOnlyOfferedWherePhotosCanPlay() {
+        val config = NavigationConfig().normalized()
+
+        assertTrue(UiAction.Slideshow in config.actions(ActionContext.Viewer))
+        assertTrue(UiAction.Slideshow in config.actions(ActionContext.ThumbUnselected))
+        assertTrue(UiAction.Slideshow in config.actions(ActionContext.GroupInnerUnselected))
+        assertFalse(UiAction.Slideshow in config.actions(ActionContext.ThumbSelected))
+        assertFalse(UiAction.Slideshow in config.actions(ActionContext.GroupUnselected))
+        assertFalse(UiAction.Slideshow in config.actions(ActionContext.GroupSelected))
+        assertTrue(UiAction.Slideshow in config.outsideActions(ActionContext.Viewer))
+        assertEquals(
+            "more",
+            config.placement(ActionContext.ThumbUnselected, UiAction.Slideshow),
         )
     }
 

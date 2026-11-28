@@ -43,6 +43,10 @@ data class SharedConfig(
     val maxCacheBytes: Long?,
     val movieSite: String?,
     val albumCovers: Map<String, String>,
+    /** 放映间隔，1..30 秒；桌面默认 3 秒。 */
+    val slideshowIntervalSeconds: Int,
+    /** 放映时是否让屏幕常亮，桌面默认开。 */
+    val slideshowKeepScreenOn: Boolean,
 )
 
 object SafLibraryProbe {
@@ -128,12 +132,17 @@ object SafLibraryProbe {
                 table.getString(key)?.let { covers[key] = it }
             }
         }
+        val slideshow = result.getTable("slideshow")
         return SharedConfig(
             recursive = result.getBoolean("recursive") ?: true,
             thumbnailMaxEdge = result.getLong("thumbnail_max_edge"),
             maxCacheBytes = result.getLong("max_cache_bytes"),
             movieSite = result.getString("movie_site"),
             albumCovers = covers,
+            slideshowIntervalSeconds = (slideshow?.getLong("interval_seconds") ?: 3L)
+                .toInt()
+                .coerceIn(1, 30),
+            slideshowKeepScreenOn = slideshow?.getBoolean("keep_screen_on") ?: true,
         )
     }
 

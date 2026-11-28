@@ -18,6 +18,11 @@
     <string name="folder_clear">清除筛选</string>
     <string name="folder_filter_empty">这个文件夹里没有照片。</string>
     <string name="viewer_share">分享</string>
+    <string name="action_slideshow">放映</string>
+    <string name="slideshow_exit">退出放映</string>
+    <string name="slideshow_previous">上一张</string>
+    <string name="slideshow_next">下一张</string>
+    <string name="slideshow_counter">%1$d / %2$d</string>
     <string name="viewer_play">播放</string>
     <string name="viewer_pause">暂停</string>
     <string name="video_playback_failed">这个视频无法在当前设备播放（编码或帧率不受支持）。</string>
