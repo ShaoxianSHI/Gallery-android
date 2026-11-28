@@ -106,6 +106,8 @@ import io.github.shaoxianshi.gallery.core.data.saf.LibraryProbe
 import io.github.shaoxianshi.gallery.core.data.saf.ScannedPhoto
 import io.github.shaoxianshi.gallery.core.data.saf.ThumbnailStore
 import io.github.shaoxianshi.gallery.core.data.settings.NavigationConfig
+import io.github.shaoxianshi.gallery.core.data.settings.dateGroupKeyMatches
+import io.github.shaoxianshi.gallery.core.data.settings.toDateGroupKey
 import io.github.shaoxianshi.gallery.core.data.saf.isVideo
 import io.github.shaoxianshi.gallery.core.data.saf.localDate
 import io.github.shaoxianshi.gallery.core.data.index.EventEntity
@@ -116,6 +118,8 @@ import io.github.shaoxianshi.gallery.ui.grid.GridHeaderKind
 import io.github.shaoxianshi.gallery.ui.grid.GridHeaderText
 import io.github.shaoxianshi.gallery.ui.grid.GridModel
 import io.github.shaoxianshi.gallery.ui.grid.GridPinchController
+import io.github.shaoxianshi.gallery.ui.grid.ScrubberLabel
+import io.github.shaoxianshi.gallery.ui.grid.dateGroupText
 import io.github.shaoxianshi.gallery.ui.grid.gridPhotoKey
 import io.github.shaoxianshi.gallery.ui.grid.gridDragSelect
 import io.github.shaoxianshi.gallery.ui.grid.rememberGridFlightController
@@ -144,6 +148,7 @@ internal fun PhotosScreen(
     onSelectedGroupsChange: (Set<String>) -> Unit,
     folderFilter: String?,
     dateFilter: LocalDate?,
+    dateGroupFilter: String?,
     kindFilter: MediaKind,
     placeOnly: Boolean,
     favoriteOnly: Boolean,
@@ -237,11 +242,13 @@ internal fun PhotosScreen(
         selectedGroupsState.value = next
         onSelectedGroupsChange(next)
     }
+    val dateGrouping = displayConfig.dateGrouping
     val visiblePhotos = remember(
         events,
         photos,
         folderFilter,
         dateFilter,
+        dateGroupFilter,
         sortMode,
         sortDescending,
         kindFilter,
@@ -259,6 +266,10 @@ internal fun PhotosScreen(
                 (!favoriteOnly || photo.favorite) &&
                 (folderFilter == null || photo.folder == folderFilter) &&
                 (dateFilter == null || photo.localDate() == dateFilter) &&
+                (
+                    dateGroupFilter == null ||
+                        dateGroupKeyMatches(photo.localDate(), dateGroupFilter)
+                    ) &&
                 (
                     eventFilterName == null ||
                         photoMatchesEventName(photo, eventFilterName)
@@ -294,6 +305,7 @@ internal fun PhotosScreen(
         groupMode,
         sortDescending,
         events,
+        dateGrouping,
     ) {
         fun multiGroup(
             keysOf: (ScannedPhoto) -> List<String>,
@@ -308,7 +320,7 @@ internal fun PhotosScreen(
         }
         when (groupMode) {
             GroupMode.Date -> visiblePhotos
-                .groupBy { it.localDate().toString() }
+                .groupBy { it.localDate().toDateGroupKey(dateGrouping) }
                 .toList()
                 .sortedByDescending { it.first }
 
@@ -421,23 +433,22 @@ internal fun PhotosScreen(
         onPendingScrollConsumed()
     }
     val scrubberLabels = remember(visiblePhotos, groupMode, groups) {
-        val labels = mutableListOf<Pair<Int, Int>?>()
+        val labels = mutableListOf<ScrubberLabel?>()
         if (groupMode == GroupMode.None) {
             visiblePhotos.forEach {
                 val date = it.localDate()
-                labels += date.year to date.monthValue
+                labels += ScrubberLabel(date.year, date.monthValue)
             }
         } else {
             groups.forEach { (title, items) ->
                 labels += if (groupMode == GroupMode.Date) {
-                    val date = LocalDate.parse(title)
-                    date.year to date.monthValue
+                    dateGroupScrubberLabel(title)
                 } else {
                     null
                 }
                 items.forEach {
                     val date = it.localDate()
-                    labels += date.year to date.monthValue
+                    labels += ScrubberLabel(date.year, date.monthValue)
                 }
             }
         }
@@ -446,13 +457,13 @@ internal fun PhotosScreen(
     // 分组卡片的快速滚动条：日期/事件有月份就显示月份气泡，其余分组只显示滑块。
     val groupScrubberLabels = remember(groups, groupMode, events) {
         groups.map { (title, _) ->
-            val date = when (groupMode) {
-                GroupMode.Date -> runCatching { LocalDate.parse(title) }.getOrNull()
+            when (groupMode) {
+                GroupMode.Date -> dateGroupScrubberLabel(title)
                 GroupMode.Event -> events.firstOrNull { it.name == title }?.startedOn
                     ?.let { runCatching { LocalDate.parse(it) }.getOrNull() }
+                    ?.let { ScrubberLabel(it.year, it.monthValue) }
                 else -> null
             }
-            date?.let { it.year to it.monthValue }
         }
     }
     val density = LocalDensity.current
@@ -557,8 +568,8 @@ internal fun PhotosScreen(
         indexAt = { key -> (key as? String)?.let(groupDragIndexAt::get) },
         onDragStateChange = { dragSelectActive.value = it },
     )
-    val hasFilter = folderFilter != null || dateFilter != null || placeOnly ||
-        eventFilterName != null || facetFilterMode != null
+    val hasFilter = folderFilter != null || dateFilter != null || dateGroupFilter != null ||
+        placeOnly || eventFilterName != null || facetFilterMode != null
     val openedGroup = if (selectedGroupMode != null && selectedGroupKey != null) {
         selectedGroupMode to selectedGroupKey
     } else {
@@ -586,7 +597,11 @@ internal fun PhotosScreen(
             stringResource(R.string.groups_selected, selectedGroups.size)
         }
 
-        topBarOpenedGroup != null -> topBarOpenedGroup.second
+        topBarOpenedGroup != null -> if (topBarOpenedGroup.first == GroupMode.Date) {
+            dateGroupText(topBarOpenedGroup.second)
+        } else {
+            topBarOpenedGroup.second
+        }
         else -> probe?.displayName ?: stringResource(R.string.photos_title)
     }
     val filterText = buildString {
@@ -628,7 +643,7 @@ internal fun PhotosScreen(
             if (isNotEmpty()) append("; ")
             append("folder:").append(it.ifBlank { "/" })
         }
-        dateFilter?.let {
+        (dateGroupFilter ?: dateFilter?.toString())?.let {
             if (isNotEmpty()) append("; ")
             append("date:").append(it)
         }
@@ -639,6 +654,7 @@ internal fun PhotosScreen(
     }
     val insideFilteredLevel = folderFilter != null ||
         dateFilter != null ||
+        dateGroupFilter != null ||
         eventFilterName != null ||
         (facetFilterMode != null && facetFilterKey != null) ||
         selectedGroupKey != null
@@ -928,12 +944,11 @@ internal fun PhotosScreen(
                             )
                         },
                         title = when {
+                            groupMode == GroupMode.Date -> dateGroupText(groupTitle)
                             groupMode == GroupMode.Folder && groupTitle.isBlank() ->
                                 stringResource(R.string.folders_root)
-
                             groupMode == GroupMode.Event && groupTitle == "未分组事件" ->
                                 stringResource(R.string.event_unassigned)
-
                             else -> groupTitle
                         },
                         count = items.size,
@@ -1284,3 +1299,15 @@ private data class AlbumTransfer(
     val photos: List<ScannedPhoto>,
     val copy: Boolean,
 )
+
+/** 日期分组 key 在快速滚动条里的气泡：年分组只显示年，月/日分组显示年月。 */
+private fun dateGroupScrubberLabel(key: String): ScrubberLabel? = when (key.length) {
+    4 -> key.toIntOrNull()?.let { ScrubberLabel(it) }
+    7 -> {
+        val year = key.take(4).toIntOrNull()
+        val month = key.substring(5).toIntOrNull()
+        if (year != null && month != null) ScrubberLabel(year, month) else null
+    }
+    else -> runCatching { LocalDate.parse(key) }.getOrNull()
+        ?.let { ScrubberLabel(it.year, it.monthValue) }
+}

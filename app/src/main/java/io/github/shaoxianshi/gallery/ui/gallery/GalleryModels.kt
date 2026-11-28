@@ -31,6 +31,7 @@ import io.github.shaoxianshi.gallery.core.data.saf.ScannedPhoto
 import io.github.shaoxianshi.gallery.core.data.saf.displayTime
 import io.github.shaoxianshi.gallery.core.data.saf.localDate
 import io.github.shaoxianshi.gallery.core.data.settings.NavigationConfig
+import io.github.shaoxianshi.gallery.core.data.settings.dateGroupKeyMatches
 import java.time.LocalDate
 
 internal enum class Page {
@@ -54,6 +55,8 @@ internal data class PhotoLevel(
     val pageName: String,
     val folderFilter: String?,
     val dateFilter: LocalDate?,
+    /** 打开的日期分组 key：2024 / 2024-05 / 2024-05-03。 */
+    val dateGroupFilter: String?,
     val kindFilter: MediaKind,
     val favoriteOnly: Boolean,
     val placeOnly: Boolean,
@@ -302,6 +305,7 @@ internal fun photoMatchesGroup(
     events: List<EventEntity> = emptyList(),
 ): Boolean {
     if (mode == GroupMode.None) return true
+    if (mode == GroupMode.Date) return dateGroupKeyMatches(photo.localDate(), key)
     if (mode == GroupMode.Event) return photoMatchesEventName(photo, key)
     val field = mode.eventFieldId
     if (field != null && events.isNotEmpty()) {

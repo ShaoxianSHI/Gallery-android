@@ -27,6 +27,7 @@ object AppSettings {
     private val GRID_COLUMNS = intPreferencesKey("grid_columns")
     private val SEARCH_ALL_LIBRARY = booleanPreferencesKey("search_all_library")
     private val GROUP_COLUMNS = intPreferencesKey("group_columns")
+    private val DATE_GROUPING = stringPreferencesKey("date_grouping")
     private val GROUP_LAYOUTS = stringPreferencesKey("group_layouts")
     private val SORT_DIRECTIONS = stringPreferencesKey("sort_directions")
     private val VIEWER_SHARE = booleanPreferencesKey("viewer_share")
@@ -63,6 +64,9 @@ object AppSettings {
             tabs = tabs,
             gridColumns = prefs[GRID_COLUMNS] ?: 3,
             groupColumns = prefs[GROUP_COLUMNS] ?: 2,
+            dateGrouping = prefs[DATE_GROUPING]
+                ?.let { raw -> DateGrouping.entries.firstOrNull { it.name == raw } }
+                ?: DateGrouping.Day,
             searchAllLibrary = prefs[SEARCH_ALL_LIBRARY] ?: true,
             groupLayouts = decodeGroupLayouts(prefs[GROUP_LAYOUTS].orEmpty()),
             sortDirections = decodeSortDirections(prefs[SORT_DIRECTIONS].orEmpty()),
@@ -81,6 +85,7 @@ object AppSettings {
             prefs[NAV_TABS] = normalized.tabs.joinToString(",")
             prefs[GRID_COLUMNS] = normalized.gridColumns
             prefs[GROUP_COLUMNS] = normalized.groupColumns
+            prefs[DATE_GROUPING] = normalized.dateGrouping.name
             prefs[SEARCH_ALL_LIBRARY] = normalized.searchAllLibrary
             prefs[GROUP_LAYOUTS] = encodeGroupLayouts(normalized.groupLayouts)
             prefs[SORT_DIRECTIONS] = encodeSortDirections(normalized.sortDirections)
@@ -121,6 +126,7 @@ object AppSettings {
             put("tabs", JSONArray(config.tabs))
             put("gridColumns", config.gridColumns)
             put("groupColumns", config.groupColumns)
+            put("dateGrouping", config.dateGrouping.name)
             put("searchAllLibrary", config.searchAllLibrary)
             put("groupLayouts", JSONObject(config.groupLayouts as Map<*, *>))
             put("sortDirections", JSONObject(config.sortDirections as Map<*, *>))
@@ -180,6 +186,9 @@ object AppSettings {
             tabs = names("tabs").ifEmpty { NavigationConfig.DEFAULT_TABS },
             gridColumns = json.optInt("gridColumns", 3),
             groupColumns = json.optInt("groupColumns", 2),
+            dateGrouping = json.optString("dateGrouping").let { raw ->
+                DateGrouping.entries.firstOrNull { it.name == raw } ?: DateGrouping.Day
+            },
             searchAllLibrary = json.optBoolean("searchAllLibrary", true),
             groupLayouts = stringMap("groupLayouts"),
             sortDirections = boolMap("sortDirections"),

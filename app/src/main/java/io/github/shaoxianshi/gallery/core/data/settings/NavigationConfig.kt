@@ -84,6 +84,8 @@ data class NavigationConfig(
     val gridColumns: Int = 3,
     /** 分组卡片模式的列数：2 / 3 / 4。 */
     val groupColumns: Int = 2,
+    /** 日期分组按年 / 月 / 日聚合。 */
+    val dateGrouping: DateGrouping = DateGrouping.Day,
     val searchAllLibrary: Boolean = true,
     /** 每种分组模式各自的「分区 / 卡片」布局，key 是 GroupMode 名。 */
     val groupLayouts: Map<String, String> = emptyMap(),

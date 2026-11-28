@@ -15,6 +15,7 @@ import io.github.shaoxianshi.gallery.core.data.saf.ScannedPhoto
 import io.github.shaoxianshi.gallery.core.data.saf.isVideo
 import io.github.shaoxianshi.gallery.core.data.saf.localDate
 import io.github.shaoxianshi.gallery.core.data.settings.NavigationConfig
+import io.github.shaoxianshi.gallery.core.data.settings.dateGroupKeyMatches
 import io.github.shaoxianshi.gallery.ui.screens.CalendarScreen
 import io.github.shaoxianshi.gallery.ui.screens.FoldersScreen
 import io.github.shaoxianshi.gallery.ui.screens.PhotosScreen
@@ -32,6 +33,7 @@ internal data class GalleryPageState(
     val selectedGroups: Set<String>,
     val folderFilter: String?,
     val dateFilter: LocalDate?,
+    val dateGroupFilter: String?,
     val kindFilter: MediaKind,
     val placeOnly: Boolean,
     val favoriteOnly: Boolean,
@@ -122,6 +124,7 @@ internal fun GalleryPageRouter(
                 onSelectedGroupsChange = actions.onSelectedGroupsChange,
                 folderFilter = state.folderFilter,
                 dateFilter = state.dateFilter,
+                dateGroupFilter = state.dateGroupFilter,
                 kindFilter = state.kindFilter,
                 placeOnly = state.placeOnly,
                 favoriteOnly = state.favoriteOnly,
@@ -217,6 +220,10 @@ internal fun GalleryPageRouter(
                         (!state.favoriteOnly || photo.favorite) &&
                         (state.folderFilter == null || photo.folder == state.folderFilter) &&
                         (state.dateFilter == null || photo.localDate() == state.dateFilter) &&
+                        (
+                            state.dateGroupFilter == null ||
+                                dateGroupKeyMatches(photo.localDate(), state.dateGroupFilter)
+                            ) &&
                         (
                             state.eventFilterName == null ||
                                 photoMatchesEventName(photo, state.eventFilterName)

@@ -38,6 +38,10 @@
     <string name="settings_event_fields">Event field groups</string>
     <string name="settings_nav">Bottom navigation</string>
     <string name="settings_columns">Grid columns: %1$d</string>
+    <string name="settings_date_grouping">Date grouping</string>
+    <string name="date_group_year">Year</string>
+    <string name="date_group_month">Month</string>
+    <string name="date_group_day">Day</string>
     <string name="sort_direction">Sort direction</string>
     <string name="sort_ascending">Ascending</string>
     <string name="sort_descending">Descending</string>
@@ -144,6 +148,7 @@
     <string name="sort_format">Format</string>
     <string name="sort_place">Place</string>
     <string name="scrubber_month">%1$d / %2$d</string>
+    <string name="scrubber_year">%1$d</string>
     <string name="photos_title">Photos</string>
     <string name="group_none">No grouping</string>
     <string name="group_date">By date</string>
@@ -154,6 +159,8 @@
     <string name="group_place">By place</string>
     <string name="date_header">%3$s · %2$d/%1$d</string>
     <string name="date_header_with_year">%4$s · %2$d/%1$d/%3$d</string>
+    <string name="date_header_month">%2$d/%1$d</string>
+    <string name="date_header_year">%1$d</string>
 
     <string name="drawer_open">Open menu</string>
     <string name="drawer_places">Places</string>

@@ -32,6 +32,9 @@ import androidx.compose.ui.unit.dp
 import io.github.shaoxianshi.gallery.R
 import kotlin.math.roundToInt
 
+/** 快速滚动条的气泡内容；[month] 为 null 表示日期分组只到年。 */
+data class ScrubberLabel(val year: Int, val month: Int? = null)
+
 /**
  * 网格右侧的拖动条。位置用**像素滚动比例**，不是 itemIndex / lastIndex：
  * 前者每滚一个像素都连续，后者一格一跳；内容不满一页时比例固定为 0，滑块在最上面。
@@ -46,21 +49,21 @@ import kotlin.math.roundToInt
  */
 @Composable
 fun GridFastScroller(
-    labels: List<Pair<Int, Int>?>,
+    labels: List<ScrubberLabel?>,
     state: LazyGridState,
     progressProvider: () -> Float,
     contentHeightProvider: () -> Float,
     modifier: Modifier = Modifier,
 ) {
     var dragging by remember { mutableStateOf(false) }
-    var bubble by remember { mutableStateOf<Pair<Int, Int>?>(null) }
+    var bubble by remember { mutableStateOf<ScrubberLabel?>(null) }
     var trackPx by remember { mutableFloatStateOf(0f) }
     val density = LocalDensity.current
     val minThumbPx = with(density) { 28.dp.toPx() }
     val thumbWidthPx = with(density) { 6.dp.toPx() }
     val thumbColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.7f)
 
-    fun labelAt(index: Int): Pair<Int, Int>? {
+    fun labelAt(index: Int): ScrubberLabel? {
         if (labels.isEmpty()) return null
         val start = index.coerceIn(0, labels.lastIndex)
         return labels.drop(start).firstOrNull { it != null }
@@ -145,11 +148,9 @@ fun GridFastScroller(
             ) {
                 Card(modifier = Modifier.padding(end = 14.dp)) {
                     Text(
-                        text = stringResource(
-                            R.string.scrubber_month,
-                            shown.first,
-                            shown.second,
-                        ),
+                        text = shown.month?.let {
+                            stringResource(R.string.scrubber_month, shown.year, it)
+                        } ?: stringResource(R.string.scrubber_year, shown.year),
                         modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
                         style = MaterialTheme.typography.labelMedium,
                         maxLines = 1,

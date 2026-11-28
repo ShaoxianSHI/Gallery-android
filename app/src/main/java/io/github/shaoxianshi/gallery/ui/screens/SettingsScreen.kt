@@ -67,6 +67,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
 import io.github.shaoxianshi.gallery.R
 import io.github.shaoxianshi.gallery.core.data.events.EventKind
+import io.github.shaoxianshi.gallery.core.data.settings.DateGrouping
 import io.github.shaoxianshi.gallery.core.data.settings.NavigationConfig
 import io.github.shaoxianshi.gallery.core.data.settings.ActionPlacement
 import io.github.shaoxianshi.gallery.core.data.settings.ActionContext
@@ -477,6 +478,24 @@ fun SettingsScreen(
                     valueRange = 2f..6f,
                     steps = 3,
                 )
+                HorizontalDivider()
+                Text(
+                    text = stringResource(R.string.settings_date_grouping),
+                    style = MaterialTheme.typography.bodyMedium,
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    DateGrouping.entries.forEach { grouping ->
+                        FilterChip(
+                            selected = config.dateGrouping == grouping,
+                            onClick = {
+                                onConfigChange(
+                                    config.copy(dateGrouping = grouping).normalized(),
+                                )
+                            },
+                            label = { Text(stringResource(grouping.label)) },
+                        )
+                    }
+                }
             }
         }
 

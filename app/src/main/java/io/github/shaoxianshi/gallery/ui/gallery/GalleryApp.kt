@@ -249,6 +249,7 @@ fun GalleryApp() {
         scanError = null
         nav.folderFilter = null
         nav.dateFilter = null
+        nav.dateGroupFilter = null
         if (libraryUri.isBlank()) {
             probe = null
             return@LaunchedEffect
@@ -300,6 +301,7 @@ fun GalleryApp() {
                 nav.selectedGroupKey = null
                 nav.folderFilter = null
                 nav.dateFilter = null
+                nav.dateGroupFilter = null
                 nav.eventFilterName = null
                 nav.facetFilterModeName = null
                 nav.facetFilterKey = null
@@ -311,6 +313,7 @@ fun GalleryApp() {
                 resetPhotoGridScroll()
                 nav.folderFilter = null
                 nav.dateFilter = null
+                nav.dateGroupFilter = null
                 nav.eventFilterName = null
                 nav.facetFilterModeName = null
                 nav.facetFilterKey = null
@@ -585,6 +588,7 @@ fun GalleryApp() {
         nav.selectedGroupKeys = emptySet()
         nav.folderFilter = null
         nav.dateFilter = null
+        nav.dateGroupFilter = null
         nav.eventFilterName = null
         nav.facetFilterModeName = null
         nav.facetFilterKey = null
@@ -671,6 +675,7 @@ fun GalleryApp() {
         folderCount = 0
         nav.folderFilter = null
         nav.dateFilter = null
+        nav.dateGroupFilter = null
         nav.favoriteOnly = false
         resetAllGridScrolls()
         lastScanAt = 0L
@@ -755,6 +760,7 @@ fun GalleryApp() {
                 selectedGroups = nav.selectedGroupKeys,
                 folderFilter = nav.folderFilter,
                 dateFilter = nav.dateFilter,
+                dateGroupFilter = nav.dateGroupFilter,
                 kindFilter = nav.kindFilter,
                 placeOnly = nav.placeOnly,
                 favoriteOnly = nav.favoriteOnly,
@@ -853,6 +859,7 @@ fun GalleryApp() {
                     pushCurrentLevel()
                     nav.folderFilter = folder
                     nav.dateFilter = null
+                    nav.dateGroupFilter = null
                     nav.pageName = Page.Photos.name
                 },
                 onOpenDay = { day ->

@@ -38,6 +38,10 @@
     <string name="settings_event_fields">事件字段分组</string>
     <string name="settings_nav">底部导航</string>
     <string name="settings_columns">网格列数：%1$d</string>
+    <string name="settings_date_grouping">日期分组</string>
+    <string name="date_group_year">年</string>
+    <string name="date_group_month">月</string>
+    <string name="date_group_day">日</string>
     <string name="sort_direction">排序方向</string>
     <string name="sort_ascending">升序</string>
     <string name="sort_descending">降序</string>
@@ -144,6 +148,7 @@
     <string name="sort_format">按格式</string>
     <string name="sort_place">按地点</string>
     <string name="scrubber_month">%1$d/%2$d</string>
+    <string name="scrubber_year">%1$d</string>
     <string name="photos_title">照片</string>
     <string name="group_none">不分组</string>
     <string name="group_date">按日期</string>
@@ -154,6 +159,8 @@
     <string name="group_place">按地点</string>
     <string name="date_header">%1$d月%2$d日 · %3$s</string>
     <string name="date_header_with_year">%1$d年%2$d月%3$d日 · %4$s</string>
+    <string name="date_header_month">%1$d年%2$d月</string>
+    <string name="date_header_year">%1$d年</string>
 
     <string name="drawer_open">打开菜单</string>
     <string name="drawer_places">地点</string>

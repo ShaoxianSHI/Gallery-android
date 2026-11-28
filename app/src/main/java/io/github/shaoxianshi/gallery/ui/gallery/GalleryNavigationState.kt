@@ -29,6 +29,8 @@ internal class GalleryNavigationState(
     var groupIndex by mutableIntStateOf(initialGroupIndex)
     var folderFilter by mutableStateOf<String?>(null)
     var dateFilter by mutableStateOf<LocalDate?>(null)
+    /** 打开的日期分组 key（年 / 月 / 日），和日历单日视图的 [dateFilter] 分开。 */
+    var dateGroupFilter by mutableStateOf<String?>(null)
     var kindFilter by mutableStateOf(MediaKind.All)
     var placeOnly by mutableStateOf(false)
     var favoriteOnly by mutableStateOf(false)
@@ -48,6 +50,7 @@ internal class GalleryNavigationState(
     val temporaryLevel: Boolean
         get() = selectedGroupKey != null ||
             dateFilter != null ||
+            dateGroupFilter != null ||
             folderFilter != null ||
             facetFilterModeName != null ||
             kindFilter != MediaKind.All ||
@@ -64,6 +67,7 @@ internal class GalleryNavigationState(
             pageName = pageName,
             folderFilter = folderFilter,
             dateFilter = dateFilter,
+            dateGroupFilter = dateGroupFilter,
             kindFilter = kindFilter,
             favoriteOnly = favoriteOnly,
             placeOnly = placeOnly,
@@ -98,6 +102,7 @@ internal class GalleryNavigationState(
         pageName = level.pageName
         folderFilter = level.folderFilter
         dateFilter = level.dateFilter
+        dateGroupFilter = level.dateGroupFilter
         kindFilter = level.kindFilter
         favoriteOnly = level.favoriteOnly
         placeOnly = level.placeOnly
@@ -128,6 +133,7 @@ internal class GalleryNavigationState(
         selectedGroupKeys = emptySet()
         folderFilter = null
         dateFilter = null
+        dateGroupFilter = null
         eventFilterName = null
         facetFilterModeName = null
         facetFilterKey = null
@@ -174,6 +180,7 @@ internal class GalleryNavigationState(
         sortIndex = PhotoSort.Date.ordinal
         groupIndex = GroupMode.None.ordinal
         dateFilter = day
+        dateGroupFilter = null
         returnToCalendarOnBack = true
     }
 
@@ -185,6 +192,7 @@ internal class GalleryNavigationState(
         selectedGroupKeys = emptySet()
         folderFilter = null
         dateFilter = null
+        dateGroupFilter = null
         eventFilterName = null
         facetFilterModeName = null
         facetFilterKey = null
@@ -192,7 +200,7 @@ internal class GalleryNavigationState(
         kindFilter = MediaKind.All
         when (mode) {
             GroupMode.Folder -> folderFilter = key
-            GroupMode.Date -> dateFilter = runCatching { LocalDate.parse(key) }.getOrNull()
+            GroupMode.Date -> dateGroupFilter = key
             GroupMode.Event -> eventFilterName = key
             GroupMode.None -> Unit
             else -> {
