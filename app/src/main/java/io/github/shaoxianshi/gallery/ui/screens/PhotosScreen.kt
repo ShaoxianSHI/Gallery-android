@@ -1042,11 +1042,13 @@ internal fun PhotosScreen(
                             awaitEachGesture {
                                 awaitFirstDown(requireUnconsumed = false)
                                 groupPinch.begin()
+                                var pinchActive = false
                                 do {
                                     val event = awaitPointerEvent(PointerEventPass.Initial)
                                     if (event.changes.count { it.pressed } >= 2 &&
                                         !dragSelectActive.value
                                     ) {
+                                        pinchActive = true
                                         val zoom = event.calculateZoom()
                                         if (zoom != 1f) {
                                             val next = groupPinch.next(
@@ -1056,12 +1058,11 @@ internal fun PhotosScreen(
                                             if (next != null) {
                                                 currentOnGroupColumnsChange(next)
                                             }
-                                            event.changes.forEach { change ->
-                                                if (change.position != change.previousPosition) {
-                                                    change.consume()
-                                                }
-                                            }
                                         }
+                                    }
+                                    // 同上：捏合期间（包括抬起一根手指之后）全部消费。
+                                    if (pinchActive) {
+                                        event.changes.forEach { it.consume() }
                                     }
                                 } while (event.changes.any { it.pressed })
                             }
@@ -1153,11 +1154,13 @@ internal fun PhotosScreen(
                             awaitEachGesture {
                                 awaitFirstDown(requireUnconsumed = false)
                                 pinch.begin()
+                                var pinchActive = false
                                 do {
                                     val event = awaitPointerEvent(PointerEventPass.Initial)
                                     if (event.changes.count { it.pressed } >= 2 &&
                                         !dragSelectActive.value
                                     ) {
+                                        pinchActive = true
                                         val zoom = event.calculateZoom()
                                         if (zoom != 1f) {
                                             val columns = if (currentMosaic) {
@@ -1194,12 +1197,14 @@ internal fun PhotosScreen(
                                                     )
                                                 }
                                             }
-                                            event.changes.forEach { change ->
-                                                if (change.position != change.previousPosition) {
-                                                    change.consume()
-                                                }
-                                            }
                                         }
+                                    }
+                                    // 捏合一旦开始，整组手势的位移都归捏合处理。
+                                    // 只消费“两指仍按下”的帧是不够的：先抬起一根手指后，
+                                    // 剩下那根手指的移动会被 LazyGrid 当成拖动，抬手时
+                                    // 还会甩出 fling，快速滚动条就会跟着跳一下。
+                                    if (pinchActive) {
+                                        event.changes.forEach { it.consume() }
                                     }
                                 } while (event.changes.any { it.pressed })
                             }
