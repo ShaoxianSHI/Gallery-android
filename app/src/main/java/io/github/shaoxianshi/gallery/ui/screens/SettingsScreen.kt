@@ -24,10 +24,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.DragIndicator
 import androidx.compose.material.icons.filled.Description
-import androidx.compose.material.icons.filled.FlightTakeoff
-import androidx.compose.material.icons.filled.Movie
-import androidx.compose.material.icons.filled.SportsEsports
-import androidx.compose.material.icons.filled.TheaterComedy
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material3.Card
@@ -71,6 +67,7 @@ import io.github.shaoxianshi.gallery.core.data.settings.DateGrouping
 import io.github.shaoxianshi.gallery.core.data.settings.NavigationConfig
 import io.github.shaoxianshi.gallery.core.data.settings.ActionPlacement
 import io.github.shaoxianshi.gallery.core.data.settings.ActionContext
+import io.github.shaoxianshi.gallery.ui.components.eventKindIcon
 import io.github.shaoxianshi.gallery.ui.gallery.NavItem
 import kotlin.math.roundToInt
 
@@ -873,10 +870,3 @@ private fun navLabel(key: String): String {
 
 private fun navIcon(key: String): ImageVector =
     NavItem.byKey(key)?.icon ?: Icons.Default.Description
-
-private fun eventKindIcon(kind: EventKind): ImageVector = when (kind) {
-    EventKind.Trip -> Icons.Default.FlightTakeoff
-    EventKind.Show -> Icons.Default.TheaterComedy
-    EventKind.Movie -> Icons.Default.Movie
-    EventKind.Game -> Icons.Default.SportsEsports
-}

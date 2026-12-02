@@ -1,8 +1,5 @@
 package io.github.shaoxianshi.gallery.ui.components
 
-import android.content.ClipData
-import android.content.ClipboardManager
-import android.content.Context
 import android.content.Intent
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -47,6 +44,8 @@ import io.github.shaoxianshi.gallery.core.data.settings.UiAction
 import io.github.shaoxianshi.gallery.ui.gallery.GroupLayout
 import io.github.shaoxianshi.gallery.ui.gallery.GroupMode
 import io.github.shaoxianshi.gallery.ui.gallery.photoHasEvent
+import io.github.shaoxianshi.gallery.ui.share.copyPhotoUrisToClipboard
+import io.github.shaoxianshi.gallery.ui.share.copyTextToClipboard
 
 @Composable
 internal fun PhotosTopBar(
@@ -94,7 +93,6 @@ internal fun PhotosTopBar(
     onRenameAlbum: (String) -> Unit,
 ) {
     val context = LocalContext.current
-    val copiedLabel = stringResource(R.string.copied)
     val openFailed = stringResource(R.string.open_failed)
     var overflowOpen by remember { mutableStateOf(false) }
     var externalChoice by remember { mutableStateOf<ExternalChoice?>(null) }
@@ -146,21 +144,6 @@ internal fun PhotosTopBar(
         ActionContext.GroupInnerUnselected -> visiblePhotos
         ActionContext.GroupUnselected -> visiblePhotos
         ActionContext.Viewer -> emptyList()
-    }
-
-    fun copyText(text: String) {
-        val manager = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-        manager.setPrimaryClip(ClipData.newPlainText("Gallery", text))
-        android.widget.Toast.makeText(context, copiedLabel, android.widget.Toast.LENGTH_SHORT).show()
-    }
-
-    fun copyFiles(items: List<ScannedPhoto>) {
-        val first = items.firstOrNull() ?: return
-        val manager = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-        val clip = ClipData.newUri(context.contentResolver, "Gallery", first.uri)
-        items.drop(1).forEach { clip.addItem(ClipData.Item(it.uri)) }
-        manager.setPrimaryClip(clip)
-        android.widget.Toast.makeText(context, copiedLabel, android.widget.Toast.LENGTH_SHORT).show()
     }
 
     fun openExternal(items: List<ScannedPhoto>) {
@@ -324,8 +307,11 @@ internal fun PhotosTopBar(
             }
             UiAction.Slideshow -> onStartSlideshow(targetPhotos())
             UiAction.ShareGroup -> onShareMany(targetPhotos())
-            UiAction.Copy -> copyFiles(targetPhotos())
-            UiAction.CopyPath -> copyText(targetPhotos().joinToString("\n") { it.relPath })
+            UiAction.Copy -> copyPhotoUrisToClipboard(context, targetPhotos())
+            UiAction.CopyPath -> copyTextToClipboard(
+                context,
+                targetPhotos().joinToString("\n") { it.relPath },
+            )
             UiAction.CopyToAlbum -> onTransferMany(targetPhotos(), true)
             UiAction.MoveToAlbum -> onTransferMany(targetPhotos(), false)
             UiAction.Delete -> {
@@ -364,7 +350,7 @@ internal fun PhotosTopBar(
             UiAction.GridColumns -> onOpenGridDialog()
             UiAction.GroupColumns -> onOpenGroupGridDialog()
             UiAction.ToggleMosaic -> onToggleMosaic()
-            UiAction.CopyFilter -> copyText(filterText)
+            UiAction.CopyFilter -> copyTextToClipboard(context, filterText)
             UiAction.BackToGroups -> onBackToGroups()
             UiAction.NewAlbum -> when {
                 actionContext == ActionContext.GroupInnerUnselected &&

@@ -4,7 +4,9 @@ import android.content.Context
 import android.graphics.BitmapFactory
 import android.net.Uri
 import androidx.exifinterface.media.ExifInterface
-import java.text.SimpleDateFormat
+import java.time.LocalDateTime
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
 import java.util.Locale
 
 /**
@@ -24,9 +26,8 @@ object SafMetadataReader {
         val durationMs: Long? = null,
     )
 
-    private val DATE_FORMAT = SimpleDateFormat("yyyy:MM:dd HH:mm:ss", Locale.US).apply {
-        isLenient = true
-    }
+    /** DateTimeFormatter 不可变、线程安全，避免共享 SimpleDateFormat 的并发解析问题。 */
+    private val DATE_FORMAT = DateTimeFormatter.ofPattern("yyyy:MM:dd HH:mm:ss", Locale.US)
 
     fun read(context: Context, uri: Uri, mimeType: String): Metadata {
         if (mimeType.startsWith("video/")) {
@@ -40,7 +41,7 @@ object SafMetadataReader {
                 val exif = ExifInterface(java.io.ByteArrayInputStream(bytes))
                 val captured = (exif.getAttribute(ExifInterface.TAG_DATETIME_ORIGINAL)
                     ?: exif.getAttribute(ExifInterface.TAG_DATETIME))
-                    ?.let { raw -> runCatching { DATE_FORMAT.parse(raw)?.time }.getOrNull() }
+                    ?.let(::parseExifDate)
                 val rawWidth = firstPositive(
                     exif.getAttributeInt(ExifInterface.TAG_IMAGE_WIDTH, 0),
                     exif.getAttributeInt(ExifInterface.TAG_PIXEL_X_DIMENSION, 0),
@@ -112,6 +113,15 @@ object SafMetadataReader {
             total += read
         }
         return bytes.copyOf(total)
+    }
+
+    private fun parseExifDate(raw: String): Long? {
+        return runCatching {
+            LocalDateTime.parse(raw.trim(), DATE_FORMAT)
+                .atZone(ZoneId.systemDefault())
+                .toInstant()
+                .toEpochMilli()
+        }.getOrNull()
     }
 
     private fun firstPositive(vararg values: Int): Int? {

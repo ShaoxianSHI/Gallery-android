@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.Modifier
 import coil3.ImageLoader
@@ -12,10 +13,7 @@ import io.github.shaoxianshi.gallery.core.data.index.EventEntity
 import io.github.shaoxianshi.gallery.core.data.events.EventKind
 import io.github.shaoxianshi.gallery.core.data.saf.LibraryProbe
 import io.github.shaoxianshi.gallery.core.data.saf.ScannedPhoto
-import io.github.shaoxianshi.gallery.core.data.saf.isVideo
-import io.github.shaoxianshi.gallery.core.data.saf.localDate
 import io.github.shaoxianshi.gallery.core.data.settings.NavigationConfig
-import io.github.shaoxianshi.gallery.core.data.settings.dateGroupKeyMatches
 import io.github.shaoxianshi.gallery.ui.screens.CalendarScreen
 import io.github.shaoxianshi.gallery.ui.screens.FoldersScreen
 import io.github.shaoxianshi.gallery.ui.screens.PhotosScreen
@@ -115,6 +113,22 @@ internal fun GalleryPageRouter(
 ) {
     val pageStateHolder = rememberSaveableStateHolder()
     val modifier = Modifier.fillMaxSize().padding(contentPadding)
+    // 搜索页的「仅当前层级」使用与照片页完全相同的过滤条件，包含事件类型。
+    val searchFilter = PhotoFilter(
+        folderFilter = state.folderFilter,
+        dateFilter = state.dateFilter,
+        dateGroupFilter = state.dateGroupFilter,
+        kindFilter = state.kindFilter,
+        placeOnly = state.placeOnly,
+        favoriteOnly = state.favoriteOnly,
+        eventFilterName = state.eventFilterName,
+        eventKindFilter = state.eventKindFilter,
+        facetFilterMode = state.facetFilterMode,
+        facetFilterKey = state.facetFilterKey,
+    )
+    val levelPhotos = remember(state.photos, state.events, searchFilter) {
+        filterPhotos(state.photos, state.events, searchFilter)
+    }
     pageStateHolder.SaveableStateProvider(state.page.name) {
         when (state.page) {
             Page.Photos -> PhotosScreen(
@@ -221,32 +235,7 @@ internal fun GalleryPageRouter(
 
             Page.Search -> SearchScreen(
                 photos = state.photos,
-                levelPhotos = state.photos.filter { photo ->
-                    (state.kindFilter == MediaKind.All ||
-                        (state.kindFilter == MediaKind.Videos) == photo.isVideo) &&
-                        (!state.placeOnly || !photo.city.isNullOrBlank()) &&
-                        (!state.favoriteOnly || photo.favorite) &&
-                        (state.folderFilter == null || photo.folder == state.folderFilter) &&
-                        (state.dateFilter == null || photo.localDate() == state.dateFilter) &&
-                        (
-                            state.dateGroupFilter == null ||
-                                dateGroupKeyMatches(photo.localDate(), state.dateGroupFilter)
-                            ) &&
-                        (
-                            state.eventFilterName == null ||
-                                photoMatchesEventName(photo, state.eventFilterName)
-                            ) &&
-                        (
-                            state.facetFilterMode == null ||
-                                state.facetFilterKey == null ||
-                                photoMatchesGroup(
-                                    photo,
-                                    state.facetFilterMode,
-                                    state.facetFilterKey.orEmpty(),
-                                    state.events,
-                                )
-                            )
-                },
+                levelPhotos = levelPhotos,
                 ftsSearch = state.ftsSearch,
                 imageLoader = state.imageLoader,
                 gridColumns = state.gridColumns,

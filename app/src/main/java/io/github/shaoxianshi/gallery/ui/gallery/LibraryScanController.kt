@@ -5,6 +5,7 @@ import android.net.Uri
 import io.github.shaoxianshi.gallery.ScanService
 import io.github.shaoxianshi.gallery.core.data.index.EventEntity
 import io.github.shaoxianshi.gallery.core.data.index.PhotoDao
+import io.github.shaoxianshi.gallery.core.data.index.PhotoEntity
 import io.github.shaoxianshi.gallery.core.data.index.toEntity
 import io.github.shaoxianshi.gallery.core.data.index.withEventBindings
 import io.github.shaoxianshi.gallery.core.data.index.withFallback
@@ -13,10 +14,16 @@ import io.github.shaoxianshi.gallery.core.data.saf.DesktopEventSync
 import io.github.shaoxianshi.gallery.core.data.saf.DesktopIndexSync
 import io.github.shaoxianshi.gallery.core.data.saf.SafPhotoScanner
 import io.github.shaoxianshi.gallery.core.data.saf.ScannedPhoto
+import io.github.shaoxianshi.gallery.core.data.saf.isVideo
 import io.github.shaoxianshi.gallery.core.data.settings.AppSettings
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 
 /**
@@ -104,24 +111,36 @@ internal class LibraryScanController(
                     },
                 )
 
-                // 第二阶段：网格已经可用，再分批补 EXIF / GPS / 视频时长。
-                val enrichedByPath = HashMap<String, ScannedPhoto>()
-                for (batch in structural.photos.chunked(16)) {
+                // 第二阶段：网格已经可用，只补新增/变更/缺尺寸的照片。
+                // 文件没变且宽高已齐的照片没有必要每次重扫都读 512KB 头。
+                val toEnrich = structural.photos.filter { photo ->
+                    needsEnrich(photo, previous[photo.uri.toString()])
+                }
+                android.util.Log.d(
+                    "Gallery",
+                    "scan: enrich ${toEnrich.size}/${structural.photos.size}",
+                )
+                val enrichedByPath = HashMap<String, ScannedPhoto>(toEnrich.size)
+                val ioLimit = Semaphore(4)
+                for (batch in toEnrich.chunked(16)) {
                     val currentByPath = photos().associateBy { it.relPath }
-                    val enriched = withContext(Dispatchers.IO) {
+                    val enriched = coroutineScope {
                         batch.map { base ->
-                            SafPhotoScanner.enrich(context, base)
-                                .withFallback(currentByPath[base.relPath])
-                        }
+                            async(Dispatchers.IO) {
+                                ioLimit.withPermit {
+                                    SafPhotoScanner.enrich(context, base)
+                                        .withFallback(currentByPath[base.relPath])
+                                }
+                            }
+                        }.awaitAll()
                     }
                     enriched.forEach { enrichedByPath[it.relPath] = it }
                     val currentPaths = currentByPath.keys
-                    withContext(Dispatchers.IO) {
-                        photoDao.upsertEnriched(
-                            enriched
-                                .filter { it.relPath in currentPaths }
-                                .map { it.toEntity() },
-                        )
+                    val changed = enriched.filter { it.relPath in currentPaths }
+                    if (changed.isNotEmpty()) {
+                        withContext(Dispatchers.IO) {
+                            photoDao.upsertEnriched(changed.map { it.toEntity() })
+                        }
                     }
                 }
                 onPhotos(
@@ -145,5 +164,14 @@ internal class LibraryScanController(
                 ScanService.stop(context)
             }
         }
+    }
+
+    /** 文件没变、尺寸已齐且视频时长已知时，跳过昂贵的 EXIF / MediaRetriever 读取。 */
+    private fun needsEnrich(photo: ScannedPhoto, stored: PhotoEntity?): Boolean {
+        if (stored == null) return true
+        if (stored.size != photo.size || stored.lastModified != photo.lastModified) return true
+        if (stored.width == null || stored.height == null) return true
+        if (photo.isVideo && stored.durationMs == null) return true
+        return false
     }
 }

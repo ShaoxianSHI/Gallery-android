@@ -1,6 +1,5 @@
 package io.github.shaoxianshi.gallery.core.data.saf
 
-import android.content.ContentResolver
 import android.content.ContentValues
 import android.content.Context
 import android.database.sqlite.SQLiteDatabase
@@ -10,8 +9,10 @@ import io.github.shaoxianshi.gallery.core.data.events.EventKind
 import io.github.shaoxianshi.gallery.core.data.index.EventEntity
 import io.github.shaoxianshi.gallery.core.data.index.PhotoDao
 import io.github.shaoxianshi.gallery.core.data.index.PhotoEventEntity
+import io.github.shaoxianshi.gallery.core.data.index.sqlChunks
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlin.coroutines.cancellation.CancellationException
 import org.json.JSONObject
 import java.text.Normalizer
 
@@ -136,9 +137,10 @@ object DesktopEventSync {
                     "unmatched=${status.unmatched} error=${status.error}",
             )
             status
-        }.getOrElse {
-            android.util.Log.w("Gallery", "desktop events import failed", it)
-            Status(error = it.message ?: it::class.java.simpleName)
+        }.getOrElse { error ->
+            if (error is CancellationException) throw error
+            android.util.Log.w("Gallery", "desktop events import failed", error)
+            Status(error = error.message ?: error::class.java.simpleName)
         }
     }
 
@@ -199,16 +201,8 @@ object DesktopEventSync {
     ): Status {
         val desktopId = event.desktopId
         if (desktopId == null) {
-            val draft = EventDraft(
-                kind = EventKind.fromId(event.kind),
-                title = event.name,
-                startedOn = event.startedOn.orEmpty(),
-                endedOn = event.endedOn.orEmpty(),
-                note = event.note.orEmpty(),
-                fields = eventDraftFields(event),
-            )
             val status = mutate(context, treeUri, dao) { db ->
-                insertEvent(db, draft, targets)
+                insertEvent(db, draftOf(event), targets)
             }
             if (status.ok) dao.deleteEventById(event.id)
             return status
@@ -216,6 +210,28 @@ object DesktopEventSync {
         return mutate(context, treeUri, dao) { db ->
             assignBindings(db, desktopId, targets)
         }
+    }
+
+    /** 一次快照写入多个事件的绑定，避免每个事件都复制/写回一次 events.db。 */
+    suspend fun assignMany(
+        context: Context,
+        treeUri: Uri,
+        dao: PhotoDao,
+        events: List<EventEntity>,
+        targets: List<String>,
+    ): Status {
+        if (events.isEmpty() || targets.isEmpty()) return Status()
+        val localOnly = events.filter { it.desktopId == null }
+        val status = mutate(context, treeUri, dao) { db ->
+            localOnly.forEach { event ->
+                insertEvent(db, draftOf(event), targets)
+            }
+            events.filter { it.desktopId != null }.forEach { event ->
+                assignBindings(db, event.desktopId!!, targets)
+            }
+        }
+        if (status.ok) localOnly.forEach { dao.deleteEventById(it.id) }
+        return status
     }
 
     suspend fun leave(
@@ -229,6 +245,22 @@ object DesktopEventSync {
             ?: return Status(error = "事件尚未同步到桌面库")
         return mutate(context, treeUri, dao) { db ->
             removeBindings(db, desktopId, targets)
+        }
+    }
+
+    /** 一次快照把多个事件的绑定移除，避免逐事件写回。 */
+    suspend fun leaveMany(
+        context: Context,
+        treeUri: Uri,
+        dao: PhotoDao,
+        events: List<EventEntity>,
+        targets: List<String>,
+    ): Status {
+        if (events.isEmpty() || targets.isEmpty()) return Status()
+        val remote = events.filter { it.desktopId != null }
+        if (remote.isEmpty()) return Status(error = "事件尚未同步到桌面库")
+        return mutate(context, treeUri, dao) { db ->
+            remote.forEach { event -> removeBindings(db, event.desktopId!!, targets) }
         }
     }
 
@@ -254,16 +286,8 @@ object DesktopEventSync {
     ): Status {
         val desktopId = event.desktopId
         if (desktopId == null) {
-            val draft = EventDraft(
-                kind = EventKind.fromId(event.kind),
-                title = event.name,
-                startedOn = event.startedOn.orEmpty(),
-                endedOn = event.endedOn.orEmpty(),
-                note = event.note.orEmpty(),
-                fields = eventDraftFields(event),
-            )
             val status = mutate(context, treeUri, dao) { db ->
-                val id = insertEvent(db, draft, targets = emptyList())
+                val id = insertEvent(db, draftOf(event), targets = emptyList())
                 setCoverPath(db, id, relPath)
             }
             if (status.ok) dao.deleteEventById(event.id)
@@ -271,6 +295,54 @@ object DesktopEventSync {
         }
         return mutate(context, treeUri, dao) { db ->
             setCoverPath(db, desktopId, relPath)
+        }
+    }
+
+    /** 一次快照给多个事件设置封面。 */
+    suspend fun setCoverMany(
+        context: Context,
+        treeUri: Uri,
+        dao: PhotoDao,
+        events: List<EventEntity>,
+        relPath: String?,
+    ): Status {
+        if (events.isEmpty()) return Status()
+        val localOnly = events.filter { it.desktopId == null }
+        val status = mutate(context, treeUri, dao) { db ->
+            localOnly.forEach { event ->
+                val id = insertEvent(db, draftOf(event), targets = emptyList())
+                setCoverPath(db, id, relPath)
+            }
+            events.filter { it.desktopId != null }.forEach { event ->
+                setCoverPath(db, event.desktopId!!, relPath)
+            }
+        }
+        if (status.ok) localOnly.forEach { dao.deleteEventById(it.id) }
+        return status
+    }
+
+    /** 重命名 / 移动照片后，把 events.db 里的绑定路径一起迁移。 */
+    suspend fun relocatePaths(
+        context: Context,
+        treeUri: Uri,
+        dao: PhotoDao,
+        mapping: Map<String, String>,
+    ): Status {
+        if (mapping.isEmpty()) return Status()
+        val normalized = mapping.mapKeys { normalizeRelPath(it.key) }
+            .mapValues { normalizeRelPath(it.value) }
+        return mutate(context, treeUri, dao) { db ->
+            normalized.forEach { (oldPath, newPath) ->
+                if (oldPath != newPath) {
+                    // 新路径可能已经存在同一事件的绑定（复制后再重命名）。
+                    // 先 OR IGNORE 迁移，再清掉没能迁移的旧行，避免主键冲突。
+                    db.execSQL(
+                        "UPDATE OR IGNORE photo_events SET path = ? WHERE path = ?",
+                        arrayOf(newPath, oldPath),
+                    )
+                    db.delete("photo_events", "path = ?", arrayOf(oldPath))
+                }
+            }
         }
     }
 
@@ -319,7 +391,10 @@ object DesktopEventSync {
                 DesktopDbSnapshot.cleanup(cache)
             }
                 importLocked(context, treeUri, dao)
-            }.getOrElse { Status(error = it.message ?: it::class.java.simpleName) }
+            }.getOrElse { error ->
+                if (error is CancellationException) throw error
+                Status(error = error.message ?: error::class.java.simpleName)
+            }
         }
     }
 
@@ -374,12 +449,14 @@ object DesktopEventSync {
 
     private fun removeBindings(db: SQLiteDatabase, desktopId: Long, targets: List<String>) {
         if (targets.isEmpty()) return
-        val placeholders = targets.joinToString(",") { "?" }
-        db.delete(
-            "photo_events",
-            "event_id = ? AND path IN ($placeholders)",
-            arrayOf(desktopId.toString(), *targets.toTypedArray()),
-        )
+        targets.sqlChunks().forEach { chunk ->
+            val placeholders = chunk.joinToString(",") { "?" }
+            db.delete(
+                "photo_events",
+                "event_id = ? AND path IN ($placeholders)",
+                arrayOf(desktopId.toString(), *chunk.toTypedArray()),
+            )
+        }
     }
 
     private fun insertBindings(db: SQLiteDatabase, desktopId: Long, targets: List<String>) {
@@ -561,11 +638,12 @@ object DesktopEventSync {
         val primaryByPath = rows.groupBy { it.relPath }.mapValues { (_, items) ->
             items.minByOrNull { it.eventId }!!
         }
+        val nameByRoomId = roomIdByDesktop.mapValues { (desktopId, _) ->
+            nameByDesktop[desktopId].orEmpty()
+        }
         photos.forEach { photo ->
             val primary = primaryByPath[normalizeRelPath(photo.relPath)]
-            val eventName = primary?.let { item ->
-                data.events.firstOrNull { roomIdByDesktop[it.desktopId] == item.eventId }?.title
-            }
+            val eventName = primary?.let { nameByRoomId[it.eventId] }
             if (photo.eventId != primary?.eventId || photo.eventName != eventName) {
                 dao.setPhotoEvent(photo.uri, primary?.eventId, eventName)
             }
@@ -633,10 +711,21 @@ object DesktopEventSync {
         }.getOrDefault(false)
     }
 
-    private fun normalizeRelPath(path: String): String {
+    internal fun normalizeRelPath(path: String): String {
         return java.text.Normalizer.normalize(
             path.replace('\\', '/').trimStart('/'),
             java.text.Normalizer.Form.NFC,
+        )
+    }
+
+    private fun draftOf(event: EventEntity): EventDraft {
+        return EventDraft(
+            kind = EventKind.fromId(event.kind),
+            title = event.name,
+            startedOn = event.startedOn.orEmpty(),
+            endedOn = event.endedOn.orEmpty(),
+            note = event.note.orEmpty(),
+            fields = eventDraftFields(event),
         )
     }
 

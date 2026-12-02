@@ -1,5 +1,7 @@
 package io.github.shaoxianshi.gallery.ui.gallery
 
+import io.github.shaoxianshi.gallery.core.data.index.EventEntity
+import io.github.shaoxianshi.gallery.core.data.saf.ScannedPhoto
 import io.github.shaoxianshi.gallery.core.data.settings.NavigationConfig
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -79,4 +81,37 @@ class GalleryModelsTest {
         assertFalse(nav.temporaryLevel)
     }
 
+
+    @Test
+    fun multiValueFieldsSplitOnCommasAndDunhao() {
+        assertEquals(listOf("张三", "李四", "王五"), splitMultiValue("张三, 李四，王五"))
+        assertEquals(listOf("A", "B", "C"), splitMultiValue("A、B；C"))
+        assertEquals(listOf("same"), splitMultiValue("same, same"))
+        assertEquals(emptyList<String>(), splitMultiValue("  ,，、;  "))
+    }
+
+    @Test
+    fun eventLookupResolvesByIdFirstThenName() {
+        val event = EventEntity(id = 7, name = "Trip", kind = "trip", fieldsJson = "{}")
+        val lookup = EventLookup(listOf(event))
+
+        assertEquals(listOf(7L), lookup.entitiesFor(setOf(7L), "Other").map { it.id })
+        assertEquals(listOf(7L), lookup.entitiesFor(emptySet(), "Trip").map { it.id })
+        assertTrue(lookup.entitiesFor(emptySet(), "Missing").isEmpty())
+    }
+
+    @Test
+    fun sortedGroupsOrdersByPinyinAndKeepsUnknownLast() {
+        val groups = listOf(
+            "上海" to emptyList<ScannedPhoto>(),
+            "北京" to emptyList<ScannedPhoto>(),
+            "未知相机" to emptyList<ScannedPhoto>(),
+        )
+
+        val ascending = sortedGroups(GroupMode.Camera, groups, descending = false, events = emptyList())
+        assertEquals(listOf("北京", "上海", "未知相机"), ascending.map { it.first })
+
+        val descending = sortedGroups(GroupMode.Camera, groups, descending = true, events = emptyList())
+        assertEquals(listOf("上海", "北京", "未知相机"), descending.map { it.first })
+    }
 }

@@ -1,8 +1,5 @@
 package io.github.shaoxianshi.gallery.ui.screens
 
-import android.content.ClipData
-import android.content.ClipboardManager
-import android.content.Context
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -18,7 +15,6 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
@@ -30,7 +26,6 @@ import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -62,6 +57,9 @@ import io.github.shaoxianshi.gallery.core.data.saf.localDate
 import io.github.shaoxianshi.gallery.core.data.settings.NavigationConfig
 import io.github.shaoxianshi.gallery.core.data.settings.UiAction
 import io.github.shaoxianshi.gallery.ui.components.CachedPhotoImage
+import io.github.shaoxianshi.gallery.ui.dialogs.AlbumPickerDialog
+import io.github.shaoxianshi.gallery.ui.share.copyPhotoUrisToClipboard
+import io.github.shaoxianshi.gallery.ui.share.copyTextToClipboard
 import io.github.shaoxianshi.gallery.ui.components.CalendarTopBar
 import kotlinx.coroutines.launch
 import java.time.DayOfWeek
@@ -163,7 +161,6 @@ fun CalendarScreen(
     }
     val locale = LocalLocale.current.platformLocale
     val context = LocalContext.current
-    val copiedLabel = stringResource(R.string.copied)
     val hasSelection = selectedKeys.isNotEmpty()
 
     val selectableKeys = remember(level, month, weekStart, byDate, byHour) {
@@ -212,21 +209,6 @@ fun CalendarScreen(
         selectedKeys = if (key in selectedKeys) selectedKeys - key else selectedKeys + key
     }
 
-    fun copyText(text: String) {
-        val manager = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-        manager.setPrimaryClip(ClipData.newPlainText("Gallery", text))
-        android.widget.Toast.makeText(context, copiedLabel, android.widget.Toast.LENGTH_SHORT).show()
-    }
-
-    fun copyFiles(items: List<ScannedPhoto>) {
-        val first = items.firstOrNull() ?: return
-        val manager = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-        val clip = ClipData.newUri(context.contentResolver, "Gallery", first.uri)
-        items.drop(1).forEach { clip.addItem(ClipData.Item(it.uri)) }
-        manager.setPrimaryClip(clip)
-        android.widget.Toast.makeText(context, copiedLabel, android.widget.Toast.LENGTH_SHORT).show()
-    }
-
     fun performAction(action: UiAction) {
         when (action) {
             UiAction.Search -> onOpenSearch()
@@ -248,8 +230,11 @@ fun CalendarScreen(
             UiAction.Sort -> onOpenSortDialog()
             UiAction.GridColumns -> onOpenGridDialog()
             UiAction.ShareGroup -> onShareMany(selectedPhotos)
-            UiAction.Copy -> copyFiles(selectedPhotos)
-            UiAction.CopyPath -> copyText(selectedPhotos.joinToString("\n") { it.relPath })
+            UiAction.Copy -> copyPhotoUrisToClipboard(context, selectedPhotos)
+            UiAction.CopyPath -> copyTextToClipboard(
+                context,
+                selectedPhotos.joinToString("\n") { it.relPath },
+            )
             UiAction.CopyToAlbum -> albumTransfer = CalendarAlbumTransfer(selectedPhotos, true)
             UiAction.MoveToAlbum -> albumTransfer = CalendarAlbumTransfer(selectedPhotos, false)
             UiAction.Delete -> {
@@ -467,49 +452,22 @@ fun CalendarScreen(
     }
 
     albumTransfer?.let { transfer ->
-        AlertDialog(
-            onDismissRequest = { albumTransfer = null },
-            title = {
-                Text(
-                    stringResource(
-                        if (transfer.copy) {
-                            R.string.viewer_copy_to_album
-                        } else {
-                            R.string.viewer_move_to_album
-                        },
-                    ),
-                )
-            },
-            text = {
-                Column(
-                    modifier = Modifier
-                        .heightIn(max = 360.dp)
-                        .verticalScroll(rememberScrollState()),
-                ) {
-                    albumOptions.forEach { folder ->
-                        TextButton(
-                            onClick = {
-                                albumTransfer = null
-                                clearSelection()
-                                if (transfer.copy) {
-                                    onCopyMany(transfer.photos, folder)
-                                } else {
-                                    onMoveMany(transfer.photos, folder)
-                                }
-                            },
-                            modifier = Modifier.fillMaxWidth(),
-                        ) {
-                            Text(folder.ifBlank { stringResource(R.string.folders_root) })
-                        }
-                    }
+        AlbumPickerDialog(
+            title = stringResource(
+                if (transfer.copy) R.string.viewer_copy_to_album
+                else R.string.viewer_move_to_album,
+            ),
+            albumOptions = albumOptions,
+            onPick = { folder ->
+                albumTransfer = null
+                clearSelection()
+                if (transfer.copy) {
+                    onCopyMany(transfer.photos, folder)
+                } else {
+                    onMoveMany(transfer.photos, folder)
                 }
             },
-            confirmButton = {},
-            dismissButton = {
-                TextButton(onClick = { albumTransfer = null }) {
-                    Text(stringResource(R.string.cancel))
-                }
-            },
+            onDismiss = { albumTransfer = null },
         )
     }
 }

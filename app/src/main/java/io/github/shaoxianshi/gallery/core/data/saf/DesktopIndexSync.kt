@@ -4,6 +4,7 @@ import android.content.Context
 import android.database.sqlite.SQLiteDatabase
 import android.net.Uri
 import io.github.shaoxianshi.gallery.core.data.index.PhotoDao
+import kotlin.coroutines.cancellation.CancellationException
 import java.text.Normalizer
 
 /**
@@ -47,7 +48,10 @@ object DesktopIndexSync {
             } finally {
                 DesktopDbSnapshot.cleanup(cache)
             }
-        }.getOrElse { Status(error = it.message ?: it::class.java.simpleName) }
+        }.getOrElse { error ->
+            if (error is CancellationException) throw error
+            Status(error = error.message ?: error::class.java.simpleName)
+        }
     }
 
     private data class IndexRow(

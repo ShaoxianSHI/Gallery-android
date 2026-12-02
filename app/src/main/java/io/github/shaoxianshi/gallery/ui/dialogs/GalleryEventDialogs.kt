@@ -17,10 +17,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.Delete
-import androidx.compose.material.icons.filled.FlightTakeoff
-import androidx.compose.material.icons.filled.Movie
-import androidx.compose.material.icons.filled.SportsEsports
-import androidx.compose.material.icons.filled.TheaterComedy
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.HorizontalDivider
@@ -37,7 +33,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import io.github.shaoxianshi.gallery.R
@@ -46,6 +41,7 @@ import io.github.shaoxianshi.gallery.core.data.events.EventKind
 import io.github.shaoxianshi.gallery.core.data.events.prefillEventDraft
 import io.github.shaoxianshi.gallery.core.data.index.EventEntity
 import io.github.shaoxianshi.gallery.core.data.saf.ScannedPhoto
+import io.github.shaoxianshi.gallery.ui.components.eventKindIcon
 
 @Composable
 internal fun NewEventDialog(
@@ -412,11 +408,4 @@ private fun EventRow(
             }
         }
     }
-}
-
-private fun eventKindIcon(kind: EventKind): ImageVector = when (kind) {
-    EventKind.Trip -> Icons.Default.FlightTakeoff
-    EventKind.Show -> Icons.Default.TheaterComedy
-    EventKind.Movie -> Icons.Default.Movie
-    EventKind.Game -> Icons.Default.SportsEsports
 }

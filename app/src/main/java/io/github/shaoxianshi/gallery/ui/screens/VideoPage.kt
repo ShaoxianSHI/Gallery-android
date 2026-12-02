@@ -62,7 +62,7 @@ import androidx.media3.common.Player
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.ui.PlayerView
 import io.github.shaoxianshi.gallery.core.data.saf.ScannedPhoto
-import java.util.Locale
+import io.github.shaoxianshi.gallery.ui.components.formatDurationMs
 import kotlin.math.abs
 
 
@@ -250,7 +250,7 @@ internal fun VideoPage(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 Text(
-                    text = formatPlayerTime(positionMs),
+                    text = formatDurationMs(positionMs),
                     color = Color.White,
                     style = MaterialTheme.typography.labelSmall,
                 )
@@ -309,7 +309,7 @@ internal fun VideoPage(
                     modifier = Modifier.weight(1f),
                 )
                 Text(
-                    text = formatPlayerTime(durationMs),
+                    text = formatDurationMs(durationMs),
                     color = Color.White,
                     style = MaterialTheme.typography.labelSmall,
                 )
@@ -340,17 +340,5 @@ internal fun VideoPage(
                 }
             }
         }
-    }
-}
-
-private fun formatPlayerTime(milliseconds: Long): String {
-    val totalSeconds = (milliseconds / 1000).coerceAtLeast(0)
-    val hours = totalSeconds / 3600
-    val minutes = (totalSeconds % 3600) / 60
-    val seconds = totalSeconds % 60
-    return if (hours > 0) {
-        String.format(Locale.US, "%d:%02d:%02d", hours, minutes, seconds)
-    } else {
-        String.format(Locale.US, "%d:%02d", minutes, seconds)
     }
 }

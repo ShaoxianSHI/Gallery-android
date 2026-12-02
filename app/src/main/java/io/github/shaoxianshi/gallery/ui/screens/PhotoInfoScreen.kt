@@ -41,6 +41,7 @@ import io.github.shaoxianshi.gallery.core.data.saf.ScannedPhoto
 import io.github.shaoxianshi.gallery.core.data.saf.displayTime
 import io.github.shaoxianshi.gallery.core.data.index.EventEntity
 import io.github.shaoxianshi.gallery.core.data.events.EventKind
+import io.github.shaoxianshi.gallery.ui.components.formatDurationMs
 import kotlin.math.abs
 import java.util.Locale
 import java.time.Instant
@@ -172,7 +173,7 @@ internal fun PhotoInfoScreen(
         }
         resolution?.let { InfoRow(stringResource(R.string.info_resolution), it) }
         photo.durationMs?.takeIf { it > 0 }?.let {
-            InfoRow(stringResource(R.string.info_duration), formatVideoDuration(it))
+            InfoRow(stringResource(R.string.info_duration), formatDurationMs(it))
         }
         InfoRow(stringResource(R.string.info_size), size)
         InfoRow(stringResource(R.string.info_uri), photo.uri.toString(), maxLines = 2)
@@ -327,11 +328,4 @@ private fun formatCoordinates(latitude: Double, longitude: Double): String {
         )
     }
     return "${dms(latitude, "N", "S")} ${dms(longitude, "E", "W")}"
-}
-
-private fun formatVideoDuration(milliseconds: Long): String {
-    val totalSeconds = milliseconds / 1000
-    val minutes = totalSeconds / 60
-    val seconds = totalSeconds % 60
-    return String.format(Locale.US, "%d:%02d", minutes, seconds)
 }

@@ -220,6 +220,9 @@ abstract class PhotoDao {
     @Query("SELECT * FROM photos")
     abstract suspend fun all(): List<PhotoEntity>
 
+    @Query("SELECT * FROM photos WHERE uri IN (:uris)")
+    abstract suspend fun byUris(uris: List<String>): List<PhotoEntity>
+
     @Query("SELECT uri FROM photos WHERE favorite = 1")
     abstract suspend fun favoriteUris(): List<String>
 
@@ -238,9 +241,6 @@ abstract class PhotoDao {
     @Query("DELETE FROM events WHERE desktopId IS NOT NULL")
     abstract suspend fun deleteAllDesktopEvents()
 
-    @Query("DELETE FROM events WHERE desktopId IS NOT NULL AND desktopId NOT IN (:ids)")
-    abstract suspend fun deleteDesktopEventsNotIn(ids: List<Long>)
-
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     abstract suspend fun upsertPhotoEvents(items: List<PhotoEventEntity>)
 
@@ -255,6 +255,9 @@ abstract class PhotoDao {
 
     @Query("UPDATE photos SET eventId = :id, eventName = :name WHERE uri = :uri")
     abstract suspend fun setPhotoEvent(uri: String, id: Long?, name: String?)
+
+    @Query("UPDATE photo_events SET relPath = :newPath WHERE relPath = :oldPath")
+    abstract suspend fun updatePhotoEventPath(oldPath: String, newPath: String)
 
     @Query(
         "UPDATE photos SET capturedAt = :capturedAt, camera = :camera, lens = :lens, " +
@@ -280,7 +283,15 @@ abstract class PhotoDao {
     abstract suspend fun deleteEventById(id: Long)
 
     @Query("UPDATE photos SET eventId = :id, eventName = :name WHERE uri IN (:uris)")
-    abstract suspend fun assignEvent(uris: List<String>, id: Long, name: String)
+    abstract suspend fun assignEventChunk(uris: List<String>, id: Long, name: String)
+
+    /** SQLite 单语句绑定变量上限约 999，批量操作统一按 [SQL_CHUNK] 分批。 */
+    @Transaction
+    open suspend fun assignEvent(uris: List<String>, id: Long, name: String) {
+        uris.sqlChunks().forEach { chunk ->
+            assignEventChunk(chunk, id, name)
+        }
+    }
 
     @Query("UPDATE photos SET eventName = :name WHERE eventId = :id")
     abstract suspend fun renameEventPhotos(id: Long, name: String)
@@ -309,9 +320,6 @@ abstract class PhotoDao {
     @Query("DELETE FROM photo_fts WHERE uri IN (:uris)")
     abstract suspend fun deleteFtsByUris(uris: List<String>)
 
-    @Query("DELETE FROM photos WHERE uri NOT IN (:uris)")
-    abstract suspend fun deleteNotIn(uris: List<String>)
-
     @Query(
         "SELECT p.* FROM photos p JOIN photo_fts ON p.uri = photo_fts.uri " +
             "WHERE photo_fts MATCH :query LIMIT 5000",
@@ -336,7 +344,11 @@ abstract class PhotoDao {
             )
         }
         upsertAll(merged)
-        deleteNotIn(merged.map { it.uri })
+        // 不做全表 NOT IN：已在本地的 uri 与本次扫描结果求差集，
+        // 只删除真正消失的文件，避免超过 SQLite 绑定变量上限。
+        val mergedUris = merged.mapTo(HashSet(merged.size)) { it.uri }
+        val removed = existing.keys.filterNot { it in mergedUris }
+        removed.sqlChunks().forEach { chunk -> deleteByUris(chunk) }
         clearFts()
         upsertFts(merged.map { it.toFts() })
     }
@@ -344,7 +356,10 @@ abstract class PhotoDao {
     /** 第二阶段补全时同步更新 FTS。收藏是本地状态，不被扫描结果覆盖。 */
     @Transaction
     open suspend fun upsertEnriched(items: List<PhotoEntity>) {
-        val existing = all().associateBy { it.uri }
+        if (items.isEmpty()) return
+        val existing = items.map { it.uri }.sqlChunks()
+            .flatMap { byUris(it) }
+            .associateBy { it.uri }
         val merged = items.map { item ->
             val old = existing[item.uri]
             item.copy(
@@ -359,18 +374,43 @@ abstract class PhotoDao {
 
     @Transaction
     open suspend fun deleteWithFts(uris: List<String>) {
-        deleteByUris(uris)
-        deleteFtsByUris(uris)
+        uris.sqlChunks().forEach { chunk ->
+            deleteByUris(chunk)
+            deleteFtsByUris(chunk)
+        }
+    }
+
+    companion object {
+        /** 低于 SQLite 常见的 999 个绑定变量上限，给其他占位符留余量。 */
+        const val SQL_CHUNK = 500
     }
 }
 
+/** 去重后按 SQLite 绑定变量上限分批；DAO 与桌面 events.db 写回共用。 */
+internal fun List<String>.sqlChunks(): List<List<String>> =
+    distinct().chunked(PhotoDao.SQL_CHUNK)
+
 private fun PhotoEntity.toFts(): PhotoFtsEntity {
     return PhotoFtsEntity(
-        rowid = uri.hashCode(),
+        rowid = stableRowId(uri),
         uri = uri,
         name = name,
         folder = folder,
     )
+}
+
+/**
+ * FTS4 的 rowid 只要求唯一。32 位 `String.hashCode()` 在 10 万张照片时
+ * 碰撞概率已接近 1，碰到就会静默覆盖另一条索引。这里用 64 位 FNV-1a。
+ */
+internal fun stableRowId(value: String): Long {
+    var hash = -0x340d631b7bdddcdbL // 0xcbf29ce484222325
+    val bytes = value.toByteArray(Charsets.UTF_8)
+    for (byte in bytes) {
+        hash = hash xor (byte.toLong() and 0xff)
+        hash *= 0x100000001b3L
+    }
+    return hash
 }
 
 @Fts4
@@ -378,7 +418,7 @@ private fun PhotoEntity.toFts(): PhotoFtsEntity {
 data class PhotoFtsEntity(
     @PrimaryKey
     @androidx.room.ColumnInfo(name = "rowid")
-    val rowid: Int,
+    val rowid: Long,
     val uri: String,
     val name: String,
     val folder: String,

@@ -114,17 +114,6 @@ object GpsExif {
             return value.toInt()
         }
 
-        /** 在 IFD 里找 tag，返回它的 value/offset 字段。 */
-        fun findValue(ifdOffset: Int, tag: Int): Int? {
-            val count = u16(ifdOffset) ?: return null
-            if (count <= 0 || count > 4096) return null
-            for (index in 0 until count) {
-                val entry = ifdOffset + 2 + index * 12
-                if (u16(entry) == tag) return u32(entry + 8)
-            }
-            return null
-        }
-
         fun findLongTag(ifdOffset: Int, tag: Int): Int? {
             val count = u16(ifdOffset) ?: return null
             if (count <= 0 || count > 4096) return null

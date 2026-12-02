@@ -91,18 +91,13 @@ internal class EventActions(
         if (events.isEmpty()) return
         write(
             operation = {
-                var failure: String? = null
-                events.forEach { event ->
-                    val status = DesktopEventSync.assign(
-                        context = context,
-                        treeUri = Uri.parse(libraryUri()),
-                        dao = photoDao,
-                        event = event,
-                        targets = targets.map { it.relPath },
-                    )
-                    if (!status.ok) failure = status.error
-                }
-                DesktopEventSync.Status(error = failure)
+                DesktopEventSync.assignMany(
+                    context = context,
+                    treeUri = Uri.parse(libraryUri()),
+                    dao = photoDao,
+                    events = events,
+                    targets = targets.map { it.relPath },
+                )
             },
             successToast = R.string.event_saved,
             onSuccess = onSuccess,
@@ -126,18 +121,13 @@ internal class EventActions(
         }
         write(
             operation = {
-                var failure: String? = null
-                events.forEach { event ->
-                    val status = DesktopEventSync.setCover(
-                        context = context,
-                        treeUri = Uri.parse(libraryUri()),
-                        dao = photoDao,
-                        event = event,
-                        relPath = relPath,
-                    )
-                    if (!status.ok) failure = status.error
-                }
-                DesktopEventSync.Status(error = failure)
+                DesktopEventSync.setCoverMany(
+                    context = context,
+                    treeUri = Uri.parse(libraryUri()),
+                    dao = photoDao,
+                    events = events,
+                    relPath = relPath,
+                )
             },
             successToast = R.string.event_cover_done,
             onSuccess = onSuccess,
@@ -161,18 +151,13 @@ internal class EventActions(
         if (events.isEmpty()) return
         write(
             operation = {
-                var failure: String? = null
-                events.forEach { event ->
-                    val status = DesktopEventSync.leave(
-                        context = context,
-                        treeUri = Uri.parse(libraryUri()),
-                        dao = photoDao,
-                        event = event,
-                        targets = targets.map { it.relPath },
-                    )
-                    if (!status.ok) failure = status.error
-                }
-                DesktopEventSync.Status(error = failure)
+                DesktopEventSync.leaveMany(
+                    context = context,
+                    treeUri = Uri.parse(libraryUri()),
+                    dao = photoDao,
+                    events = events,
+                    targets = targets.map { it.relPath },
+                )
             },
             successToast = R.string.event_left,
             onSuccess = onSuccess,

@@ -1,15 +1,9 @@
 package io.github.shaoxianshi.gallery.ui.screens
 
 import io.github.shaoxianshi.gallery.R
-import android.content.ClipData
-import android.content.Context
-import android.content.ClipboardManager
-import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -21,7 +15,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -33,12 +26,10 @@ import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Delete
-import androidx.compose.material.icons.filled.DriveFileRenameOutline
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Star
-import androidx.compose.material.icons.filled.StarBorder
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -68,6 +59,9 @@ import androidx.compose.ui.window.DialogProperties
 import coil3.ImageLoader
 import io.github.shaoxianshi.gallery.core.data.saf.ScannedPhoto
 import io.github.shaoxianshi.gallery.core.data.settings.UiAction
+import io.github.shaoxianshi.gallery.ui.dialogs.AlbumPickerDialog
+import io.github.shaoxianshi.gallery.ui.share.copyPhotoUrisToClipboard
+import io.github.shaoxianshi.gallery.ui.share.copyTextToClipboard
 import io.github.shaoxianshi.gallery.ui.dialogs.SetEventCoverDialog
 import io.github.shaoxianshi.gallery.core.data.saf.displayTime
 import io.github.shaoxianshi.gallery.core.data.saf.isVideo
@@ -116,7 +110,6 @@ internal fun PhotoViewer(
         pageCount = { 2 },
     )
     val context = LocalContext.current
-    val copiedLabel = stringResource(R.string.copied)
     // 顶部信息条与底部操作条覆盖在照片上；单击照片切换显示。
     var showChrome by remember { mutableStateOf(true) }
     var renameOpen by remember { mutableStateOf(false) }
@@ -133,18 +126,6 @@ internal fun PhotoViewer(
         "${current.width} × ${current.height}"
     } else {
         "—"
-    }
-
-    fun copyText(text: String) {
-        val manager = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-        manager.setPrimaryClip(ClipData.newPlainText("Gallery", text))
-        Toast.makeText(context, copiedLabel, Toast.LENGTH_SHORT).show()
-    }
-
-    fun copyFile(photo: ScannedPhoto) {
-        val manager = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-        manager.setPrimaryClip(ClipData.newUri(context.contentResolver, "Gallery", photo.uri))
-        Toast.makeText(context, copiedLabel, Toast.LENGTH_SHORT).show()
     }
 
     BackHandler(enabled = verticalPager.currentPage == VIEWER_INFO_PAGE) {
@@ -262,8 +243,10 @@ internal fun PhotoViewer(
                                         UiAction.Favorite -> onToggleFavorite(current)
                                         UiAction.Share -> onShare(current)
                                         UiAction.Delete -> onDelete(current)
-                                        UiAction.Copy -> copyFile(current)
-                                        UiAction.CopyPath -> copyText(current.relPath)
+                                        UiAction.Copy ->
+                                            copyPhotoUrisToClipboard(context, listOf(current))
+                                        UiAction.CopyPath ->
+                                            copyTextToClipboard(context, current.relPath)
                                         UiAction.CopyToAlbum -> albumAction = AlbumAction.Copy
                                         UiAction.MoveToAlbum -> albumAction = AlbumAction.Move
                                         UiAction.AssignEvent -> onAssignEvent(current)
@@ -367,48 +350,21 @@ internal fun PhotoViewer(
     }
 
     albumAction?.let { action ->
-        AlertDialog(
-            onDismissRequest = { albumAction = null },
-            title = {
-                Text(
-                    stringResource(
-                        if (action == AlbumAction.Copy) {
-                            R.string.viewer_copy_to_album
-                        } else {
-                            R.string.viewer_move_to_album
-                        },
-                    ),
-                )
-            },
-            text = {
-                Column(
-                    modifier = Modifier
-                        .heightIn(max = 360.dp)
-                        .verticalScroll(rememberScrollState()),
-                ) {
-                    albumOptions.forEach { folder ->
-                        TextButton(
-                            onClick = {
-                                albumAction = null
-                                if (action == AlbumAction.Copy) {
-                                    onCopyToAlbum(current, folder)
-                                } else {
-                                    onMoveToAlbum(current, folder)
-                                }
-                            },
-                            modifier = Modifier.fillMaxWidth(),
-                        ) {
-                            Text(folder.ifBlank { stringResource(R.string.folders_root) })
-                        }
-                    }
+        AlbumPickerDialog(
+            title = stringResource(
+                if (action == AlbumAction.Copy) R.string.viewer_copy_to_album
+                else R.string.viewer_move_to_album,
+            ),
+            albumOptions = albumOptions,
+            onPick = { folder ->
+                albumAction = null
+                if (action == AlbumAction.Copy) {
+                    onCopyToAlbum(current, folder)
+                } else {
+                    onMoveToAlbum(current, folder)
                 }
             },
-            confirmButton = {},
-            dismissButton = {
-                TextButton(onClick = { albumAction = null }) {
-                    Text(stringResource(R.string.cancel))
-                }
-            },
+            onDismiss = { albumAction = null },
         )
     }
 

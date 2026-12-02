@@ -1,7 +1,6 @@
 package io.github.shaoxianshi.gallery.ui.components
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
@@ -135,7 +134,7 @@ fun PhotoTile(
                 )
                 photo.durationMs?.takeIf { it > 0 }?.let { duration ->
                     Text(
-                        text = formatDuration(duration),
+                        text = formatDurationMs(duration),
                         color = Color.White,
                         style = MaterialTheme.typography.labelSmall,
                     )
@@ -159,17 +158,5 @@ fun PhotoTile(
                 )
             }
         }
-    }
-}
-
-private fun formatDuration(milliseconds: Long): String {
-    val totalSeconds = milliseconds / 1000
-    val hours = totalSeconds / 3600
-    val minutes = (totalSeconds % 3600) / 60
-    val seconds = totalSeconds % 60
-    return if (hours > 0) {
-        "%d:%02d:%02d".format(hours, minutes, seconds)
-    } else {
-        "%d:%02d".format(minutes, seconds)
     }
 }

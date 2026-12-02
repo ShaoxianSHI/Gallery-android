@@ -53,6 +53,14 @@ private val gameStatusChoices = listOf(
     EventChoice("dropped", R.string.event_status_dropped),
 )
 
+/** 多个值用逗号分隔的字段 id，供分组/搜索时拆分。 */
+val multiValueFieldIds: Set<String> by lazy {
+    EventKind.entries
+        .flatMap { fieldsFor(it) }
+        .filter { it.multiple }
+        .mapTo(HashSet()) { it.id }
+}
+
 fun fieldsFor(kind: EventKind): List<EventField> = when (kind) {
     EventKind.Trip -> listOf(
         EventField(

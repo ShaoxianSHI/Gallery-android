@@ -3,19 +3,14 @@ package io.github.shaoxianshi.gallery.ui.screens
 import io.github.shaoxianshi.gallery.R
 import io.github.shaoxianshi.gallery.ui.components.GroupCard
 import io.github.shaoxianshi.gallery.ui.components.PhotosTopBar
+import io.github.shaoxianshi.gallery.ui.dialogs.AlbumPickerDialog
 import io.github.shaoxianshi.gallery.ui.dialogs.GridColumnsDialog
 import io.github.shaoxianshi.gallery.ui.dialogs.LeaveEventsDialog
 import io.github.shaoxianshi.gallery.ui.dialogs.SetEventCoverDialog
 import io.github.shaoxianshi.gallery.ui.dialogs.SortDialog
 import io.github.shaoxianshi.gallery.ui.gallery.*
 import android.annotation.SuppressLint
-import android.content.Context
 import androidx.compose.animation.animateContentSize
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.foundation.gestures.awaitEachGesture
-import androidx.compose.foundation.gestures.awaitFirstDown
-import androidx.compose.foundation.gestures.calculateZoom
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -26,7 +21,6 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -37,44 +31,17 @@ import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.grid.itemsIndexed
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.automirrored.filled.Sort
-import androidx.compose.material.icons.filled.Celebration
-import androidx.compose.material.icons.filled.CheckCircleOutline
 import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.ContentCopy
-import androidx.compose.material.icons.filled.Delete
-import androidx.compose.material.icons.filled.DriveFileMove
-import androidx.compose.material.icons.filled.Edit
-import androidx.compose.material.icons.filled.GridView
 import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.FolderOpen
-import androidx.compose.material.icons.filled.Info
-import androidx.compose.material.icons.filled.Menu
-import androidx.compose.material.icons.filled.MoreVert
-import androidx.compose.material.icons.filled.OpenInNew
 import androidx.compose.material.icons.filled.Place
-import androidx.compose.material.icons.filled.Refresh
-import androidx.compose.material.icons.filled.Search
-import androidx.compose.material.icons.filled.Share
-import androidx.compose.material.icons.filled.Sort
-import androidx.compose.material.icons.filled.ViewAgenda
-import androidx.compose.material.icons.filled.Wallpaper
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
-import androidx.compose.material3.Card
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.InputChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.FilterChip
-import androidx.compose.material3.RadioButton
-import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
@@ -85,21 +52,16 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.input.pointer.PointerEventPass
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLocale
-import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil3.ImageLoader
 import coil3.compose.useExistingImageAsPlaceholder
@@ -109,9 +71,6 @@ import io.github.shaoxianshi.gallery.core.data.saf.LibraryProbe
 import io.github.shaoxianshi.gallery.core.data.saf.ScannedPhoto
 import io.github.shaoxianshi.gallery.core.data.saf.ThumbnailStore
 import io.github.shaoxianshi.gallery.core.data.settings.NavigationConfig
-import io.github.shaoxianshi.gallery.core.data.settings.dateGroupKeyMatches
-import io.github.shaoxianshi.gallery.core.data.settings.toDateGroupKey
-import io.github.shaoxianshi.gallery.core.data.saf.isVideo
 import io.github.shaoxianshi.gallery.core.data.saf.localDate
 import io.github.shaoxianshi.gallery.core.data.index.EventEntity
 import io.github.shaoxianshi.gallery.ui.grid.GridEntry
@@ -120,7 +79,6 @@ import io.github.shaoxianshi.gallery.ui.grid.GridFlightOverlay
 import io.github.shaoxianshi.gallery.ui.grid.GridHeaderKind
 import io.github.shaoxianshi.gallery.ui.grid.GridHeaderText
 import io.github.shaoxianshi.gallery.ui.grid.GridModel
-import io.github.shaoxianshi.gallery.ui.grid.GridPinchController
 import io.github.shaoxianshi.gallery.ui.grid.MOSAIC_MAX_HEIGHT_FACTOR
 import io.github.shaoxianshi.gallery.ui.grid.MosaicLayout
 import io.github.shaoxianshi.gallery.ui.grid.buildMosaicLayout
@@ -128,6 +86,7 @@ import io.github.shaoxianshi.gallery.ui.grid.gridIsHeaderKey
 import io.github.shaoxianshi.gallery.ui.grid.gridPhotoCell
 import io.github.shaoxianshi.gallery.ui.grid.mosaicScrollProgress
 import io.github.shaoxianshi.gallery.ui.grid.rememberMosaicFlightController
+import io.github.shaoxianshi.gallery.ui.grid.rememberGridPinchGesture
 import io.github.shaoxianshi.gallery.ui.grid.ScrubberLabel
 import io.github.shaoxianshi.gallery.ui.grid.dateGroupText
 import io.github.shaoxianshi.gallery.ui.grid.gridPhotoKey
@@ -223,9 +182,6 @@ internal fun PhotosScreen(
     displayConfig: NavigationConfig,
     modifier: Modifier = Modifier,
 ) {
-    var sortMenuOpen by remember { mutableStateOf(false) }
-    var groupMenuOpen by remember { mutableStateOf(false) }
-    var overflowOpen by remember { mutableStateOf(false) }
     var gridDialogOpen by remember { mutableStateOf(false) }
     var groupGridDialogOpen by remember { mutableStateOf(false) }
     var sortDialogOpen by remember { mutableStateOf(false) }
@@ -260,48 +216,21 @@ internal fun PhotosScreen(
         onSelectedGroupsChange(next)
     }
     val dateGrouping = displayConfig.dateGrouping
-    val visiblePhotos = remember(
-        events,
-        photos,
-        folderFilter,
-        dateFilter,
-        dateGroupFilter,
-        sortMode,
-        sortDescending,
-        kindFilter,
-        placeOnly,
-        favoriteOnly,
-        eventFilterName,
-        eventKindFilter,
-        facetFilterMode,
-        facetFilterKey,
-    ) {
-        val filtered = photos.filter { photo ->
-            (kindFilter == MediaKind.All ||
-                (kindFilter == MediaKind.Videos) == photo.isVideo) &&
-                (!placeOnly || !photo.city.isNullOrBlank()) &&
-                (!favoriteOnly || photo.favorite) &&
-                (folderFilter == null || photo.folder == folderFilter) &&
-                (dateFilter == null || photo.localDate() == dateFilter) &&
-                (
-                    dateGroupFilter == null ||
-                        dateGroupKeyMatches(photo.localDate(), dateGroupFilter)
-                    ) &&
-                (
-                    eventFilterName == null ||
-                        photoMatchesEventName(photo, eventFilterName)
-                    ) &&
-                (
-                    eventKindFilter == null ||
-                        photoHasEventOfKind(photo, eventKindFilter, events)
-                    ) &&
-                (
-                    facetFilterMode == null ||
-                        facetFilterKey == null ||
-                        photoMatchesGroup(photo, facetFilterMode, facetFilterKey, events)
-                    )
-        }
-        sortPhotos(filtered, sortMode, sortDescending)
+    val eventLookup = remember(events) { EventLookup(events) }
+    val photoFilter = PhotoFilter(
+        folderFilter = folderFilter,
+        dateFilter = dateFilter,
+        dateGroupFilter = dateGroupFilter,
+        kindFilter = kindFilter,
+        placeOnly = placeOnly,
+        favoriteOnly = favoriteOnly,
+        eventFilterName = eventFilterName,
+        eventKindFilter = eventKindFilter,
+        facetFilterMode = facetFilterMode,
+        facetFilterKey = facetFilterKey,
+    )
+    val visiblePhotos = remember(photos, eventLookup, photoFilter, sortMode, sortDescending) {
+        sortPhotos(filterPhotos(photos, eventLookup, photoFilter), sortMode, sortDescending)
     }
     val selectedPhotos = remember(visiblePhotos, selected) {
         visiblePhotos.filter { it.relPath in selected }
@@ -321,106 +250,19 @@ internal fun PhotosScreen(
         showEmptyAlbums,
         groupMode,
         sortDescending,
-        events,
+        eventLookup,
         dateGrouping,
     ) {
-        fun multiGroup(
-            keysOf: (ScannedPhoto) -> List<String>,
-        ): List<Pair<String, List<ScannedPhoto>>> {
-            val grouped = linkedMapOf<String, MutableList<ScannedPhoto>>()
-            visiblePhotos.forEach { photo ->
-                keysOf(photo).distinct().forEach { key ->
-                    grouped.getOrPut(key) { mutableListOf() }.add(photo)
-                }
-            }
-            return grouped.toList().sortedBy { it.first }
-        }
-        when (groupMode) {
-            GroupMode.Date -> visiblePhotos
-                .groupBy { it.localDate().toDateGroupKey(dateGrouping) }
-                .toList()
-                .sortedByDescending { it.first }
-
-            GroupMode.Folder -> {
-                val grouped = visiblePhotos.groupBy { it.folder }.toMutableMap()
-                if (showEmptyAlbums) {
-                    folders.filter { it.isNotBlank() && it !in grouped }
-                        .forEach { grouped[it] = emptyList() }
-                }
-                grouped.toList().sortedBy { it.first }
-            }
-
-            GroupMode.Camera -> visiblePhotos
-                .groupBy { it.camera?.takeIf { c -> c.isNotBlank() } ?: "未知相机" }
-                .toList()
-                .sortedBy { it.first }
-
-            GroupMode.Lens -> visiblePhotos
-                .groupBy { it.lens?.takeIf { l -> l.isNotBlank() } ?: "未知镜头" }
-                .toList()
-                .sortedBy { it.first }
-
-            GroupMode.Format -> visiblePhotos
-                .groupBy { it.name.substringAfterLast('.', "").uppercase() }
-                .toList()
-                .sortedBy { it.first }
-
-            GroupMode.Place -> visiblePhotos
-                .groupBy { it.city?.takeIf { c -> c.isNotBlank() } ?: "未知地点" }
-                .toList()
-                .sortedBy { it.first }
-
-            GroupMode.Region -> visiblePhotos
-                .groupBy {
-                    it.region?.takeIf { r -> r.isNotBlank() }
-                        ?: it.country?.takeIf { c -> c.isNotBlank() }
-                        ?: "未知地区"
-                }
-                .toList()
-                .sortedBy { it.first }
-
-            GroupMode.Event -> multiGroup { eventGroupKeysOf(it, eventKindFilter, events) }
-
-            GroupMode.EventSource -> multiGroup { eventFieldKeysOf(it, "source", events) }
-
-            GroupMode.EventRating -> multiGroup { eventFieldKeysOf(it, "rating", events) }
-
-            GroupMode.EventDestination -> multiGroup { eventFieldKeysOf(it, "destination", events) }
-
-            GroupMode.EventShowType -> multiGroup { eventFieldKeysOf(it, "show_type", events) }
-
-            GroupMode.EventPlatform -> multiGroup { eventFieldKeysOf(it, "platform", events) }
-
-            GroupMode.EventTransport -> multiGroup { eventFieldKeysOf(it, "transport", events) }
-
-            GroupMode.EventCompanions -> multiGroup { eventFieldKeysOf(it, "companions", events) }
-
-            GroupMode.EventCity -> multiGroup { eventFieldKeysOf(it, "city", events) }
-
-            GroupMode.EventVenue -> multiGroup { eventFieldKeysOf(it, "venue", events) }
-
-            GroupMode.EventArtist -> multiGroup { eventFieldKeysOf(it, "artist", events) }
-
-            GroupMode.EventGuests -> multiGroup { eventFieldKeysOf(it, "guests", events) }
-
-            GroupMode.EventCreator -> multiGroup { eventFieldKeysOf(it, "creator", events) }
-
-            GroupMode.EventDirector -> multiGroup { eventFieldKeysOf(it, "director", events) }
-
-            GroupMode.EventActors -> multiGroup { eventFieldKeysOf(it, "actors", events) }
-
-            GroupMode.EventLabel -> multiGroup { eventFieldKeysOf(it, "label", events) }
-
-            GroupMode.EventTags -> multiGroup { eventFieldKeysOf(it, "tags", events) }
-
-            GroupMode.EventDeveloper -> multiGroup { eventFieldKeysOf(it, "developer", events) }
-
-            GroupMode.EventGenres -> multiGroup { eventFieldKeysOf(it, "genres", events) }
-
-            GroupMode.EventGameStatus -> multiGroup { eventFieldKeysOf(it, "status", events) }
-
-            GroupMode.None -> emptyList()
-        }.let { sortedGroups(groupMode, it, sortDescending, events) }
+        buildPhotoGroups(
+            visiblePhotos = visiblePhotos,
+            folders = folders,
+            showEmptyAlbums = showEmptyAlbums,
+            groupMode = groupMode,
+            sortDescending = sortDescending,
+            dateGrouping = dateGrouping,
+            eventKindFilter = eventKindFilter,
+            lookup = eventLookup,
+        )
     }
     val selectedGroupPhotos = remember(groups, selectedGroups) {
         groups.filter { it.first in selectedGroups }.flatMap { it.second }
@@ -450,38 +292,11 @@ internal fun PhotosScreen(
         onPendingScrollConsumed()
     }
     val scrubberLabels = remember(visiblePhotos, groupMode, groups) {
-        val labels = mutableListOf<ScrubberLabel?>()
-        if (groupMode == GroupMode.None) {
-            visiblePhotos.forEach {
-                val date = it.localDate()
-                labels += ScrubberLabel(date.year, date.monthValue)
-            }
-        } else {
-            groups.forEach { (title, items) ->
-                labels += if (groupMode == GroupMode.Date) {
-                    dateGroupScrubberLabel(title)
-                } else {
-                    null
-                }
-                items.forEach {
-                    val date = it.localDate()
-                    labels += ScrubberLabel(date.year, date.monthValue)
-                }
-            }
-        }
-        labels
+        buildScrubberLabels(visiblePhotos, groupMode, groups)
     }
     // 分组卡片的快速滚动条：日期/事件有月份就显示月份气泡，其余分组只显示滑块。
-    val groupScrubberLabels = remember(groups, groupMode, events) {
-        groups.map { (title, _) ->
-            when (groupMode) {
-                GroupMode.Date -> dateGroupScrubberLabel(title)
-                GroupMode.Event -> events.firstOrNull { it.name == title }?.startedOn
-                    ?.let { runCatching { LocalDate.parse(it) }.getOrNull() }
-                    ?.let { ScrubberLabel(it.year, it.monthValue) }
-                else -> null
-            }
-        }
+    val groupScrubberLabels = remember(groups, groupMode, eventLookup) {
+        buildGroupScrubberLabels(groups, groupMode, eventLookup.eventsByName)
     }
     val density = LocalDensity.current
     // 缩略图按格子实际像素取尺寸：4 列时约 260px，用 256 的缓存直接 1:1 显示，
@@ -1024,9 +839,13 @@ internal fun PhotosScreen(
             }
 
             showGroupCards -> {
-                val currentGroupColumns by rememberUpdatedState(groupColumns)
-                val currentOnGroupColumnsChange by rememberUpdatedState(onGroupColumnsChange)
-                val groupPinch = remember { GridPinchController(2, 4) }
+                val groupPinchModifier = rememberGridPinchGesture(
+                    minColumns = 2,
+                    maxColumns = 4,
+                    columns = { groupColumns },
+                    onStep = onGroupColumnsChange,
+                    active = { !dragSelectActive.value },
+                )
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
@@ -1038,35 +857,7 @@ internal fun PhotosScreen(
                     state = groupGridState,
                     modifier = Modifier
                         .fillMaxSize()
-                        .pointerInput(groupMode) {
-                            awaitEachGesture {
-                                awaitFirstDown(requireUnconsumed = false)
-                                groupPinch.begin()
-                                var pinchActive = false
-                                do {
-                                    val event = awaitPointerEvent(PointerEventPass.Initial)
-                                    if (event.changes.count { it.pressed } >= 2 &&
-                                        !dragSelectActive.value
-                                    ) {
-                                        pinchActive = true
-                                        val zoom = event.calculateZoom()
-                                        if (zoom != 1f) {
-                                            val next = groupPinch.next(
-                                                currentColumns = currentGroupColumns,
-                                                zoom = zoom,
-                                            )
-                                            if (next != null) {
-                                                currentOnGroupColumnsChange(next)
-                                            }
-                                        }
-                                    }
-                                    // 同上：捏合期间（包括抬起一根手指之后）全部消费。
-                                    if (pinchActive) {
-                                        event.changes.forEach { it.consume() }
-                                    }
-                                } while (event.changes.any { it.pressed })
-                            }
-                        },
+                        .then(groupPinchModifier),
                     contentPadding = PaddingValues(12.dp),
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp),
@@ -1138,77 +929,37 @@ internal fun PhotosScreen(
             }
 
             else -> {
-                val currentColumns by rememberUpdatedState(gridColumns)
-                val currentThumbnailEdge by rememberUpdatedState(thumbnailEdge)
-                val currentOnColumnsChange by rememberUpdatedState(onGridColumnsChange)
-                val currentMosaic by rememberUpdatedState(mosaicActive)
-                val currentMosaicColumns by rememberUpdatedState(mosaicColumns)
-                val currentOnMosaicColumnsChange by rememberUpdatedState(onMosaicColumnsChange)
-                val currentGridThumbnailEdge by rememberUpdatedState(gridThumbnailEdge)
-                val pinch = remember { GridPinchController(2, 6) }
+                val photoPinchModifier = rememberGridPinchGesture(
+                    minColumns = 2,
+                    maxColumns = 6,
+                    columns = { if (mosaicActive) mosaicColumns else gridColumns },
+                    canStep = { mosaicActive || !gridFlight.animating },
+                    active = { !dragSelectActive.value },
+                    onStep = { next ->
+                        if (mosaicActive) {
+                            // 和普通网格同一套过渡：先盖住旧画面，
+                            // 换成新格子大小后再从旧位置飞到新位置。
+                            mosaicFlight.start(
+                                columns = mosaicColumns,
+                                targetColumns = next,
+                                thumbnailEdge = gridThumbnailEdge,
+                                onColumnsChange = onMosaicColumnsChange,
+                            )
+                        } else {
+                            gridFlight.start(
+                                columns = gridColumns,
+                                targetColumns = next,
+                                thumbnailEdge = thumbnailEdge,
+                                onColumnsChange = onGridColumnsChange,
+                            )
+                        }
+                    },
+                )
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
                         .weight(1f)
-                        .pointerInput(gridModel, mosaicFlight) {
-                            awaitEachGesture {
-                                awaitFirstDown(requireUnconsumed = false)
-                                pinch.begin()
-                                var pinchActive = false
-                                do {
-                                    val event = awaitPointerEvent(PointerEventPass.Initial)
-                                    if (event.changes.count { it.pressed } >= 2 &&
-                                        !dragSelectActive.value
-                                    ) {
-                                        pinchActive = true
-                                        val zoom = event.calculateZoom()
-                                        if (zoom != 1f) {
-                                            val columns = if (currentMosaic) {
-                                                currentMosaicColumns
-                                            } else {
-                                                currentColumns
-                                            }
-                                            val next = pinch.next(
-                                                currentColumns = columns,
-                                                zoom = zoom,
-                                                canStep = if (currentMosaic) {
-                                                    true
-                                                } else {
-                                                    !gridFlight.animating
-                                                },
-                                            )
-                                            if (next != null) {
-                                                if (currentMosaic) {
-                                                    // 和普通网格同一套过渡：先盖住旧画面，
-                                                    // 换成新格子大小后再从旧位置飞到新位置。
-                                                    mosaicFlight.start(
-                                                        columns = currentMosaicColumns,
-                                                        targetColumns = next,
-                                                        thumbnailEdge = currentGridThumbnailEdge,
-                                                        onColumnsChange =
-                                                            currentOnMosaicColumnsChange,
-                                                    )
-                                                } else {
-                                                    gridFlight.start(
-                                                        columns = columns,
-                                                        targetColumns = next,
-                                                        thumbnailEdge = currentThumbnailEdge,
-                                                        onColumnsChange = currentOnColumnsChange,
-                                                    )
-                                                }
-                                            }
-                                        }
-                                    }
-                                    // 捏合一旦开始，整组手势的位移都归捏合处理。
-                                    // 只消费“两指仍按下”的帧是不够的：先抬起一根手指后，
-                                    // 剩下那根手指的移动会被 LazyGrid 当成拖动，抬手时
-                                    // 还会甩出 fling，快速滚动条就会跟着跳一下。
-                                    if (pinchActive) {
-                                        event.changes.forEach { it.consume() }
-                                    }
-                                } while (event.changes.any { it.pressed })
-                            }
-                        }
+                        .then(photoPinchModifier)
                         .then(photoDragSelectModifier),
                 ) {
                 PullToRefreshBox(
@@ -1566,50 +1317,23 @@ internal fun PhotosScreen(
     }
 
     albumTransfer?.let { transfer ->
-        AlertDialog(
-            onDismissRequest = { albumTransfer = null },
-            title = {
-                Text(
-                    stringResource(
-                        if (transfer.copy) {
-                            R.string.viewer_copy_to_album
-                        } else {
-                            R.string.viewer_move_to_album
-                        },
-                    ),
-                )
-            },
-            text = {
-                Column(
-                    modifier = Modifier
-                        .heightIn(max = 360.dp)
-                        .verticalScroll(rememberScrollState()),
-                ) {
-                    albumOptions.forEach { folder ->
-                        TextButton(
-                            onClick = {
-                                albumTransfer = null
-                                if (transfer.copy) {
-                                    onCopyMany(transfer.photos, folder)
-                                } else {
-                                    onMoveMany(transfer.photos, folder)
-                                }
-                                updateSelection(emptySet())
-                                updateSelectedGroups(emptySet())
-                            },
-                            modifier = Modifier.fillMaxWidth(),
-                        ) {
-                            Text(folder.ifBlank { stringResource(R.string.folders_root) })
-                        }
-                    }
+        AlbumPickerDialog(
+            title = stringResource(
+                if (transfer.copy) R.string.viewer_copy_to_album
+                else R.string.viewer_move_to_album,
+            ),
+            albumOptions = albumOptions,
+            onPick = { folder ->
+                albumTransfer = null
+                if (transfer.copy) {
+                    onCopyMany(transfer.photos, folder)
+                } else {
+                    onMoveMany(transfer.photos, folder)
                 }
+                updateSelection(emptySet())
+                updateSelectedGroups(emptySet())
             },
-            confirmButton = {},
-            dismissButton = {
-                TextButton(onClick = { albumTransfer = null }) {
-                    Text(stringResource(R.string.cancel))
-                }
-            },
+            onDismiss = { albumTransfer = null },
         )
     }
 }
@@ -1619,14 +1343,3 @@ private data class AlbumTransfer(
     val copy: Boolean,
 )
 
-/** 日期分组 key 在快速滚动条里的气泡：年分组只显示年，月/日分组显示年月。 */
-private fun dateGroupScrubberLabel(key: String): ScrubberLabel? = when (key.length) {
-    4 -> key.toIntOrNull()?.let { ScrubberLabel(it) }
-    7 -> {
-        val year = key.take(4).toIntOrNull()
-        val month = key.substring(5).toIntOrNull()
-        if (year != null && month != null) ScrubberLabel(year, month) else null
-    }
-    else -> runCatching { LocalDate.parse(key) }.getOrNull()
-        ?.let { ScrubberLabel(it.year, it.monthValue) }
-}

@@ -8,6 +8,7 @@ import io.github.shaoxianshi.gallery.R
 import io.github.shaoxianshi.gallery.core.collation.PinyinKey
 import io.github.shaoxianshi.gallery.core.data.index.PhotoDao
 import io.github.shaoxianshi.gallery.core.data.index.toEntity
+import io.github.shaoxianshi.gallery.core.data.saf.DesktopEventSync
 import io.github.shaoxianshi.gallery.core.data.saf.ScannedPhoto
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -84,6 +85,9 @@ internal class PhotoWriteActions(
                 withContext(Dispatchers.IO) {
                     photoDao.deleteWithFts(listOf(photo.uri.toString()))
                     photoDao.upsertEnriched(listOf(updated.toEntity()))
+                }
+                if (photo.hasEventBinding()) {
+                    relocateBinding(photo.relPath, newRelPath)
                 }
                 onPhotos(photos().map { if (it.relPath == photo.relPath) updated else it })
                 onViewerPhotos(
@@ -273,6 +277,9 @@ internal class PhotoWriteActions(
                 photoDao.deleteWithFts(listOf(photo.uri.toString()))
                 photoDao.upsertEnriched(listOf(updated.toEntity()))
             }
+            if (photo.hasEventBinding()) {
+                relocateBinding(photo.relPath, newRelPath)
+            }
             onToast(R.string.move_done)
             onViewerClosed()
             onScan()
@@ -309,14 +316,20 @@ internal class PhotoWriteActions(
                     }.getOrNull()
                 }
             }
+            val bindingMoves = HashMap<String, String>(moved.size)
             moved.forEach { (photo, uri) ->
                 val newRelPath = if (folder.isBlank()) photo.name else "$folder/${photo.name}"
                 val updated = photo.copy(uri = uri, folder = folder, relPath = newRelPath)
+                if (photo.hasEventBinding()) {
+                    bindingMoves[DesktopEventSync.normalizeRelPath(photo.relPath)] =
+                        DesktopEventSync.normalizeRelPath(newRelPath)
+                }
                 withContext(Dispatchers.IO) {
                     photoDao.deleteWithFts(listOf(photo.uri.toString()))
                     photoDao.upsertEnriched(listOf(updated.toEntity()))
                 }
             }
+            relocateBindings(bindingMoves)
             if (moved.isNotEmpty()) {
                 onToast(R.string.move_done)
                 onScan()
@@ -325,6 +338,32 @@ internal class PhotoWriteActions(
             }
         }
     }
+
+    /** 文件路径变了以后，把桌面 events.db 与本地 photo_events 的绑定一起迁移。 */
+    private suspend fun relocateBindings(mapping: Map<String, String>) {
+        if (mapping.isEmpty()) return
+        val tree = libraryUri().takeIf { it.isNotBlank() }?.let(Uri::parse) ?: return
+        withContext(Dispatchers.IO) {
+            runCatching {
+                DesktopEventSync.relocatePaths(context, tree, photoDao, mapping)
+            }.onFailure {
+                android.util.Log.w("Gallery", "relocate event paths failed", it)
+            }
+        }
+    }
+
+    private suspend fun relocateBinding(oldPath: String, newPath: String) {
+        val oldNormalized = DesktopEventSync.normalizeRelPath(oldPath)
+        val newNormalized = DesktopEventSync.normalizeRelPath(newPath)
+        if (oldNormalized == newNormalized) return
+        withContext(Dispatchers.IO) {
+            photoDao.updatePhotoEventPath(oldNormalized, newNormalized)
+        }
+        relocateBindings(mapOf(oldNormalized to newNormalized))
+    }
+
+    private fun ScannedPhoto.hasEventBinding(): Boolean =
+        eventIds.isNotEmpty() || !eventName.isNullOrBlank() || eventId != null
 
     private fun albumParent(folder: String): Uri? {
         return runCatching {
