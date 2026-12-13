@@ -1,9 +1,6 @@
 package io.github.shaoxianshi.gallery.ui.screens
 
-import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animate
-import androidx.compose.animation.core.calculateTargetValue
-import androidx.compose.animation.core.exponentialDecay
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.awaitEachGesture
@@ -23,6 +20,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.graphicsLayer
@@ -44,7 +42,9 @@ import io.github.shaoxianshi.gallery.core.data.saf.ScannedPhoto
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlin.math.abs
+import kotlin.math.exp
 import kotlin.math.min
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 
 
@@ -151,26 +151,33 @@ internal fun ZoomableImage(
         if (scale <= 1f) return
         val max = maxOffsetFor(scale)
         if (max.x <= 0f && max.y <= 0f) return
-        val decay = exponentialDecay<Float>(frictionMultiplier = 0.6f)
-        val target = clampOffset(
-            Offset(
-                x = decay.calculateTargetValue(offset.x, velocity.x),
-                y = decay.calculateTargetValue(offset.y, velocity.y),
-            ),
-        )
-        if (abs(target.x - offset.x) < 0.5f && abs(target.y - offset.y) < 0.5f) return
-        val start = offset
+        if (abs(velocity.x) < 10f && abs(velocity.y) < 10f) return
         flingJob?.cancel()
         flingJob = flingScope.launch {
-            animate(
-                initialValue = 0f,
-                targetValue = 1f,
-                animationSpec = tween(durationMillis = 320, easing = FastOutSlowInEasing),
-            ) { fraction, _ ->
-                offset = Offset(
-                    x = start.x + (target.x - start.x) * fraction,
-                    y = start.y + (target.y - start.y) * fraction,
-                )
+            var velocityX = velocity.x
+            var velocityY = velocity.y
+            var lastFrame = withFrameNanos { it }
+            while (isActive && (abs(velocityX) > 20f || abs(velocityY) > 20f)) {
+                withFrameNanos { now ->
+                    val dt = ((now - lastFrame) / 1_000_000_000.0)
+                        .toFloat()
+                        .coerceIn(0f, 0.05f)
+                    lastFrame = now
+                    if (dt <= 0f) return@withFrameNanos
+                    val raw = Offset(
+                        x = offset.x + velocityX * dt,
+                        y = offset.y + velocityY * dt,
+                    )
+                    val next = clampOffset(raw, scale)
+                    // 到边后对应轴的速度清零，惯性在边界处停住。
+                    if (abs(next.x - raw.x) > 0.01f) velocityX = 0f
+                    if (abs(next.y - raw.y) > 0.01f) velocityY = 0f
+                    offset = next
+                    // 与 exponentialDecay 同一量级的摩擦，速度按指数衰减。
+                    val decay = exp(-2.52f * dt)
+                    velocityX *= decay
+                    velocityY *= decay
+                }
             }
         }
     }
