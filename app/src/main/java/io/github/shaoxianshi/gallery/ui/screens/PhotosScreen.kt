@@ -314,7 +314,7 @@ internal fun PhotosScreen(
     }
     // 分组卡片的快速滚动条：日期/事件有月份就显示月份气泡，其余分组只显示滑块。
     val groupScrubberLabels = remember(groups, groupMode, eventLookup) {
-        buildGroupScrubberLabels(groups, groupMode, eventLookup.eventsByName)
+        buildGroupScrubberLabels(groups, groupMode, eventLookup.eventsByKey)
     }
     val density = LocalDensity.current
     // 缩略图按格子实际像素取尺寸：4 列时约 260px，用 256 的缓存直接 1:1 显示，
@@ -348,7 +348,6 @@ internal fun PhotosScreen(
     val thumbnailEdge = remember(tileSizePx) { ThumbnailStore.edgeForCell(tileSizePx) }
     // 分组卡片封面按事件名 / URI 查表，避免每张卡片线性扫全库照片。
     val coverByUri = remember(photos) { photos.associateBy { it.uri.toString() } }
-    val eventByName = remember(events) { events.associateBy { it.name } }
     val groupSpacingPx = with(density) { 10.dp.toPx() }
     val groupPaddingPx = with(density) { 12.dp.toPx() }
     fun groupGridMetrics(): Pair<Float, Float> {
@@ -883,7 +882,7 @@ internal fun PhotosScreen(
                 ) {
                 items(groups, key = { it.first }) { (groupTitle, items) ->
                     val eventCover = if (groupMode == GroupMode.Event) {
-                        eventByName[groupTitle]?.coverUri?.let(coverByUri::get)
+                        eventLookup.eventsByKey[groupTitle]?.coverUri?.let(coverByUri::get)
                     } else {
                         null
                     }
@@ -1274,8 +1273,13 @@ internal fun PhotosScreen(
     leaveEventTargets?.let { targets ->
         val eventIds = targets.flatMap { it.eventIds }.toSet()
         val eventNames = targets.flatMap { eventNamesOf(it) }.toSet()
+        val matched = if (eventIds.isNotEmpty()) {
+            events.filter { it.id in eventIds }
+        } else {
+            events.filter { it.name in eventNames }
+        }
         LeaveEventsDialog(
-            events = events.filter { it.id in eventIds || it.name in eventNames },
+            events = matched,
             onRemove = { selected ->
                 leaveEventTargets = null
                 onLeaveEvents(targets, selected)

@@ -114,4 +114,38 @@ class GalleryModelsTest {
         val descending = sortedGroups(GroupMode.Camera, groups, descending = true, events = emptyList())
         assertEquals(listOf("上海", "北京", "未知相机"), descending.map { it.first })
     }
+
+    @Test
+    fun duplicateEventNamesGetDistinctGroupKeys() {
+        val lookup = EventLookup(
+            listOf(
+                EventEntity(
+                    id = 9,
+                    name = "无人生还",
+                    kind = "show",
+                    startedOn = "2023-09-29",
+                ),
+                EventEntity(
+                    id = 60,
+                    name = "无人生还",
+                    kind = "show",
+                    startedOn = "2026-08-21",
+                ),
+            ),
+        )
+
+        assertEquals(
+            setOf("无人生还 · 2023-09-29", "无人生还 · 2026-08-21"),
+            lookup.eventsByKey.keys,
+        )
+    }
+
+    @Test
+    fun uniqueEventNameKeepsOldGroupKey() {
+        val lookup = EventLookup(
+            listOf(EventEntity(id = 9, name = "雷雨", kind = "show")),
+        )
+
+        assertEquals(setOf("雷雨"), lookup.eventsByKey.keys)
+    }
 }

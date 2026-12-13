@@ -45,6 +45,7 @@ import io.github.shaoxianshi.gallery.core.data.settings.ActionContext
 import io.github.shaoxianshi.gallery.core.data.settings.NavigationConfig
 import io.github.shaoxianshi.gallery.core.data.settings.UiAction
 import io.github.shaoxianshi.gallery.ui.dialogs.ExternalOpenDialog
+import io.github.shaoxianshi.gallery.ui.gallery.EventLookup
 import io.github.shaoxianshi.gallery.ui.gallery.GroupLayout
 import io.github.shaoxianshi.gallery.ui.gallery.GroupMode
 import io.github.shaoxianshi.gallery.ui.gallery.isUnknownGroupKey
@@ -125,13 +126,12 @@ internal fun PhotosTopBar(
         else -> visiblePhotos.isNotEmpty() && visiblePhotos.any { it.relPath !in selected }
     }
 
+    val eventLookup = remember(events) { EventLookup(events) }
     val selectedGroupKey = selectedGroups.singleOrNull()
     val selectedGroupEvent = selectedGroupKey?.let { key ->
-        events.firstOrNull { it.name == key }
+        eventLookup.eventsByKey[key]
     }
-    val selectedGroupMovieEvent = selectedGroupKey?.let { key ->
-        events.firstOrNull { it.name == key && it.kind == "movie" }
-    }
+    val selectedGroupMovieEvent = selectedGroupEvent?.takeIf { it.kind == "movie" }
     val singlePhoto = selectedPhotos.singleOrNull()
     val singlePhotoMovieEvent = singlePhoto?.let { photo ->
         events.firstOrNull {
@@ -140,7 +140,7 @@ internal fun PhotosTopBar(
     }
     val openedEvent = openedGroup
         ?.takeIf { it.first == GroupMode.Event }
-        ?.let { (_, key) -> events.firstOrNull { it.name == key } }
+        ?.let { (_, key) -> eventLookup.eventsByKey[key] }
     val externalFolder = when (actionContext) {
         ActionContext.GroupInnerUnselected ->
             openedGroup?.takeIf { it.first == GroupMode.Folder }?.second

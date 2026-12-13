@@ -53,7 +53,7 @@ internal fun filterPhotos(
                 ) &&
             (
                 filter.eventFilterName == null ||
-                    photoMatchesEventName(photo, filter.eventFilterName)
+                    lookup.matchesGroupKey(photo, filter.eventFilterName)
                 ) &&
             (
                 filter.eventKindFilter == null ||
@@ -157,7 +157,7 @@ internal fun buildPhotoGroups(
         GroupMode.EventGameStatus -> multiGroup { eventFieldKeysOf(it, "status", lookup) }
         GroupMode.None -> emptyList()
     }
-    return sortedGroups(groupMode, raw, sortDescending, lookup.eventsByName)
+    return sortedGroups(groupMode, raw, sortDescending, lookup.eventsByKey)
 }
 
 /** 照片网格的快速滚动条标签：无分组时按照片日期，分组时按分区标题 + 组内照片日期。 */
@@ -194,12 +194,12 @@ internal fun buildScrubberLabels(
 internal fun buildGroupScrubberLabels(
     groups: List<Pair<String, List<ScannedPhoto>>>,
     groupMode: GroupMode,
-    eventsByName: Map<String, EventEntity>,
+    eventsByKey: Map<String, EventEntity>,
 ): List<ScrubberLabel?> {
     return groups.map { (title, _) ->
         when (groupMode) {
             GroupMode.Date -> dateGroupScrubberLabel(title)
-            GroupMode.Event -> eventsByName[title]?.startedOn
+            GroupMode.Event -> eventsByKey[title]?.startedOn
                 ?.let { runCatching { LocalDate.parse(it) }.getOrNull() }
                 ?.let { ScrubberLabel(it.year, it.monthValue) }
             else -> null

@@ -555,6 +555,10 @@ fun GalleryApp() {
             .distinct()
             .sorted()
     }
+    // 事件分组 key 可能与事件名不同（同名事件用城市/日期区分），
+    // 这里统一从 key 反查事件。
+    val eventLookup = remember(events) { EventLookup(events) }
+    fun eventForGroupKey(key: String): EventEntity? = eventLookup.eventsByKey[key]
 
     fun currentEventTargets(): List<ScannedPhoto> = when {
         assignEventRequest != null -> assignEventRequest.orEmpty()
@@ -621,7 +625,7 @@ fun GalleryApp() {
 
     fun eventNameForGroup(mode: GroupMode, key: String): String {
         return if (mode == GroupMode.Event) {
-            key
+            eventForGroupKey(key)?.name ?: key
         } else {
             key.ifBlank { resources.getString(R.string.folders_root) }
         }
@@ -629,7 +633,11 @@ fun GalleryApp() {
 
     fun editEventForGroup(mode: GroupMode, key: String) {
         val name = eventNameForGroup(mode, key)
-        val existing = events.firstOrNull { it.name == name }
+        val existing = if (mode == GroupMode.Event) {
+            eventForGroupKey(key)
+        } else {
+            events.firstOrNull { it.name == name }
+        }
         if (existing != null) {
             editingEvent = existing
         } else {
@@ -655,13 +663,12 @@ fun GalleryApp() {
 
     fun clearEventCoverForGroup(mode: GroupMode, key: String) {
         if (mode != GroupMode.Event) return
-        val event = events.firstOrNull { it.name == key } ?: return
+        val event = eventForGroupKey(key) ?: return
         eventActions.clearCover(event)
     }
 
     fun setCoverForGroup(mode: GroupMode, key: String) {
-        val name = eventNameForGroup(mode, key)
-        val event = events.firstOrNull { it.name == name }
+        val event = eventForGroupKey(key)
         if (event == null) {
             toast(R.string.event_cover_need_event)
             return

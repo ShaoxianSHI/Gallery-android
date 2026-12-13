@@ -301,9 +301,10 @@ internal fun PhotoViewer(
 
                     else -> ViewerInfoPage(
                         photo = current,
-                        events = events.filter { event ->
-                            event.id in current.eventIds ||
-                                event.name == current.eventName
+                        events = if (current.eventIds.isNotEmpty()) {
+                            events.filter { it.id in current.eventIds }
+                        } else {
+                            events.filter { it.name == current.eventName }
                         }.distinctBy { it.id },
                     )
                 }

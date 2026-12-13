@@ -235,11 +235,40 @@ internal fun splitMultiValue(raw: String): List<String> {
  * 并且每个事件的 `fieldsJson` 只解析一次，避免 `O(照片 × 事件)` 的 JSON 解析。
  */
 internal class EventLookup(events: List<EventEntity>) {
-    val eventsByName: Map<String, EventEntity> = events.associateBy { it.name }
     private val byId: Map<Long, EventEntity> = events.associateBy { it.id }
+    private val eventsByNameAll: Map<String, List<EventEntity>> = events.groupBy { it.name }
     // 只在真正读取事件字段时才解析 JSON；只按名称/类型分组时完全不碰 fieldsJson。
     private val draftsById: Map<Long, EventDraft> by lazy {
         byId.values.associate { it.id to EventDraft.fromEntity(it) }
+    }
+
+    /**
+     * 分组 key。事件名唯一时继续用事件名，保持旧界面和存档兼容；
+     * 同名事件用「名称 · 城市/目的地/场馆 · 日期」区分，仍冲突再加事件 id。
+     */
+    val eventsByKey: Map<String, EventEntity>
+    private val keyById: Map<Long, String>
+
+    init {
+        val duplicateNames = eventsByNameAll.filterValues { it.size > 1 }.keys
+        val keys = LinkedHashMap<String, EventEntity>(events.size)
+        val ids = HashMap<Long, String>(events.size)
+        events.sortedBy { it.desktopId ?: it.id }.forEach { event ->
+            val base = if (event.name in duplicateNames) {
+                disambiguatedEventKey(event)
+            } else {
+                event.name.ifBlank { "#${event.desktopId ?: event.id}" }
+            }
+            var key = base
+            if (keys.containsKey(key)) {
+                key = "$base · #${event.desktopId ?: event.id}"
+            }
+            while (keys.containsKey(key)) key += "·"
+            keys[key] = event
+            ids[event.id] = key
+        }
+        eventsByKey = keys
+        keyById = ids
     }
 
     val isEmpty: Boolean get() = byId.isEmpty()
@@ -251,8 +280,41 @@ internal class EventLookup(events: List<EventEntity>) {
         if (eventIds.isNotEmpty()) {
             return eventIds.mapNotNull { byId[it] }.distinctBy { it.id }
         }
+        // 没有 id 绑定、只有名称时，同名事件都算匹配；后续再靠 key 分流。
         val name = eventName?.takeIf { it.isNotBlank() } ?: return emptyList()
-        return listOfNotNull(eventsByName[name])
+        return eventsByNameAll[name].orEmpty()
+    }
+
+    /** 这张照片在事件分组里的 key 列表。 */
+    fun groupKeysFor(photo: ScannedPhoto, kind: EventKind?): List<String> {
+        val keys = entitiesFor(photo)
+            .filter { kind == null || EventKind.fromId(it.kind) == kind }
+            .mapNotNull { keyById[it.id] }
+            .distinct()
+        return if (kind == null) keys.ifEmpty { listOf(UNASSIGNED_EVENT) } else keys
+    }
+
+    /** 打开某个事件分组时，按照片实际绑定的事件 id / 名称匹配。 */
+    fun matchesGroupKey(photo: ScannedPhoto, key: String): Boolean {
+        if (key == UNASSIGNED_EVENT) return eventNamesOf(photo).isEmpty()
+        val entities = entitiesFor(photo)
+        if (entities.any { keyById[it.id] == key }) return true
+        // 兼容旧存档：旧版本把事件名直接当 key。
+        return key !in eventsByKey && entities.any { it.name == key }
+    }
+
+    private fun disambiguatedEventKey(event: EventEntity): String {
+        val draft = EventDraft.fromEntity(event)
+        val place = draft.field("city")
+            .ifBlank { draft.field("destination") }
+            .ifBlank { draft.field("venue") }
+            .trim()
+        val date = event.startedOn?.trim().orEmpty()
+        val extras = listOf(place, date).filter { it.isNotBlank() }
+        if (extras.isEmpty()) {
+            return "${event.name} · #${event.desktopId ?: event.id}"
+        }
+        return listOf(event.name, *extras.toTypedArray()).joinToString(" · ")
     }
 
     fun fieldValues(events: List<EventEntity>, field: String): List<String> {
@@ -298,21 +360,7 @@ internal fun eventGroupKeysOf(
     photo: ScannedPhoto,
     kind: EventKind?,
     lookup: EventLookup,
-): List<String> {
-    if (kind == null) return eventGroupKeysOf(photo)
-    return lookup.entitiesFor(photo)
-        .filter { EventKind.fromId(it.kind) == kind }
-        .map { it.name }
-        .distinct()
-}
-
-internal fun photoMatchesEventName(photo: ScannedPhoto, name: String): Boolean {
-    return if (name == UNASSIGNED_EVENT) {
-        eventNamesOf(photo).isEmpty()
-    } else {
-        eventNamesOf(photo).any { it == name }
-    }
-}
+): List<String> = lookup.groupKeysFor(photo, kind)
 
 internal fun photoHasEvent(photo: ScannedPhoto): Boolean {
     return photo.eventIds.isNotEmpty() || !photo.eventName.isNullOrBlank()
@@ -385,7 +433,7 @@ internal fun photoMatchesGroup(
 ): Boolean {
     if (mode == GroupMode.None) return true
     if (mode == GroupMode.Date) return dateGroupKeyMatches(photo.localDate(), key)
-    if (mode == GroupMode.Event) return photoMatchesEventName(photo, key)
+    if (mode == GroupMode.Event) return lookup.matchesGroupKey(photo, key)
     val field = mode.eventFieldId
     if (field != null && !lookup.isEmpty) {
         return eventFieldKeysOf(photo, field, lookup).contains(key)
@@ -442,7 +490,7 @@ internal fun sortedGroups(
     descending: Boolean,
     events: List<EventEntity>,
 ): List<Pair<String, List<ScannedPhoto>>> =
-    sortedGroups(mode, groups, descending, events.associateBy { it.name })
+    sortedGroups(mode, groups, descending, EventLookup(events).eventsByKey)
 
 internal fun sortedGroups(
     mode: GroupMode,
