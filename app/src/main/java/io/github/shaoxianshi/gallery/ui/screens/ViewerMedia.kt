@@ -1,6 +1,9 @@
 package io.github.shaoxianshi.gallery.ui.screens
 
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animate
+import androidx.compose.animation.core.calculateTargetValue
+import androidx.compose.animation.core.exponentialDecay
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.awaitEachGesture
@@ -26,7 +29,12 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChange
+import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import coil3.ImageLoader
 import coil3.compose.AsyncImage
@@ -35,6 +43,7 @@ import com.davemorrissey.labs.subscaleview.SubsamplingScaleImageView
 import io.github.shaoxianshi.gallery.core.data.saf.ScannedPhoto
 import kotlinx.coroutines.Job
 import kotlin.math.abs
+import kotlin.math.min
 import kotlinx.coroutines.launch
 
 
@@ -95,35 +104,111 @@ internal fun ZoomableImage(
     imageLoader: ImageLoader,
     onDismiss: (() -> Unit)? = null,
     onTap: (() -> Unit)? = null,
+    onSwipeToPrevious: (() -> Unit)? = null,
+    onSwipeToNext: (() -> Unit)? = null,
+    onSwipeToInfo: (() -> Unit)? = null,
 ) {
     val scope = rememberCoroutineScope()
+    val density = LocalDensity.current
     var settleJob by remember(photo.uri) { mutableStateOf<Job?>(null) }
+    var flingJob by remember(photo.uri) { mutableStateOf<Job?>(null) }
     var scale by remember(photo.uri) { mutableFloatStateOf(1f) }
     var offset by remember(photo.uri) { mutableStateOf(Offset.Zero) }
     var dragY by remember(photo.uri) { mutableFloatStateOf(0f) }
+    var viewport by remember(photo.uri) { mutableStateOf(IntSize.Zero) }
+
+    fun maxOffsetFor(currentScale: Float): Offset {
+        val viewWidth = viewport.width.toFloat()
+        val viewHeight = viewport.height.toFloat()
+        if (viewWidth <= 0f || viewHeight <= 0f) return Offset.Zero
+        val photoWidth = photo.width?.toFloat()
+        val photoHeight = photo.height?.toFloat()
+        if (photoWidth == null || photoHeight == null || photoWidth <= 0f || photoHeight <= 0f) {
+            return Offset(
+                x = ((currentScale - 1f) * viewWidth / 2f).coerceAtLeast(0f),
+                y = ((currentScale - 1f) * viewHeight / 2f).coerceAtLeast(0f),
+            )
+        }
+        val fit = min(viewWidth / photoWidth, viewHeight / photoHeight)
+        val contentWidth = photoWidth * fit * currentScale
+        val contentHeight = photoHeight * fit * currentScale
+        return Offset(
+            x = ((contentWidth - viewWidth) / 2f).coerceAtLeast(0f),
+            y = ((contentHeight - viewHeight) / 2f).coerceAtLeast(0f),
+        )
+    }
+
+    fun clampOffset(value: Offset, currentScale: Float = scale): Offset {
+        val max = maxOffsetFor(currentScale)
+        return Offset(
+            x = value.x.coerceIn(-max.x, max.x),
+            y = value.y.coerceIn(-max.y, max.y),
+        )
+    }
+
+    fun startFling(velocity: Offset) {
+        if (scale <= 1f) return
+        val max = maxOffsetFor(scale)
+        if (max.x <= 0f && max.y <= 0f) return
+        val decay = exponentialDecay<Float>(frictionMultiplier = 2.2f)
+        val target = clampOffset(
+            Offset(
+                x = decay.calculateTargetValue(offset.x, velocity.x),
+                y = decay.calculateTargetValue(offset.y, velocity.y),
+            ),
+        )
+        if (abs(target.x - offset.x) < 0.5f && abs(target.y - offset.y) < 0.5f) return
+        val start = offset
+        flingJob?.cancel()
+        flingJob = scope.launch {
+            animate(
+                initialValue = 0f,
+                targetValue = 1f,
+                animationSpec = tween(durationMillis = 320, easing = FastOutSlowInEasing),
+            ) { fraction, _ ->
+                offset = Offset(
+                    x = start.x + (target.x - start.x) * fraction,
+                    y = start.y + (target.y - start.y) * fraction,
+                )
+            }
+        }
+    }
+
+    val edgeThresholdPx = with(density) { 72.dp.toPx() }
     Box(
         modifier = Modifier
             .fillMaxSize()
+            .onSizeChanged { viewport = it }
             .pointerInput(photo.uri) {
                 awaitEachGesture {
-                    awaitFirstDown(requireUnconsumed = false)
+                    flingJob?.cancel()
+                    val down = awaitFirstDown(requireUnconsumed = false)
+                    val velocityTracker = VelocityTracker()
+                    velocityTracker.addPosition(down.uptimeMillis, down.position)
                     var axis = 0 // 0 未定，1 横向（交给 Pager），2 纵向
                     var ownsDismiss = false
                     var pinchSeen = false
                     var totalX = 0f
                     var totalY = 0f
+                    var edgePullX = 0f
+                    var edgePullY = 0f
+                    var edgeHandled = false
                     do {
                         val event = awaitPointerEvent()
                         if (event.changes.none { it.pressed }) break
+                        event.changes.forEach { change ->
+                            velocityTracker.addPosition(change.uptimeMillis, change.position)
+                        }
                         val zoom = event.calculateZoom()
                         val pan = event.calculatePan()
                         if (event.changes.count { it.pressed } >= 2 || zoom != 1f) {
                             pinchSeen = true
+                            flingJob?.cancel()
                             scale = (scale * zoom).coerceIn(1f, 5f)
-                            if (scale > 1f) {
-                                offset += pan
+                            offset = if (scale > 1f) {
+                                clampOffset(offset + pan, scale)
                             } else {
-                                offset = Offset.Zero
+                                Offset.Zero
                             }
                             event.changes.forEach { change ->
                                 if (change.position != change.previousPosition) {
@@ -133,8 +218,45 @@ internal fun ZoomableImage(
                             continue
                         }
                         if (scale > 1f) {
-                            // 放大后单指拖动是平移；消费掉，避免翻页或切信息页。
-                            offset += pan
+                            // 放大后单指拖动是平移；到边界后继续拖，交给横向 Pager
+                            // 或纵向 Pager（上滑信息 / 下滑关闭）。
+                            val max = maxOffsetFor(scale)
+                            val atLeft = offset.x <= -max.x + 0.5f
+                            val atRight = offset.x >= max.x - 0.5f
+                            val atTop = max.y <= 0.5f || offset.y >= max.y - 0.5f
+                            val atBottom = max.y <= 0.5f || offset.y <= -max.y + 0.5f
+                            edgePullX = when {
+                                pan.x > 0f && atRight -> edgePullX + pan.x
+                                pan.x < 0f && atLeft -> edgePullX + pan.x
+                                pan.x != 0f -> 0f
+                                else -> edgePullX
+                            }
+                            edgePullY = when {
+                                pan.y > 0f && atTop -> edgePullY + pan.y
+                                pan.y < 0f && atBottom -> edgePullY + pan.y
+                                pan.y != 0f -> 0f
+                                else -> edgePullY
+                            }
+                            offset = clampOffset(offset + pan, scale)
+                            if (!edgeHandled) {
+                                if (abs(edgePullX) >= abs(edgePullY) &&
+                                    abs(edgePullX) >= edgeThresholdPx
+                                ) {
+                                    edgeHandled = true
+                                    if (edgePullX > 0f) {
+                                        onSwipeToPrevious?.invoke()
+                                    } else {
+                                        onSwipeToNext?.invoke()
+                                    }
+                                } else if (abs(edgePullY) >= edgeThresholdPx) {
+                                    edgeHandled = true
+                                    if (edgePullY > 0f) {
+                                        onDismiss?.invoke()
+                                    } else {
+                                        onSwipeToInfo?.invoke()
+                                    }
+                                }
+                            }
                             event.changes.forEach { change ->
                                 if (change.position != change.previousPosition) {
                                     change.consume()
@@ -182,6 +304,9 @@ internal fun ZoomableImage(
                                 ) { value, _ -> dragY = value }
                             }
                         }
+                    } else if (scale > 1f && !pinchSeen && !edgeHandled) {
+                        val velocity = velocityTracker.calculateVelocity()
+                        startFling(Offset(velocity.x, velocity.y))
                     }
                 }
             }
@@ -189,11 +314,13 @@ internal fun ZoomableImage(
                 detectTapGestures(
                     onTap = { onTap?.invoke() },
                     onDoubleTap = {
+                        flingJob?.cancel()
                         if (scale > 1f) {
                             scale = 1f
                             offset = Offset.Zero
                         } else {
                             scale = 2.5f
+                            offset = Offset.Zero
                         }
                     },
                 )

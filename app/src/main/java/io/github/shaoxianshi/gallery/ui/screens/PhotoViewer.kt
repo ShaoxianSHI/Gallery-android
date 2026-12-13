@@ -177,6 +177,35 @@ internal fun PhotoViewer(
                                     imageLoader = imageLoader,
                                     onDismiss = onDismiss,
                                     onTap = { showChrome = !showChrome },
+                                    onSwipeToPrevious = if (photoPage > 0) {
+                                        {
+                                            if (!pagerState.isScrollInProgress) {
+                                                scope.launch {
+                                                    pagerState.animateScrollToPage(photoPage - 1)
+                                                }
+                                            }
+                                        }
+                                    } else {
+                                        null
+                                    },
+                                    onSwipeToNext = if (photoPage < photos.lastIndex) {
+                                        {
+                                            if (!pagerState.isScrollInProgress) {
+                                                scope.launch {
+                                                    pagerState.animateScrollToPage(photoPage + 1)
+                                                }
+                                            }
+                                        }
+                                    } else {
+                                        null
+                                    },
+                                    onSwipeToInfo = {
+                                        if (!verticalPager.isScrollInProgress) {
+                                            scope.launch {
+                                                verticalPager.animateScrollToPage(VIEWER_INFO_PAGE)
+                                            }
+                                        }
+                                    },
                                 )
                             }
                         }
