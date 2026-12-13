@@ -167,19 +167,28 @@ internal fun PhotosTopBar(
         ActionContext.GroupInnerUnselected -> openedGroup?.second
         else -> null
     }
-    // 旅行事件本身不是“地点分组”，但事件里的 destination 就是地图目标；
-    // 多个地点只取第一个。
-    val tripEvent = when (actionContext) {
+    // 旅行 / 演出事件本身不是“地点分组”，但它们的事件字段就是地图目标：
+    // 旅行取第一个目的地，演出取“城市 + 场馆”。
+    val mapEvent = when (actionContext) {
         ActionContext.GroupSelected ->
-            selectedGroupEvent?.takeIf { it.kind == "trip" }
+            selectedGroupEvent?.takeIf { it.kind == "trip" || it.kind == "show" }
                 ?.takeIf { selectedGroups.size == 1 }
         ActionContext.GroupInnerUnselected ->
-            openedEvent?.takeIf { it.kind == "trip" }
+            openedEvent?.takeIf { it.kind == "trip" || it.kind == "show" }
         else -> null
     }
-    val tripLabel = tripEvent?.let { event ->
-        splitMultiValue(EventDraft.fromEntity(event).field("destination")).firstOrNull()
-            ?: event.name.takeIf { it.isNotBlank() }
+    val mapEventLabel = mapEvent?.let { event ->
+        val draft = EventDraft.fromEntity(event)
+        when (event.kind) {
+            "trip" -> splitMultiValue(draft.field("destination")).firstOrNull()
+                ?: event.name.takeIf { it.isNotBlank() }
+            "show" -> listOf(draft.field("city"), draft.field("venue"))
+                .map { it.trim() }
+                .filter { it.isNotEmpty() }
+                .joinToString(" ")
+                .takeIf { it.isNotBlank() }
+            else -> null
+        }
     }
     val mapTarget = when {
         mapGroupMode != null -> {
@@ -198,8 +207,8 @@ internal fun PhotosTopBar(
                 )
             }
         }
-        tripEvent != null -> {
-            val label = tripLabel
+        mapEvent != null -> {
+            val label = mapEventLabel
             if (label.isNullOrBlank()) {
                 null
             } else {
