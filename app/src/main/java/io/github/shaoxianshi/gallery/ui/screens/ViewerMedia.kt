@@ -41,6 +41,7 @@ import coil3.compose.AsyncImage
 import com.davemorrissey.labs.subscaleview.ImageSource
 import com.davemorrissey.labs.subscaleview.SubsamplingScaleImageView
 import io.github.shaoxianshi.gallery.core.data.saf.ScannedPhoto
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlin.math.abs
 import kotlin.math.min
@@ -146,7 +147,7 @@ internal fun ZoomableImage(
         )
     }
 
-    fun startFling(velocity: Offset) {
+    fun startFling(velocity: Offset, flingScope: CoroutineScope) {
         if (scale <= 1f) return
         val max = maxOffsetFor(scale)
         if (max.x <= 0f && max.y <= 0f) return
@@ -160,7 +161,7 @@ internal fun ZoomableImage(
         if (abs(target.x - offset.x) < 0.5f && abs(target.y - offset.y) < 0.5f) return
         val start = offset
         flingJob?.cancel()
-        flingJob = scope.launch {
+        flingJob = flingScope.launch {
             animate(
                 initialValue = 0f,
                 targetValue = 1f,
@@ -181,7 +182,6 @@ internal fun ZoomableImage(
             .onSizeChanged { viewport = it }
             .pointerInput(photo.uri) {
                 awaitEachGesture {
-                    flingJob?.cancel()
                     val down = awaitFirstDown(requireUnconsumed = false)
                     val velocityTracker = VelocityTracker()
                     velocityTracker.addPosition(down.uptimeMillis, down.position)
@@ -220,6 +220,9 @@ internal fun ZoomableImage(
                         if (scale > 1f) {
                             // 放大后单指拖动是平移；到边界后继续拖，交给横向 Pager
                             // 或纵向 Pager（上滑信息 / 下滑关闭）。
+                            // 只有真正开始拖才取消惯性：在 awaitEachGesture 开头取消
+                            // 会被写 flingJob 状态触发的空手势立刻取消掉。
+                            flingJob?.cancel()
                             val max = maxOffsetFor(scale)
                             val atLeft = offset.x <= -max.x + 0.5f
                             val atRight = offset.x >= max.x - 0.5f
@@ -306,7 +309,7 @@ internal fun ZoomableImage(
                         }
                     } else if (scale > 1f && !pinchSeen && !edgeHandled) {
                         val velocity = velocityTracker.calculateVelocity()
-                        startFling(Offset(velocity.x, velocity.y))
+                        startFling(Offset(velocity.x, velocity.y), scope)
                     }
                 }
             }
