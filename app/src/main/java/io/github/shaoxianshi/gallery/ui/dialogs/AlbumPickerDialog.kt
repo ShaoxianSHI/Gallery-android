@@ -1,17 +1,11 @@
 package io.github.shaoxianshi.gallery.ui.dialogs
 
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Folder
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
-import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.unit.dp
 import io.github.shaoxianshi.gallery.R
 
 /** 复制/移动照片时选择目标相册。照片页、日历页和大图共用。 */
@@ -22,30 +16,22 @@ internal fun AlbumPickerDialog(
     onPick: (String) -> Unit,
     onDismiss: () -> Unit,
 ) {
-    AlertDialog(
+    GalleryAlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text(title) },
-        text = {
-            Column(
-                modifier = Modifier
-                    .heightIn(max = 360.dp)
-                    .verticalScroll(rememberScrollState()),
-            ) {
-                albumOptions.forEach { folder ->
-                    TextButton(
-                        onClick = { onPick(folder) },
-                        modifier = Modifier.fillMaxWidth(),
-                    ) {
-                        Text(folder.ifBlank { stringResource(R.string.folders_root) })
-                    }
-                }
-            }
-        },
-        confirmButton = {},
-        dismissButton = {
-            TextButton(onClick = onDismiss) {
-                Text(stringResource(R.string.cancel))
-            }
-        },
-    )
+        title = title,
+    ) {
+        albumOptions.forEach { folder ->
+            DialogRow(
+                title = folder.ifBlank { stringResource(R.string.folders_root) },
+                leading = {
+                    Icon(
+                        imageVector = Icons.Default.Folder,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary,
+                    )
+                },
+                onClick = { onPick(folder) },
+            )
+        }
+    }
 }

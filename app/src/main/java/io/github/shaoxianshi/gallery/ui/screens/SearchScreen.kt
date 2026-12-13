@@ -26,7 +26,6 @@ import androidx.compose.material.icons.filled.DeleteSweep
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.FilterList
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
@@ -63,6 +62,8 @@ import io.github.shaoxianshi.gallery.core.data.saf.ScannedPhoto
 import io.github.shaoxianshi.gallery.core.data.settings.AppSettings
 import io.github.shaoxianshi.gallery.core.search.PhotoSearch
 import io.github.shaoxianshi.gallery.ui.components.PhotoTile
+import io.github.shaoxianshi.gallery.ui.dialogs.DialogCloseButton
+import io.github.shaoxianshi.gallery.ui.dialogs.GalleryAlertDialog
 import io.github.shaoxianshi.gallery.ui.search.SearchFacet
 import io.github.shaoxianshi.gallery.ui.search.SearchFacetSection
 import io.github.shaoxianshi.gallery.ui.search.buildSearchFacetSections
@@ -317,16 +318,17 @@ fun SearchScreen(
     }
 
     if (showHelp) {
-        AlertDialog(
+        GalleryAlertDialog(
             onDismissRequest = { showHelp = false },
-            title = { Text(stringResource(R.string.search_syntax_title)) },
-            text = { Text(stringResource(R.string.search_syntax_hint)) },
+            title = stringResource(R.string.search_syntax_title),
+            scrollable = false,
+            dismissButton = null,
             confirmButton = {
-                TextButton(onClick = { showHelp = false }) {
-                    Text(stringResource(R.string.settings_close))
-                }
+                DialogCloseButton(onClick = { showHelp = false })
             },
-        )
+        ) {
+            Text(stringResource(R.string.search_syntax_hint))
+        }
     }
 }
 

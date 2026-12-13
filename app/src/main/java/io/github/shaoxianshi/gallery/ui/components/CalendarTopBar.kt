@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Today
@@ -26,10 +27,12 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import io.github.shaoxianshi.gallery.R
+import io.github.shaoxianshi.gallery.core.data.calendar.CalendarLauncher
 import io.github.shaoxianshi.gallery.core.data.settings.ActionContext
 import io.github.shaoxianshi.gallery.core.data.settings.NavigationConfig
 import io.github.shaoxianshi.gallery.core.data.settings.UiAction
@@ -50,7 +53,12 @@ internal fun CalendarTopBar(
     onAction: (UiAction) -> Unit,
 ) {
     var moreOpen by remember { mutableStateOf(false) }
+    val localContext = LocalContext.current
     val context = if (hasSelection) ActionContext.GroupSelected else ActionContext.GroupUnselected
+    // 外部打开按钮显示真正会启动的那一款日历图标（Google / 系统）。
+    val calendarPackage = remember(config.calendarApp) {
+        CalendarLauncher.packageFor(localContext, config.calendarApp)
+    }
     val supported = if (hasSelection) SELECTION_ACTIONS else CALENDAR_ACTIONS
     val outside = config.actions(context).filter { action ->
         action in supported && config.placement(context, action) == "outside"
@@ -101,10 +109,18 @@ internal fun CalendarTopBar(
                             if (action == UiAction.SelectAll) onSelectAll() else onAction(action)
                         },
                     ) {
-                        Icon(
-                            imageVector = action.icon,
-                            contentDescription = calendarActionLabel(action, level),
-                        )
+                        if (action == UiAction.External) {
+                            PackageIcon(
+                                packageName = calendarPackage,
+                                fallback = Icons.Default.CalendarMonth,
+                                contentDescription = calendarActionLabel(action, level),
+                            )
+                        } else {
+                            Icon(
+                                imageVector = action.icon,
+                                contentDescription = calendarActionLabel(action, level),
+                            )
+                        }
                     }
                 }
             }
@@ -123,7 +139,17 @@ internal fun CalendarTopBar(
                         key(action) {
                             DropdownMenuItem(
                                 text = { Text(calendarActionLabel(action, level)) },
-                                leadingIcon = { Icon(action.icon, contentDescription = null) },
+                                leadingIcon = {
+                                    if (action == UiAction.External) {
+                                        PackageIcon(
+                                            packageName = calendarPackage,
+                                            fallback = Icons.Default.CalendarMonth,
+                                            contentDescription = null,
+                                        )
+                                    } else {
+                                        Icon(action.icon, contentDescription = null)
+                                    }
+                                },
                                 enabled = action != UiAction.SelectAll || selectAllEnabled,
                                 onClick = {
                                     moreOpen = false

@@ -1,7 +1,6 @@
 package io.github.shaoxianshi.gallery.ui.dialogs
 
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -25,18 +24,10 @@ internal fun PhotoRenameDialog(
     var input by remember(photo.uri) {
         mutableStateOf(photo.name.substringBeforeLast('.', photo.name))
     }
-    AlertDialog(
+    GalleryAlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text(stringResource(R.string.rename_title)) },
-        text = {
-            OutlinedTextField(
-                value = input,
-                onValueChange = { input = it },
-                singleLine = true,
-                modifier = Modifier.fillMaxWidth(),
-                label = { Text(stringResource(R.string.rename_hint)) },
-            )
-        },
+        title = stringResource(R.string.rename_title),
+        scrollable = false,
         confirmButton = {
             TextButton(
                 onClick = { onConfirm(input) },
@@ -45,10 +36,13 @@ internal fun PhotoRenameDialog(
                 Text(stringResource(R.string.rename_action))
             }
         },
-        dismissButton = {
-            TextButton(onClick = onDismiss) {
-                Text(stringResource(R.string.cancel))
-            }
-        },
-    )
+    ) {
+        OutlinedTextField(
+            value = input,
+            onValueChange = { input = it },
+            singleLine = true,
+            modifier = Modifier.fillMaxWidth(),
+            label = { Text(stringResource(R.string.rename_hint)) },
+        )
+    }
 }

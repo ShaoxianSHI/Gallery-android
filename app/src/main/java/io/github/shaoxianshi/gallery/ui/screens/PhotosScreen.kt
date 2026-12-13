@@ -36,14 +36,11 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.FolderOpen
 import androidx.compose.material.icons.filled.Place
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
 import androidx.compose.material3.InputChip
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -710,6 +707,8 @@ internal fun PhotosScreen(
             showGroupCards = showGroupCards,
             mosaic = mosaicEnabled,
             displayConfig = displayConfig,
+            movieSite = probe?.sharedConfig?.movieSite,
+            calendarExternal = calendarDayView,
             onBackToGroups = onBackToGroups,
             onOpenDrawer = onOpenDrawer,
             onEditEventGroups = onEditEventGroups,
@@ -1286,25 +1285,12 @@ internal fun PhotosScreen(
     }
 
     if (groupGridDialogOpen) {
-        AlertDialog(
-            onDismissRequest = { groupGridDialogOpen = false },
-            title = { Text(stringResource(R.string.action_group_columns)) },
-            text = {
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    listOf(2, 3, 4).forEach { columns ->
-                        FilterChip(
-                            selected = groupColumns == columns,
-                            onClick = { onGroupColumnsChange(columns) },
-                            label = { Text(columns.toString()) },
-                        )
-                    }
-                }
-            },
-            confirmButton = {
-                TextButton(onClick = { groupGridDialogOpen = false }) {
-                    Text(stringResource(R.string.settings_close))
-                }
-            },
+        GridColumnsDialog(
+            columns = groupColumns,
+            range = 2..4,
+            titleRes = R.string.action_group_columns,
+            onColumnsChange = onGroupColumnsChange,
+            onDismiss = { groupGridDialogOpen = false },
         )
     }
 

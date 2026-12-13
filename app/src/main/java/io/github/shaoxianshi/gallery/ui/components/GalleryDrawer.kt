@@ -27,14 +27,12 @@ import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Sort
 import androidx.compose.material.icons.filled.ViewAgenda
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalDrawerSheet
 import androidx.compose.material3.NavigationDrawerItem
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -46,6 +44,8 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import io.github.shaoxianshi.gallery.ui.dialogs.DialogCloseButton
+import io.github.shaoxianshi.gallery.ui.dialogs.GalleryAlertDialog
 import io.github.shaoxianshi.gallery.ui.gallery.GroupLayout
 
 
@@ -204,16 +204,17 @@ internal fun GalleryDrawer(
     }
 
     if (showAbout) {
-        AlertDialog(
+        GalleryAlertDialog(
             onDismissRequest = { showAbout = false },
-            title = { Text(stringResource(R.string.drawer_about)) },
-            text = { Text(stringResource(R.string.about_text, version)) },
+            title = stringResource(R.string.drawer_about),
+            scrollable = false,
+            dismissButton = null,
             confirmButton = {
-                TextButton(onClick = { showAbout = false }) {
-                    Text(stringResource(R.string.settings_close))
-                }
+                DialogCloseButton(onClick = { showAbout = false })
             },
-        )
+        ) {
+            Text(stringResource(R.string.about_text, version))
+        }
     }
 }
 

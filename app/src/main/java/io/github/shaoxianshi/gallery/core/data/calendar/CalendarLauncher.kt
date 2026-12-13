@@ -28,18 +28,29 @@ object CalendarLauncher {
         "com.vivo.calendar",
     )
 
+    /** 当前偏好实际会落到哪个日历包；一个都没装或都接不了这个日期时返回 null。 */
+    fun packageFor(context: Context, preferred: String): String? {
+        val uri = CalendarContract.CONTENT_URI.buildUpon()
+            .appendPath("time")
+            .appendPath("0")
+            .build()
+        return candidatePackages(preferred).firstOrNull { pkg ->
+            isInstalled(context, pkg) &&
+                runCatching {
+                    Intent(Intent.ACTION_VIEW, uri)
+                        .setPackage(pkg)
+                        .resolveActivity(context.packageManager) != null
+                }.getOrDefault(false)
+        }
+    }
+
     fun openAt(context: Context, millis: Long, preferred: String): Boolean {
         val uri = CalendarContract.CONTENT_URI.buildUpon()
             .appendPath("time")
             .appendPath(millis.toString())
             .build()
         val base = Intent(Intent.ACTION_VIEW, uri)
-        val packages = buildList {
-            if (preferred == GOOGLE) add(GOOGLE_PACKAGE)
-            addAll(SYSTEM_CALENDARS)
-            if (preferred != GOOGLE) add(GOOGLE_PACKAGE)
-        }.distinct()
-        packages.forEach { pkg ->
+        candidatePackages(preferred).forEach { pkg ->
             if (!isInstalled(context, pkg)) return@forEach
             val direct = Intent(base).setPackage(pkg)
             if (runCatching { context.startActivity(direct) }.isSuccess) return true
@@ -49,6 +60,12 @@ object CalendarLauncher {
             true
         }.getOrDefault(false)
     }
+
+    private fun candidatePackages(preferred: String): List<String> = buildList {
+        if (preferred == GOOGLE) add(GOOGLE_PACKAGE)
+        addAll(SYSTEM_CALENDARS)
+        if (preferred != GOOGLE) add(GOOGLE_PACKAGE)
+    }.distinct()
 
     private fun isInstalled(context: Context, pkg: String): Boolean {
         return runCatching {

@@ -17,7 +17,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.Delete
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -150,38 +149,11 @@ internal fun LeaveEventsDialog(
 ) {
     var selectedIds by remember { mutableStateOf<Set<Long>>(emptySet()) }
     val selected = events.filter { it.id in selectedIds }
-    AlertDialog(
+    GalleryAlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text(stringResource(R.string.event_leave)) },
-        text = {
-            Column(
-                modifier = Modifier
-                    .heightIn(max = 420.dp)
-                    .verticalScroll(rememberScrollState()),
-            ) {
-                if (events.isEmpty()) {
-                    Text(
-                        text = stringResource(R.string.event_none),
-                        modifier = Modifier.padding(8.dp),
-                    )
-                }
-                events.forEach { event ->
-                    EventRow(
-                        event = event,
-                        checked = event.id in selectedIds,
-                        showCheckbox = true,
-                        onDelete = null,
-                        onClick = {
-                            selectedIds = if (event.id in selectedIds) {
-                                selectedIds - event.id
-                            } else {
-                                selectedIds + event.id
-                            }
-                        },
-                    )
-                }
-            }
-        },
+        title = stringResource(R.string.event_leave),
+        scrollable = false,
+        dismissButton = null,
         confirmButton = {
             Row(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -198,7 +170,35 @@ internal fun LeaveEventsDialog(
                 }
             }
         },
-    )
+    ) {
+        Column(
+            modifier = Modifier
+                .heightIn(max = 420.dp)
+                .verticalScroll(rememberScrollState()),
+        ) {
+            if (events.isEmpty()) {
+                Text(
+                    text = stringResource(R.string.event_none),
+                    modifier = Modifier.padding(8.dp),
+                )
+            }
+            events.forEach { event ->
+                EventRow(
+                    event = event,
+                    checked = event.id in selectedIds,
+                    showCheckbox = true,
+                    onDelete = null,
+                    onClick = {
+                        selectedIds = if (event.id in selectedIds) {
+                            selectedIds - event.id
+                        } else {
+                            selectedIds + event.id
+                        }
+                    },
+                )
+            }
+        }
+    }
 }
 
 /**
@@ -224,112 +224,32 @@ private fun EventPickerDialog(
     var selectedIds by remember { mutableStateOf<Set<Long>>(emptySet()) }
     val selectedEvents = events.filter { it.id in selectedIds }
 
-    AlertDialog(
+    GalleryAlertDialog(
         onDismissRequest = onDismiss,
-        title = {
+        titleContent = {
             val kind = selectedKind
             if (kind == null) {
-                Text(title)
+                GalleryDialogTitle(title)
             } else {
-                Row(verticalAlignment = Alignment.CenterVertically) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
                     IconButton(onClick = { selectedKind = null }) {
                         Icon(
                             imageVector = Icons.AutoMirrored.Filled.ArrowBack,
                             contentDescription = stringResource(R.string.event_back),
                         )
                     }
-                    Text(stringResource(kind.label))
-                }
-            }
-        },
-        text = {
-            Column(
-                modifier = Modifier
-                    .heightIn(max = 420.dp)
-                    .verticalScroll(rememberScrollState()),
-            ) {
-                val kind = selectedKind
-                if (kind == null) {
                     Text(
-                        text = stringResource(R.string.event_kind_choose),
-                        style = MaterialTheme.typography.labelLarge,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                        text = stringResource(kind.label),
+                        style = MaterialTheme.typography.headlineSmall,
                     )
-                    EventKind.entries.forEach { entry ->
-                        val count = events.count { EventKind.fromId(it.kind) == entry }
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(12.dp))
-                                .clickable { selectedKind = entry }
-                                .padding(horizontal = 8.dp, vertical = 10.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Icon(
-                                imageVector = eventKindIcon(entry),
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.size(24.dp),
-                            )
-                            Spacer(Modifier.width(12.dp))
-                            Text(
-                                text = stringResource(entry.label),
-                                style = MaterialTheme.typography.titleMedium,
-                                modifier = Modifier.weight(1f),
-                            )
-                            Text(
-                                text = count.toString(),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                            Spacer(Modifier.width(4.dp))
-                            Icon(
-                                imageVector = Icons.Default.ChevronRight,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
-                    }
-                } else {
-                    val filtered = events.filter { EventKind.fromId(it.kind) == kind }
-                    if (filtered.isEmpty()) {
-                        Text(
-                            text = stringResource(R.string.event_none),
-                            modifier = Modifier.padding(8.dp),
-                        )
-                    }
-                    filtered.forEach { event ->
-                        EventRow(
-                            event = event,
-                            checked = event.id in selectedIds,
-                            showCheckbox = multiSelect,
-                            onDelete = onDelete?.let { delete -> { delete(event) } },
-                            onClick = {
-                                if (multiSelect) {
-                                    selectedIds = if (event.id in selectedIds) {
-                                        selectedIds - event.id
-                                    } else {
-                                        selectedIds + event.id
-                                    }
-                                } else {
-                                    onPick?.invoke(event)
-                                }
-                            },
-                        )
-                    }
-                    if (onNewEvent != null) {
-                        HorizontalDivider(modifier = Modifier.padding(vertical = 6.dp))
-                        TextButton(
-                            onClick = { onNewEvent(kind) },
-                            modifier = Modifier.fillMaxWidth(),
-                        ) {
-                            Text(stringResource(R.string.event_new_title))
-                        }
-                    }
                 }
             }
         },
+        scrollable = false,
+        dismissButton = null,
         confirmButton = {
             Row(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -348,8 +268,95 @@ private fun EventPickerDialog(
                 }
             }
         },
-    )
-}
+    ) {
+        Column(
+            modifier = Modifier
+                .heightIn(max = 420.dp)
+                .verticalScroll(rememberScrollState()),
+        ) {
+            val kind = selectedKind
+            if (kind == null) {
+                Text(
+                    text = stringResource(R.string.event_kind_choose),
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                )
+                EventKind.entries.forEach { entry ->
+                    val count = events.count { EventKind.fromId(it.kind) == entry }
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(12.dp))
+                            .clickable { selectedKind = entry }
+                            .padding(horizontal = 8.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Icon(
+                            imageVector = eventKindIcon(entry),
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(24.dp),
+                        )
+                        Spacer(Modifier.width(12.dp))
+                        Text(
+                            text = stringResource(entry.label),
+                            style = MaterialTheme.typography.bodyLarge,
+                            modifier = Modifier.weight(1f),
+                        )
+                        Text(
+                            text = count.toString(),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        Spacer(Modifier.width(4.dp))
+                        Icon(
+                            imageVector = Icons.Default.ChevronRight,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+            } else {
+                val filtered = events.filter { EventKind.fromId(it.kind) == kind }
+                if (filtered.isEmpty()) {
+                    Text(
+                        text = stringResource(R.string.event_none),
+                        modifier = Modifier.padding(8.dp),
+                    )
+                }
+                filtered.forEach { event ->
+                    EventRow(
+                        event = event,
+                        checked = event.id in selectedIds,
+                        showCheckbox = multiSelect,
+                        onDelete = onDelete?.let { delete -> { delete(event) } },
+                        onClick = {
+                            if (multiSelect) {
+                                selectedIds = if (event.id in selectedIds) {
+                                    selectedIds - event.id
+                                } else {
+                                    selectedIds + event.id
+                                }
+                            } else {
+                                onPick?.invoke(event)
+                            }
+                        },
+                    )
+                }
+                if (onNewEvent != null) {
+                    HorizontalDivider(modifier = Modifier.padding(vertical = 6.dp))
+                    TextButton(
+                        onClick = { onNewEvent(kind) },
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Text(stringResource(R.string.event_new_title))
+                    }
+                }
+            }
+        }
+        }
+    }
 
 @Composable
 private fun EventRow(

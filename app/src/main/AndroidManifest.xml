@@ -16,6 +16,19 @@
             <action android:name="android.intent.action.EDIT" />
             <data android:mimeType="image/*" />
         </intent>
+        <!-- 外部打开：查询默认看图/看视频应用与浏览器，用于按钮和弹窗里的真实图标 -->
+        <intent>
+            <action android:name="android.intent.action.VIEW" />
+            <data android:mimeType="image/*" />
+        </intent>
+        <intent>
+            <action android:name="android.intent.action.VIEW" />
+            <data android:mimeType="video/*" />
+        </intent>
+        <intent>
+            <action android:name="android.intent.action.VIEW" />
+            <data android:scheme="https" />
+        </intent>
         <!-- 包可见性：只让已知地图包对「在地图中打开」可见 -->
         <package android:name="com.google.android.apps.maps" />
         <package android:name="com.autonavi.minimap" />
@@ -34,6 +47,8 @@
         <package android:name="com.miui.calendar" />
         <package android:name="com.huawei.calendar" />
         <package android:name="com.vivo.calendar" />
+        <!-- 文件管理器：外部打开当前文件夹 -->
+        <package android:name="com.android.documentsui" />
         <!-- 影片 App deep link：抖音 / 腾讯视频 / YouTube / B 站 / TikTok -->
         <package android:name="com.ss.android.ugc.aweme" />
         <package android:name="com.ss.android.ugc.aweme.lite" />

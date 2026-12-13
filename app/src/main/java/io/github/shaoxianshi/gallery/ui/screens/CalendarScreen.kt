@@ -214,7 +214,12 @@ fun CalendarScreen(
             UiAction.Search -> onOpenSearch()
             UiAction.SelectAll -> selectedKeys = selectableKeys
             UiAction.External -> onOpenCalendarExternal(
-                when (level) {
+                // 选中一个格子就打开那一天；多选时退回当前月/周的锚点。
+                selectedKeys.singleOrNull()?.let { key ->
+                    key.substringBefore('#').let { raw ->
+                        runCatching { LocalDate.parse(raw) }.getOrNull()
+                    }
+                } ?: when (level) {
                     CalendarLevel.Month -> month.atDay(1)
                     CalendarLevel.Week -> weekStart
                 },

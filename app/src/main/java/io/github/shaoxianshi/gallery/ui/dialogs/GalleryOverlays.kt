@@ -1,7 +1,6 @@
 package io.github.shaoxianshi.gallery.ui.dialogs
 
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -54,30 +53,26 @@ internal fun DeleteConfirmDialog(
     onConfirm: () -> Unit,
     onDismiss: () -> Unit,
 ) {
-    AlertDialog(
+    GalleryAlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text(stringResource(R.string.delete_confirm_title_count, photoCount)) },
-        text = {
-            Text(
-                stringResource(
-                    if (usesTrash) {
-                        R.string.delete_confirm_trash_text
-                    } else {
-                        R.string.delete_confirm_permanent_text
-                    },
-                    photoCount,
-                ),
-            )
-        },
+        title = stringResource(R.string.delete_confirm_title_count, photoCount),
+        scrollable = false,
         confirmButton = {
             TextButton(onClick = onConfirm) {
                 Text(stringResource(R.string.delete_confirm_action))
             }
         },
-        dismissButton = {
-            TextButton(onClick = onDismiss) {
-                Text(stringResource(R.string.cancel))
-            }
-        },
-    )
+    ) {
+        Text(
+            text = stringResource(
+                if (usesTrash) {
+                    R.string.delete_confirm_trash_text
+                } else {
+                    R.string.delete_confirm_permanent_text
+                },
+                photoCount,
+            ),
+            style = androidx.compose.material3.MaterialTheme.typography.bodyLarge,
+        )
+    }
 }

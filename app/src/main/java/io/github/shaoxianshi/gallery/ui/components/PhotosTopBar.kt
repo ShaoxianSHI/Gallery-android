@@ -1,18 +1,17 @@
 package io.github.shaoxianshi.gallery.ui.components
 
 import android.content.Intent
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.CalendarMonth
+import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.MoreVert
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -21,7 +20,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -35,12 +33,14 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import io.github.shaoxianshi.gallery.R
+import io.github.shaoxianshi.gallery.core.data.calendar.CalendarLauncher
 import io.github.shaoxianshi.gallery.core.data.index.EventEntity
 import io.github.shaoxianshi.gallery.core.data.saf.ScannedPhoto
 import io.github.shaoxianshi.gallery.core.data.saf.isVideo
 import io.github.shaoxianshi.gallery.core.data.settings.ActionContext
 import io.github.shaoxianshi.gallery.core.data.settings.NavigationConfig
 import io.github.shaoxianshi.gallery.core.data.settings.UiAction
+import io.github.shaoxianshi.gallery.ui.dialogs.ExternalOpenDialog
 import io.github.shaoxianshi.gallery.ui.gallery.GroupLayout
 import io.github.shaoxianshi.gallery.ui.gallery.GroupMode
 import io.github.shaoxianshi.gallery.ui.gallery.photoHasEvent
@@ -65,6 +65,10 @@ internal fun PhotosTopBar(
     showGroupCards: Boolean,
     mosaic: Boolean,
     displayConfig: NavigationConfig,
+    /** 库配置里的影片站点，决定链接最终由哪个 App / 浏览器打开。 */
+    movieSite: String?,
+    /** 日历单日视图：外部打开其实是打开日历，按钮要显示日历 App 图标。 */
+    calendarExternal: Boolean,
     events: List<EventEntity>,
     onBackToGroups: () -> Unit,
     onOpenDrawer: () -> Unit,
@@ -135,6 +139,51 @@ internal fun PhotosTopBar(
         ActionContext.GroupSelected ->
             if (groupMode == GroupMode.Folder) selectedGroupKey else null
         else -> null
+    }
+    val calendarPackage = remember(displayConfig.calendarApp) {
+        CalendarLauncher.packageFor(context, displayConfig.calendarApp)
+    }
+    val folderPackage = remember { resolveFolderPackage(context) }
+    val groupMovieEvent = when (actionContext) {
+        ActionContext.GroupSelected -> selectedGroupMovieEvent
+        ActionContext.GroupInnerUnselected -> openedEvent?.takeIf { it.kind == "movie" }
+        else -> null
+    }
+    val folderExternal = !calendarExternal &&
+        actionContext != ActionContext.ThumbSelected &&
+        groupMovieEvent == null
+    // 外部打开按钮显示真正会启动的那款应用：日历视图是日历 App，
+    // 影片分组是链接 App，单张照片是系统默认看图应用，其余页是文件管理器。
+    val firstSelectedPhoto = selectedPhotos.firstOrNull()
+    val externalIconPackage = remember(
+        calendarExternal,
+        calendarPackage,
+        actionContext,
+        firstSelectedPhoto?.uri,
+        groupMovieEvent,
+        movieSite,
+        displayConfig.movieAdultSources,
+        folderExternal,
+        folderPackage,
+    ) {
+        when {
+            calendarExternal -> calendarPackage
+            actionContext == ActionContext.ThumbSelected ->
+                firstSelectedPhoto?.let { resolvePhotoViewerPackage(context, it) }
+            groupMovieEvent != null -> resolveMovieAppPackage(
+                context = context,
+                event = groupMovieEvent,
+                movieSite = movieSite,
+                allowAdultSources = displayConfig.movieAdultSources,
+            )
+            folderExternal -> folderPackage
+            else -> null
+        }
+    }
+    val externalFallback = when {
+        calendarExternal -> Icons.Default.CalendarMonth
+        folderExternal -> Icons.Default.Folder
+        else -> UiAction.External.icon
     }
 
     fun targetPhotos(): List<ScannedPhoto> = when (actionContext) {
@@ -419,17 +468,26 @@ internal fun PhotosTopBar(
                         enabled = enabled,
                         onClick = { perform(action) },
                     ) {
-                        Icon(
-                            imageVector = action.icon,
-                            contentDescription = topBarActionLabel(
-                                action = action,
-                                actionContext = actionContext,
-                                groupMode = groupMode,
-                                openedGroup = openedGroup,
-                                groupLayout = groupLayout,
-                                mosaic = mosaic,
-                            ),
+                        val label = topBarActionLabel(
+                            action = action,
+                            actionContext = actionContext,
+                            groupMode = groupMode,
+                            openedGroup = openedGroup,
+                            groupLayout = groupLayout,
+                            mosaic = mosaic,
                         )
+                        if (action == UiAction.External) {
+                            PackageIcon(
+                                packageName = externalIconPackage,
+                                fallback = externalFallback,
+                                contentDescription = label,
+                            )
+                        } else {
+                            Icon(
+                                imageVector = action.icon,
+                                contentDescription = label,
+                            )
+                        }
                     }
                 }
             }
@@ -459,7 +517,17 @@ internal fun PhotosTopBar(
                                         ),
                                     )
                                 },
-                                leadingIcon = { Icon(action.icon, contentDescription = null) },
+                                leadingIcon = {
+                                    if (action == UiAction.External) {
+                                        PackageIcon(
+                                            packageName = externalIconPackage,
+                                            fallback = externalFallback,
+                                            contentDescription = null,
+                                        )
+                                    } else {
+                                        Icon(action.icon, contentDescription = null)
+                                    }
+                                },
                                 enabled = isEnabled(action),
                                 onClick = {
                                     overflowOpen = false
@@ -477,37 +545,20 @@ internal fun PhotosTopBar(
     }
 
     externalChoice?.let { choice ->
-        AlertDialog(
-            onDismissRequest = { externalChoice = null },
-            title = { Text(stringResource(R.string.external_open_title)) },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    TextButton(
-                        onClick = {
-                            externalChoice = null
-                            openExternal(choice.photos)
-                        },
-                        modifier = Modifier.fillMaxWidth(),
-                    ) {
-                        Text(stringResource(R.string.external_open_image))
-                    }
-                    TextButton(
-                        onClick = {
-                            externalChoice = null
-                            onOpenMovie(choice.event)
-                        },
-                        modifier = Modifier.fillMaxWidth(),
-                    ) {
-                        Text(stringResource(R.string.external_open_movie_link))
-                    }
-                }
+        ExternalOpenDialog(
+            photos = choice.photos,
+            event = choice.event,
+            movieSite = movieSite,
+            allowAdultSources = displayConfig.movieAdultSources,
+            onOpenImage = {
+                externalChoice = null
+                openExternal(choice.photos)
             },
-            confirmButton = {},
-            dismissButton = {
-                TextButton(onClick = { externalChoice = null }) {
-                    Text(stringResource(R.string.cancel))
-                }
+            onOpenLink = {
+                externalChoice = null
+                onOpenMovie(choice.event)
             },
+            onDismiss = { externalChoice = null },
         )
     }
 }

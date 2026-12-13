@@ -1,7 +1,6 @@
 package io.github.shaoxianshi.gallery.ui.dialogs
 
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -23,24 +22,12 @@ internal fun AlbumNameDialog(
     onConfirm: (String) -> Unit,
 ) {
     var input by remember(isNew, initialName) { mutableStateOf(initialName) }
-    AlertDialog(
+    GalleryAlertDialog(
         onDismissRequest = onDismiss,
-        title = {
-            Text(
-                stringResource(
-                    if (isNew) R.string.album_new else R.string.album_rename,
-                ),
-            )
-        },
-        text = {
-            OutlinedTextField(
-                value = input,
-                onValueChange = { input = it },
-                singleLine = true,
-                modifier = Modifier.fillMaxWidth(),
-                label = { Text(stringResource(R.string.album_name_hint)) },
-            )
-        },
+        title = stringResource(
+            if (isNew) R.string.album_new else R.string.album_rename,
+        ),
+        scrollable = false,
         confirmButton = {
             TextButton(
                 onClick = { onConfirm(input) },
@@ -57,10 +44,13 @@ internal fun AlbumNameDialog(
                 )
             }
         },
-        dismissButton = {
-            TextButton(onClick = onDismiss) {
-                Text(stringResource(R.string.cancel))
-            }
-        },
-    )
+    ) {
+        OutlinedTextField(
+            value = input,
+            onValueChange = { input = it },
+            singleLine = true,
+            modifier = Modifier.fillMaxWidth(),
+            label = { Text(stringResource(R.string.album_name_hint)) },
+        )
+    }
 }

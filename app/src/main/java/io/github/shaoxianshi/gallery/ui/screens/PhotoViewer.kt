@@ -30,15 +30,12 @@ import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Star
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -60,6 +57,7 @@ import coil3.ImageLoader
 import io.github.shaoxianshi.gallery.core.data.saf.ScannedPhoto
 import io.github.shaoxianshi.gallery.core.data.settings.UiAction
 import io.github.shaoxianshi.gallery.ui.dialogs.AlbumPickerDialog
+import io.github.shaoxianshi.gallery.ui.dialogs.PhotoRenameDialog
 import io.github.shaoxianshi.gallery.ui.share.copyPhotoUrisToClipboard
 import io.github.shaoxianshi.gallery.ui.share.copyTextToClipboard
 import io.github.shaoxianshi.gallery.ui.dialogs.SetEventCoverDialog
@@ -316,35 +314,12 @@ internal fun PhotoViewer(
     }
 
     if (renameOpen) {
-        var input by remember(current.uri) {
-            mutableStateOf(current.name.substringBeforeLast('.', current.name))
-        }
-        AlertDialog(
-            onDismissRequest = { renameOpen = false },
-            title = { Text(stringResource(R.string.rename_title)) },
-            text = {
-                OutlinedTextField(
-                    value = input,
-                    onValueChange = { input = it },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth(),
-                    label = { Text(stringResource(R.string.rename_hint)) },
-                )
-            },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        renameOpen = false
-                        onRename(current, input)
-                    },
-                ) {
-                    Text(stringResource(R.string.rename_action))
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { renameOpen = false }) {
-                    Text(stringResource(R.string.cancel))
-                }
+        PhotoRenameDialog(
+            photo = current,
+            onDismiss = { renameOpen = false },
+            onConfirm = { input ->
+                renameOpen = false
+                onRename(current, input)
             },
         )
     }
