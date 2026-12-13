@@ -21,6 +21,11 @@ jobs:
           distribution: temurin
           java-version: "21"
 
+      # CI runner 在海外，用官方 Gradle 分发；腾讯镜像偶发连接重置会让整次构建失败。
+      - name: Use official Gradle distribution
+        run: |
+          sed -i 's#https://mirrors.cloud.tencent.com/gradle/#https://services.gradle.org/distributions/#' gradle/wrapper/gradle-wrapper.properties
+
       - name: Set up Android SDK
         uses: android-actions/setup-android@v4
 
