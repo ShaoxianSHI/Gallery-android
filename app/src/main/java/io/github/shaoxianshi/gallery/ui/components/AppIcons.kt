@@ -5,10 +5,12 @@ import android.content.Intent
 import android.graphics.Bitmap
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.produceState
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -113,7 +115,11 @@ internal fun PackageIcon(
             bitmap = bitmap,
             contentDescription = contentDescription,
             contentScale = ContentScale.Fit,
-            modifier = modifier.size(24.dp),
+            // 部分国产应用的 launcher icon 是方形直角（例如高德），
+            // 统一裁一圈圆角，和系统自适应图标放在一起更协调。
+            modifier = modifier
+                .size(24.dp)
+                .clip(RoundedCornerShape(percent = 25)),
         )
     } else {
         Icon(

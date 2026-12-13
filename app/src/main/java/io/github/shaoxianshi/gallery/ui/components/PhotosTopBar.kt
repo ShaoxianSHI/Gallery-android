@@ -35,6 +35,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import io.github.shaoxianshi.gallery.R
 import io.github.shaoxianshi.gallery.core.data.calendar.CalendarLauncher
+import io.github.shaoxianshi.gallery.core.data.events.EventDraft
 import io.github.shaoxianshi.gallery.core.data.index.EventEntity
 import io.github.shaoxianshi.gallery.core.data.places.MapLauncher
 import io.github.shaoxianshi.gallery.core.data.places.MapTarget
@@ -48,6 +49,7 @@ import io.github.shaoxianshi.gallery.ui.gallery.GroupLayout
 import io.github.shaoxianshi.gallery.ui.gallery.GroupMode
 import io.github.shaoxianshi.gallery.ui.gallery.isUnknownGroupKey
 import io.github.shaoxianshi.gallery.ui.gallery.photoHasEvent
+import io.github.shaoxianshi.gallery.ui.gallery.splitMultiValue
 import io.github.shaoxianshi.gallery.ui.gallery.usesMapExternal
 import io.github.shaoxianshi.gallery.ui.share.copyPhotoUrisToClipboard
 import io.github.shaoxianshi.gallery.ui.share.copyTextToClipboard
@@ -165,21 +167,53 @@ internal fun PhotosTopBar(
         ActionContext.GroupInnerUnselected -> openedGroup?.second
         else -> null
     }
-    val mapTarget = mapGroupMode?.let { mode ->
-        val label = mapLabel
-        if (label.isNullOrBlank() || isUnknownGroupKey(mode, label)) {
-            null
-        } else {
-            // 优先使用组内第一张有 GPS 的照片；没有坐标再按行政区名称搜索。
-            val gps = mapPhotos.firstOrNull {
-                it.latitude != null && it.longitude != null
+    // 旅行事件本身不是“地点分组”，但事件里的 destination 就是地图目标；
+    // 多个地点只取第一个。
+    val tripEvent = when (actionContext) {
+        ActionContext.GroupSelected ->
+            selectedGroupEvent?.takeIf { it.kind == "trip" }
+                ?.takeIf { selectedGroups.size == 1 }
+        ActionContext.GroupInnerUnselected ->
+            openedEvent?.takeIf { it.kind == "trip" }
+        else -> null
+    }
+    val tripLabel = tripEvent?.let { event ->
+        splitMultiValue(EventDraft.fromEntity(event).field("destination")).firstOrNull()
+            ?: event.name.takeIf { it.isNotBlank() }
+    }
+    val mapTarget = when {
+        mapGroupMode != null -> {
+            val label = mapLabel
+            if (label.isNullOrBlank() || isUnknownGroupKey(mapGroupMode, label)) {
+                null
+            } else {
+                // 优先使用组内第一张有 GPS 的照片；没有坐标再按行政区名称搜索。
+                val gps = mapPhotos.firstOrNull {
+                    it.latitude != null && it.longitude != null
+                }
+                MapTarget(
+                    latitude = gps?.latitude,
+                    longitude = gps?.longitude,
+                    label = label,
+                )
             }
-            MapTarget(
-                latitude = gps?.latitude,
-                longitude = gps?.longitude,
-                label = label,
-            )
         }
+        tripEvent != null -> {
+            val label = tripLabel
+            if (label.isNullOrBlank()) {
+                null
+            } else {
+                val gps = mapPhotos.firstOrNull {
+                    it.latitude != null && it.longitude != null
+                }
+                MapTarget(
+                    latitude = gps?.latitude,
+                    longitude = gps?.longitude,
+                    label = label,
+                )
+            }
+        }
+        else -> null
     }
     val mapPackage = remember { MapLauncher.installedPackage(context) }
     val calendarPackage = remember(displayConfig.calendarApp) {
