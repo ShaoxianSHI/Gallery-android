@@ -10,6 +10,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.Folder
+import androidx.compose.material.icons.filled.Map
 import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material3.Card
@@ -35,6 +36,8 @@ import androidx.compose.ui.unit.dp
 import io.github.shaoxianshi.gallery.R
 import io.github.shaoxianshi.gallery.core.data.calendar.CalendarLauncher
 import io.github.shaoxianshi.gallery.core.data.index.EventEntity
+import io.github.shaoxianshi.gallery.core.data.places.MapLauncher
+import io.github.shaoxianshi.gallery.core.data.places.MapTarget
 import io.github.shaoxianshi.gallery.core.data.saf.ScannedPhoto
 import io.github.shaoxianshi.gallery.core.data.saf.isVideo
 import io.github.shaoxianshi.gallery.core.data.settings.ActionContext
@@ -43,7 +46,9 @@ import io.github.shaoxianshi.gallery.core.data.settings.UiAction
 import io.github.shaoxianshi.gallery.ui.dialogs.ExternalOpenDialog
 import io.github.shaoxianshi.gallery.ui.gallery.GroupLayout
 import io.github.shaoxianshi.gallery.ui.gallery.GroupMode
+import io.github.shaoxianshi.gallery.ui.gallery.isUnknownGroupKey
 import io.github.shaoxianshi.gallery.ui.gallery.photoHasEvent
+import io.github.shaoxianshi.gallery.ui.gallery.usesMapExternal
 import io.github.shaoxianshi.gallery.ui.share.copyPhotoUrisToClipboard
 import io.github.shaoxianshi.gallery.ui.share.copyTextToClipboard
 
@@ -98,6 +103,7 @@ internal fun PhotosTopBar(
 ) {
     val context = LocalContext.current
     val openFailed = stringResource(R.string.open_failed)
+    val mapUnavailable = stringResource(R.string.map_unavailable)
     var overflowOpen by remember { mutableStateOf(false) }
     var externalChoice by remember { mutableStateOf<ExternalChoice?>(null) }
 
@@ -140,6 +146,42 @@ internal fun PhotosTopBar(
             if (groupMode == GroupMode.Folder) selectedGroupKey else null
         else -> null
     }
+    // 地点/地区/目的地/城市/场馆：分组层的外部打开交给地图。
+    val mapGroupMode = when (actionContext) {
+        ActionContext.GroupSelected ->
+            groupMode.takeIf { it.usesMapExternal }
+                ?.takeIf { selectedGroups.size == 1 }
+        ActionContext.GroupInnerUnselected ->
+            openedGroup?.first?.takeIf { it.usesMapExternal }
+        else -> null
+    }
+    val mapPhotos = when (actionContext) {
+        ActionContext.GroupSelected -> selectedGroupPhotos
+        ActionContext.GroupInnerUnselected -> visiblePhotos
+        else -> emptyList()
+    }
+    val mapLabel = when (actionContext) {
+        ActionContext.GroupSelected -> selectedGroupKey
+        ActionContext.GroupInnerUnselected -> openedGroup?.second
+        else -> null
+    }
+    val mapTarget = mapGroupMode?.let { mode ->
+        val label = mapLabel
+        if (label.isNullOrBlank() || isUnknownGroupKey(mode, label)) {
+            null
+        } else {
+            // 优先使用组内第一张有 GPS 的照片；没有坐标再按行政区名称搜索。
+            val gps = mapPhotos.firstOrNull {
+                it.latitude != null && it.longitude != null
+            }
+            MapTarget(
+                latitude = gps?.latitude,
+                longitude = gps?.longitude,
+                label = label,
+            )
+        }
+    }
+    val mapPackage = remember { MapLauncher.installedPackage(context) }
     val calendarPackage = remember(displayConfig.calendarApp) {
         CalendarLauncher.packageFor(context, displayConfig.calendarApp)
     }
@@ -151,13 +193,16 @@ internal fun PhotosTopBar(
     }
     val folderExternal = !calendarExternal &&
         actionContext != ActionContext.ThumbSelected &&
-        groupMovieEvent == null
+        groupMovieEvent == null &&
+        mapTarget == null
     // 外部打开按钮显示真正会启动的那款应用：日历视图是日历 App，
     // 影片分组是链接 App，单张照片是系统默认看图应用，其余页是文件管理器。
     val firstSelectedPhoto = selectedPhotos.firstOrNull()
     val externalIconPackage = remember(
         calendarExternal,
         calendarPackage,
+        mapTarget,
+        mapPackage,
         actionContext,
         firstSelectedPhoto?.uri,
         groupMovieEvent,
@@ -168,6 +213,7 @@ internal fun PhotosTopBar(
     ) {
         when {
             calendarExternal -> calendarPackage
+            mapTarget != null -> mapPackage
             actionContext == ActionContext.ThumbSelected ->
                 firstSelectedPhoto?.let { resolvePhotoViewerPackage(context, it) }
             groupMovieEvent != null -> resolveMovieAppPackage(
@@ -182,6 +228,7 @@ internal fun PhotosTopBar(
     }
     val externalFallback = when {
         calendarExternal -> Icons.Default.CalendarMonth
+        mapTarget != null -> Icons.Default.Map
         folderExternal -> Icons.Default.Folder
         else -> UiAction.External.icon
     }
@@ -323,6 +370,15 @@ internal fun PhotosTopBar(
                 else -> onSelectedChange(visiblePhotos.map { it.relPath }.toSet())
             }
             UiAction.External -> when {
+                mapTarget != null -> {
+                    if (!MapLauncher.open(context, mapTarget)) {
+                        android.widget.Toast.makeText(
+                            context,
+                            mapUnavailable,
+                            android.widget.Toast.LENGTH_SHORT,
+                        ).show()
+                    }
+                }
                 actionContext == ActionContext.GroupSelected -> {
                     val movie = selectedGroupMovieEvent
                     if (movie != null) {

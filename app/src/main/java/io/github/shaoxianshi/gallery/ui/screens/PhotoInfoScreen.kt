@@ -1,10 +1,7 @@
 package io.github.shaoxianshi.gallery.ui.screens
 
 import io.github.shaoxianshi.gallery.R
-import android.content.ActivityNotFoundException
 import android.content.Context
-import android.content.Intent
-import android.net.Uri
 import android.widget.Toast
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -36,7 +33,8 @@ import androidx.compose.ui.platform.LocalLocale
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import io.github.shaoxianshi.gallery.core.data.places.Gcj02
+import io.github.shaoxianshi.gallery.core.data.places.MapLauncher
+import io.github.shaoxianshi.gallery.core.data.places.MapTarget
 import io.github.shaoxianshi.gallery.core.data.saf.ScannedPhoto
 import io.github.shaoxianshi.gallery.core.data.saf.displayTime
 import io.github.shaoxianshi.gallery.core.data.index.EventEntity
@@ -49,83 +47,6 @@ import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.time.format.TextStyle
 
-
-private val mapPackages = listOf(
-    "com.google.android.apps.maps",
-    "com.autonavi.minimap",
-    "com.baidu.BaiduMap",
-    "com.tencent.map",
-    "com.here.app.maps",
-    "com.mapswithme.maps.pro",
-    "ru.yandex.yandexmaps",
-)
-
-/**
- * 只打开已知地图应用。不要用裸 geo: Intent：设备上的 Aves 也注册了 geo:，
- * 会被系统当成默认处理者，看起来像“地图”其实是相册。
- */
-private fun mapIntent(
-    pkg: String,
-    latitude: Double,
-    longitude: Double,
-    label: String,
-): Intent? {
-    // 国内底图是 GCJ-02；EXIF 是 WGS-84，先转换再交给地图，避免偏几百米。
-    val (gcjLat, gcjLon) = Gcj02.wgsToGcj(latitude, longitude)
-    val lat = String.format(Locale.US, "%.6f", gcjLat)
-    val lon = String.format(Locale.US, "%.6f", gcjLon)
-    val encodedLabel = Uri.encode(label)
-    val uri = when (pkg) {
-        "com.autonavi.minimap" ->
-            Uri.parse(
-                "androidamap://viewMap?sourceApplication=Gallery" +
-                    "&poiname=$encodedLabel&lat=$lat&lon=$lon&dev=0",
-            )
-
-        "com.baidu.BaiduMap" ->
-            Uri.parse(
-                "baidumap://map/marker?location=$lat,$lon" +
-                    "&title=$encodedLabel&content=$encodedLabel" +
-                    "&coord_type=gcj02&src=android.gallery",
-            )
-
-        "com.tencent.map" ->
-            Uri.parse(
-                "qqmap://map/marker?marker=coord:$lat,$lon;title:$encodedLabel" +
-                    "&referer=Gallery",
-            )
-
-        else -> Uri.parse("geo:$lat,$lon?q=$lat,$lon($encodedLabel)")
-    }
-    return Intent(Intent.ACTION_VIEW, uri).setPackage(pkg)
-}
-
-private fun openInMap(
-    context: Context,
-    latitude: Double,
-    longitude: Double,
-    label: String,
-): Boolean {
-    val pm = context.packageManager
-    val candidates = mapPackages.mapNotNull { pkg ->
-        mapIntent(pkg, latitude, longitude, label)
-            ?.takeIf { it.resolveActivity(pm) != null }
-    }
-    if (candidates.isEmpty()) return false
-    val intent = if (candidates.size == 1) {
-        candidates.first()
-    } else {
-        Intent.createChooser(candidates.first(), null).apply {
-            putExtra(Intent.EXTRA_INITIAL_INTENTS, candidates.drop(1).toTypedArray())
-        }
-    }
-    return try {
-        context.startActivity(intent)
-        true
-    } catch (error: ActivityNotFoundException) {
-        false
-    }
-}
 
 @Composable
 internal fun PhotoInfoScreen(
@@ -293,7 +214,12 @@ private fun LocationCard(
             }
             FilledTonalButton(
                 onClick = {
-                    if (!openInMap(context, latitude, longitude, address.ifBlank { "Gallery" })) {
+                    val target = MapTarget(
+                        latitude = latitude,
+                        longitude = longitude,
+                        label = address.ifBlank { "Gallery" },
+                    )
+                    if (!MapLauncher.open(context, target)) {
                         Toast.makeText(context, mapUnavailable, Toast.LENGTH_SHORT).show()
                     }
                 },

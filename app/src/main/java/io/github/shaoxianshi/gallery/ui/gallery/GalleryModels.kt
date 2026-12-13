@@ -170,6 +170,18 @@ internal enum class MediaKind { All, Images, Videos }
 
 internal enum class GroupLayout { Sections, Groups }
 
+/** 这些分组的外部打开应该交给地图：地点、地区、目的地、城市、场馆。 */
+internal val GroupMode.usesMapExternal: Boolean
+    get() = when (this) {
+        GroupMode.Place,
+        GroupMode.Region,
+        GroupMode.EventDestination,
+        GroupMode.EventCity,
+        GroupMode.EventVenue,
+        -> true
+        else -> false
+    }
+
 /** 事件字段分组对应的 EventDraft 字段 id。 */
 internal val GroupMode.eventFieldId: String?
     get() = when (this) {
