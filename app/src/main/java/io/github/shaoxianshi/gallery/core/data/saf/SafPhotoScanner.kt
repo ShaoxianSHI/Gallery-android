@@ -134,6 +134,11 @@ object SafPhotoScanner {
                 MediaStore.Files.FileColumns.SIZE,
                 MediaStore.Files.FileColumns.DATE_MODIFIED,
                 MediaStore.Files.FileColumns.RELATIVE_PATH,
+                // 马赛克按真实宽高比拼行。结构扫描如果不带尺寸，首次进入库会先按
+                // 1:1 排一遍，等 EXIF 补全后再重排，看起来就是布局闪一下。
+                MediaStore.Files.FileColumns.WIDTH,
+                MediaStore.Files.FileColumns.HEIGHT,
+                MediaStore.Files.FileColumns.DATE_TAKEN,
             ).apply {
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
                     add(MediaStore.Files.FileColumns.IS_TRASHED)
@@ -168,6 +173,9 @@ object SafPhotoScanner {
                 val relativeIndex = cursor.getColumnIndexOrThrow(
                     MediaStore.Files.FileColumns.RELATIVE_PATH,
                 )
+                val widthIndex = cursor.getColumnIndex(MediaStore.Files.FileColumns.WIDTH)
+                val heightIndex = cursor.getColumnIndex(MediaStore.Files.FileColumns.HEIGHT)
+                val takenIndex = cursor.getColumnIndex(MediaStore.Files.FileColumns.DATE_TAKEN)
                 val trashedIndex = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
                     cursor.getColumnIndexOrThrow(MediaStore.Files.FileColumns.IS_TRASHED)
                 } else {
@@ -183,6 +191,15 @@ object SafPhotoScanner {
                     val relFolder = relative.removePrefix(prefix).removeSuffix("/")
                     val relPath = if (relFolder.isEmpty()) name else "$relFolder/$name"
                     val documentId = "primary:$relative$name"
+                    val width = widthIndex.takeIf { it >= 0 }
+                        ?.let { cursor.getInt(it) }
+                        ?.takeIf { it > 0 }
+                    val height = heightIndex.takeIf { it >= 0 }
+                        ?.let { cursor.getInt(it) }
+                        ?.takeIf { it > 0 }
+                    val capturedAt = takenIndex.takeIf { it >= 0 }
+                        ?.let { cursor.getLong(it) }
+                        ?.takeIf { it > 0 }
                     photos += ScannedPhoto(
                         uri = DocumentsContract.buildDocumentUriUsingTree(treeUri, documentId),
                         name = name,
@@ -191,6 +208,9 @@ object SafPhotoScanner {
                         mimeType = mime,
                         size = size,
                         lastModified = cursor.getLong(modifiedIndex) * 1000L,
+                        capturedAt = capturedAt,
+                        width = width,
+                        height = height,
                         namePinyin = PinyinKey.of(name),
                     )
                 }
