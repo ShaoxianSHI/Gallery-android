@@ -150,7 +150,7 @@ internal fun ZoomableImage(
         if (scale <= 1f) return
         val max = maxOffsetFor(scale)
         if (max.x <= 0f && max.y <= 0f) return
-        val decay = exponentialDecay<Float>(frictionMultiplier = 2.2f)
+        val decay = exponentialDecay<Float>(frictionMultiplier = 0.6f)
         val target = clampOffset(
             Offset(
                 x = decay.calculateTargetValue(offset.x, velocity.x),
