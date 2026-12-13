@@ -244,6 +244,11 @@ internal fun PhotosScreen(
         kindFilter == MediaKind.All &&
         !placeOnly &&
         !favoriteOnly
+    val openedGroup = if (selectedGroupMode != null && selectedGroupKey != null) {
+        selectedGroupMode to selectedGroupKey
+    } else {
+        null
+    }
     val groups = remember(
         visiblePhotos,
         folders,
@@ -252,20 +257,30 @@ internal fun PhotosScreen(
         sortDescending,
         eventLookup,
         dateGrouping,
+        openedGroup,
     ) {
-        buildPhotoGroups(
-            visiblePhotos = visiblePhotos,
-            folders = folders,
-            showEmptyAlbums = showEmptyAlbums,
-            groupMode = groupMode,
-            sortDescending = sortDescending,
-            dateGrouping = dateGrouping,
-            eventKindFilter = eventKindFilter,
-            lookup = eventLookup,
-        )
+        // 已经进入某个分组时，这一层就是该组的照片列表，不能再按同一个字段分组。
+        // 演员/标签/事件等是多值分组：一张照片会同时属于多个组，若在这里重新分组
+        // （且分组标题不显示），同一张照片就会被画好几次。
+        if (openedGroup != null) {
+            listOf("" to visiblePhotos)
+        } else {
+            buildPhotoGroups(
+                visiblePhotos = visiblePhotos,
+                folders = folders,
+                showEmptyAlbums = showEmptyAlbums,
+                groupMode = groupMode,
+                sortDescending = sortDescending,
+                dateGrouping = dateGrouping,
+                eventKindFilter = eventKindFilter,
+                lookup = eventLookup,
+            )
+        }
     }
     val selectedGroupPhotos = remember(groups, selectedGroups) {
-        groups.filter { it.first in selectedGroups }.flatMap { it.second }
+        groups.filter { it.first in selectedGroups }
+            .flatMap { it.second }
+            .distinctBy { it.relPath }
     }
     // 分区模式把各组照片按屏幕顺序摊平，大图翻页可以越过组边界继续到下一组/上一组。
     val sectionPhotos = remember(groups) { groups.flatMap { it.second } }
@@ -291,8 +306,14 @@ internal fun PhotosScreen(
         )
         onPendingScrollConsumed()
     }
-    val scrubberLabels = remember(visiblePhotos, groupMode, groups) {
-        buildScrubberLabels(visiblePhotos, groupMode, groups)
+    val scrubberLabels = remember(visiblePhotos, groupMode, groups, openedGroup) {
+        buildScrubberLabels(
+            visiblePhotos = visiblePhotos,
+            groupMode = groupMode,
+            groups = groups,
+            // 进入分组后不画分区标题，滚动条标签也要相应少一项。
+            includeGroupHeaders = openedGroup == null,
+        )
     }
     // 分组卡片的快速滚动条：日期/事件有月份就显示月份气泡，其余分组只显示滑块。
     val groupScrubberLabels = remember(groups, groupMode, eventLookup) {
@@ -359,7 +380,7 @@ internal fun PhotosScreen(
 
     // 网格的全部内容只由这一份不可变模型描述。分组/筛选一变就产生新实例，
     // 过渡控制器以它为 key 随之重建，旧层的标题和照片不可能再画到新层上。
-    val gridModel = remember(visiblePhotos, groups, groupMode) {
+    val gridModel = remember(visiblePhotos, groups, groupMode, openedGroup) {
         val headerKind = when (groupMode) {
             GroupMode.Date -> GridHeaderKind.Date
             GroupMode.Folder -> GridHeaderKind.Folder
@@ -371,7 +392,11 @@ internal fun PhotosScreen(
         } else {
             buildList {
                 groups.forEach { (title, items) ->
-                    add(GridEntry("header:$title", null, title, headerKind))
+                    // 进入分组后不再画分区标题，模型里也不能留这个条目，
+                    // 否则模型条目数和真实网格会差一个，过渡动画会错位。
+                    if (openedGroup == null) {
+                        add(GridEntry("header:$title", null, title, headerKind))
+                    }
                     items.forEach { add(GridEntry(gridPhotoKey(title, it), it)) }
                 }
             }
@@ -416,11 +441,6 @@ internal fun PhotosScreen(
     )
     val hasFilter = folderFilter != null || dateFilter != null || dateGroupFilter != null ||
         placeOnly || eventFilterName != null || facetFilterMode != null
-    val openedGroup = if (selectedGroupMode != null && selectedGroupKey != null) {
-        selectedGroupMode to selectedGroupKey
-    } else {
-        null
-    }
     // 从日历点进来的单日视图：只保留日期筛选，不显示筛选胶囊，标题直接显示日期。
     val calendarDayView = dateFilter != null &&
         groupMode == GroupMode.None &&

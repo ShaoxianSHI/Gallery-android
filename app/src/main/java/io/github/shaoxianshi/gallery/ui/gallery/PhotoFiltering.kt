@@ -165,9 +165,11 @@ internal fun buildScrubberLabels(
     visiblePhotos: List<ScannedPhoto>,
     groupMode: GroupMode,
     groups: List<Pair<String, List<ScannedPhoto>>>,
+    includeGroupHeaders: Boolean = true,
 ): List<ScrubberLabel?> {
     val labels = mutableListOf<ScrubberLabel?>()
-    if (groupMode == GroupMode.None) {
+    if (groupMode == GroupMode.None || !includeGroupHeaders) {
+        // 进入分组后网格里只剩照片，没有分区标题，标签也必须一一对应。
         visiblePhotos.forEach {
             val date = it.localDate()
             labels += ScrubberLabel(date.year, date.monthValue)
