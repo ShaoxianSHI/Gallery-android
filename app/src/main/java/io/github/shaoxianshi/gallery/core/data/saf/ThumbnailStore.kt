@@ -29,7 +29,13 @@ import kotlin.math.max
 object ThumbnailStore {
     const val DEFAULT_MAX_EDGE = 512
     private const val DIR_NAME = "thumbnails"
-    private val semaphore = Semaphore(4)
+    /** 手机端自己的缓存预算；不使用桌面 config.toml 的 max_cache_bytes。 */
+    private const val MAX_CACHE_BYTES = 200L * 1024 * 1024
+    // 并发 4 时，快速滑动里可见格子的 ensure 会排在预取后面，出现明显空位；
+    // 提高到 6，同时由上层限制预取窗口与在途数量，避免无界解码。
+    private val semaphore = Semaphore(6)
+    /** 预取单独限流：可见格子的 ensure 不与预取争抢名额。 */
+    private val prefetchSemaphore = Semaphore(2)
     private val ioScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     /**
@@ -80,16 +86,49 @@ object ThumbnailStore {
             .firstNotNullOfOrNull { cached(context, photo, it) }
     }
 
+    /**
+     * 扫描结束后调用：删除已不在库里的缩略图，并按 LRU 控制总大小。
+     * 只做一次，避免每次进格子都列目录。
+     */
+    fun prune(context: Context, photos: List<ScannedPhoto>) {
+        val dir = File(context.cacheDir, DIR_NAME)
+        val files = dir.listFiles()?.filter { it.isFile && it.name.endsWith(".jpg") } ?: return
+        val keep = HashSet<String>(photos.size * 3)
+        photos.forEach { photo ->
+            EDGES.forEach { edge -> keep += fileFor(context, photo, edge).name }
+        }
+        var total = 0L
+        files.forEach { file ->
+            if (file.name in keep) {
+                total += file.length()
+            } else {
+                file.delete()
+            }
+        }
+        if (total <= MAX_CACHE_BYTES) return
+        files.filter { it.name in keep }
+            .sortedBy { it.lastModified() }
+            .forEach { file ->
+                if (total > MAX_CACHE_BYTES) {
+                    total -= file.length()
+                    file.delete()
+                }
+            }
+    }
+
     suspend fun ensure(
         context: Context,
         photo: ScannedPhoto,
         maxEdge: Int = DEFAULT_MAX_EDGE,
+        lowPriority: Boolean = false,
     ): File? {
         val target = fileFor(context, photo, maxEdge)
         if (target.isFile && target.length() > 0L) return target
         val key = target.path
         inFlight[key]?.let { return it.await() }
-        val job = ioScope.async { createFile(context, photo, maxEdge, target) }
+        val job = ioScope.async {
+            createFile(context, photo, maxEdge, target, lowPriority)
+        }
         val existing = inFlight.putIfAbsent(key, job)
         if (existing != null) {
             job.cancel()
@@ -107,9 +146,11 @@ object ThumbnailStore {
         photo: ScannedPhoto,
         maxEdge: Int,
         target: File,
+        lowPriority: Boolean,
     ): File? = withContext(Dispatchers.IO) {
         if (target.isFile && target.length() > 0L) return@withContext target
-        semaphore.withPermit {
+        val gate = if (lowPriority) prefetchSemaphore else semaphore
+        gate.withPermit {
             if (target.isFile && target.length() > 0L) return@withPermit target
             val bitmap = runCatching { decode(context, photo, maxEdge) }.getOrNull()
                 ?: return@withPermit null

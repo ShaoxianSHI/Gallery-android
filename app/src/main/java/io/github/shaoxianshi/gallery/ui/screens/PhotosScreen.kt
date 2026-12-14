@@ -9,6 +9,8 @@ import io.github.shaoxianshi.gallery.ui.dialogs.LeaveEventsDialog
 import io.github.shaoxianshi.gallery.ui.dialogs.SetEventCoverDialog
 import io.github.shaoxianshi.gallery.ui.dialogs.SortDialog
 import io.github.shaoxianshi.gallery.ui.gallery.*
+import io.github.shaoxianshi.gallery.ui.gallery.PrefetchWindow
+import io.github.shaoxianshi.gallery.ui.gallery.prefetchTargets
 import android.annotation.SuppressLint
 import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.layout.Arrangement
@@ -97,6 +99,8 @@ import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.conflate
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -645,7 +649,7 @@ internal fun PhotosScreen(
                 gridModel.entries
             }
             if (entries.isEmpty()) return@LaunchedEffect
-            val wanted = MutableStateFlow<IntRange?>(null)
+            val wanted = MutableStateFlow<PrefetchWindow?>(null)
             launch {
                 snapshotFlow {
                     val info = gridState.layoutInfo
@@ -653,37 +657,50 @@ internal fun PhotosScreen(
                         ?: return@snapshotFlow null
                     val last = info.visibleItemsInfo.lastOrNull()?.index
                         ?: return@snapshotFlow null
-                    val base = if (mosaicActive) 12 else gridColumns * 4
-                    val span = (last - first + 1).coerceAtLeast(base)
-                    ((first - span).coerceAtLeast(0))..(last + span)
+                    // 只预取视野前后约一屏，避免快速滑动时远处条目占满解码队列。
+                    val ahead = if (mosaicActive) 12 else gridColumns * 3
+                    PrefetchWindow(first, last, ahead)
                 }
-                    .filterNotNull()
+                    .distinctUntilChanged()
                     .collect { wanted.value = it }
             }
             val prefetched = HashSet<Int>()
-            wanted.filterNotNull().collect { range ->
-                val missing = range.filter { it in entries.indices && it !in prefetched }
+            val inProgress = HashSet<Int>()
+            // 关键：不要取消在途批次。快速滑动时每来一个新范围就取消，
+            // 结果是任何一批都来不及完成，屏幕全是占位块。
+            // conflate 只丢弃中间范围，当前批次继续做完。
+            wanted.filterNotNull().conflate().collect { window ->
+                val missing = prefetchTargets(window, entries.size, prefetched, inProgress, 30)
                 if (missing.isEmpty()) return@collect
-                missing.forEach { prefetched += it }
-                missing.chunked(4).forEach { chunk ->
-                    coroutineScope {
-                        chunk.map { index ->
-                            async {
-                                val photo = entries[index]?.photo ?: return@async
-                                val file = withContext(Dispatchers.IO) {
-                                    ThumbnailStore.cached(context, photo, renderThumbnailEdge)
-                                        ?: ThumbnailStore.ensure(context, photo, renderThumbnailEdge)
-                                } ?: return@async
-                                val request = ImageRequest.Builder(context)
-                                    .data(file)
-                                    .size(renderThumbnailEdge)
-                                    .useExistingImageAsPlaceholder(true)
-                                    .build()
-                                runCatching { imageLoader.execute(request) }
-                            }
-                        }.awaitAll()
+                missing.forEach { inProgress += it }
+                try {
+                    // 小批次 + 独立的低优先级信号量：可见格子不会被预取挤在后面。
+                    missing.chunked(6).forEach { chunk ->
+                        coroutineScope {
+                            chunk.map { index ->
+                                async {
+                                    val photo = entries[index]?.photo ?: return@async
+                                    val file = withContext(Dispatchers.IO) {
+                                        ThumbnailStore.cached(context, photo, renderThumbnailEdge)
+                                            ?: ThumbnailStore.ensure(
+                                                context, photo, renderThumbnailEdge,
+                                                lowPriority = true,
+                                            )
+                                    } ?: return@async
+                                    val request = ImageRequest.Builder(context)
+                                        .data(file)
+                                        .size(renderThumbnailEdge)
+                                        .useExistingImageAsPlaceholder(true)
+                                        .build()
+                                    runCatching { imageLoader.execute(request) }
+                                }
+                            }.awaitAll()
+                        }
                     }
+                } finally {
+                    missing.forEach { inProgress -= it }
                 }
+                missing.forEach { prefetched += it }
             }
         }
     }
