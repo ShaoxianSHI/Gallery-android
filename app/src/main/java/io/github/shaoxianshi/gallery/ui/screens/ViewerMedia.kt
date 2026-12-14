@@ -249,22 +249,27 @@ internal fun ZoomableImage(
                             }
                             offset = clampOffset(offset + pan, scale)
                             if (!edgeHandled) {
-                                if (abs(edgePullX) >= abs(edgePullY) &&
+                                val horizontalAction = if (edgePullX > 0f) {
+                                    onSwipeToPrevious
+                                } else {
+                                    onSwipeToNext
+                                }
+                                val verticalAction = if (edgePullY > 0f) {
+                                    onDismiss
+                                } else {
+                                    onSwipeToInfo
+                                }
+                                if (horizontalAction != null &&
+                                    abs(edgePullX) >= abs(edgePullY) &&
                                     abs(edgePullX) >= edgeThresholdPx
                                 ) {
                                     edgeHandled = true
-                                    if (edgePullX > 0f) {
-                                        onSwipeToPrevious?.invoke()
-                                    } else {
-                                        onSwipeToNext?.invoke()
-                                    }
-                                } else if (abs(edgePullY) >= edgeThresholdPx) {
+                                    horizontalAction()
+                                } else if (verticalAction != null &&
+                                    abs(edgePullY) >= edgeThresholdPx
+                                ) {
                                     edgeHandled = true
-                                    if (edgePullY > 0f) {
-                                        onDismiss?.invoke()
-                                    } else {
-                                        onSwipeToInfo?.invoke()
-                                    }
+                                    verticalAction()
                                 }
                             }
                             event.changes.forEach { change ->

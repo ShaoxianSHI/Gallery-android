@@ -176,6 +176,8 @@
     <string name="sort_added">Recently added</string>
     <string name="group_region">By region</string>
     <string name="info_title">Info</string>
+    <string name="external_view_copy_image">Copy image</string>
+    <string name="external_view_edit_unavailable">No app can edit this image</string>
     <string name="info_title_row">Title</string>
     <string name="info_date">Date</string>
     <string name="info_format">Format</string>

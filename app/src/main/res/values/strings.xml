@@ -176,6 +176,8 @@
     <string name="sort_added">最近添加</string>
     <string name="group_region">按地区</string>
     <string name="info_title">信息</string>
+    <string name="external_view_copy_image">复制图片</string>
+    <string name="external_view_edit_unavailable">没有可编辑这张图片的应用</string>
     <string name="info_title_row">标题</string>
     <string name="info_date">日期</string>
     <string name="info_format">格式</string>
