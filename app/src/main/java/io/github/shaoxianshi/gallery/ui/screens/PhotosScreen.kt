@@ -10,6 +10,7 @@ import io.github.shaoxianshi.gallery.ui.dialogs.SetEventCoverDialog
 import io.github.shaoxianshi.gallery.ui.dialogs.SortDialog
 import io.github.shaoxianshi.gallery.ui.gallery.*
 import io.github.shaoxianshi.gallery.ui.gallery.PrefetchWindow
+import io.github.shaoxianshi.gallery.ui.gallery.isStillCurrent
 import io.github.shaoxianshi.gallery.ui.gallery.prefetchTargets
 import android.annotation.SuppressLint
 import androidx.compose.animation.animateContentSize
@@ -676,6 +677,9 @@ internal fun PhotosScreen(
                 try {
                     // 小批次 + 独立的低优先级信号量：可见格子不会被预取挤在后面。
                     missing.chunked(6).forEach { chunk ->
+                        // 批次跑到一半时视野可能已经换了：若 wanted 已指向新窗口，
+                        // 剩下的旧范围就不再解码，让当前可见的内容先拿到线程。
+                        if (!isStillCurrent(wanted.value, window)) return@collect
                         coroutineScope {
                             chunk.map { index ->
                                 async {

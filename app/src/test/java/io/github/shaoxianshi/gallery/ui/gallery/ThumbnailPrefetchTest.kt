@@ -40,3 +40,14 @@ class ThumbnailPrefetchTest {
         )
     }
 }
+
+class StaleBatchTest {
+    @Test
+    fun staleBatchIsDroppedOnceViewportMoves() {
+        val old = PrefetchWindow(first = 10, last = 12, ahead = 3)
+        val fresh = PrefetchWindow(first = 80, last = 82, ahead = 3)
+        assertEquals(true, isStillCurrent(old, old))
+        assertEquals(false, isStillCurrent(fresh, old))
+        assertEquals(true, isStillCurrent(null, old))
+    }
+}

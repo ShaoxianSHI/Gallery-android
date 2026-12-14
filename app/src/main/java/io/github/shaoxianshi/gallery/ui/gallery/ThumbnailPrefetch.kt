@@ -28,3 +28,7 @@ internal fun prefetchTargets(
         .take(limit)
         .toList()
 }
+
+/** 批次执行前判断：窗口是否仍是最新的（否则旧批次应放弃）。 */
+internal fun isStillCurrent(latest: PrefetchWindow?, batch: PrefetchWindow): Boolean =
+    latest == null || latest == batch

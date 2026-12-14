@@ -47,6 +47,8 @@ object ThumbnailStore {
 
     /** 正在生成的任务：同一张照片在多个分组/预取里同时出现时只解码一次。 */
     private val inFlight = ConcurrentHashMap<String, Deferred<File?>>()
+    /** 仍为低优先级、可能在信号量上排队的 key；可见请求遇到时改走可见信号量。 */
+    private val pendingLowPriority: MutableSet<String> = ConcurrentHashMap.newKeySet()
 
     /**
      * 按格子像素选缩略图边长。源图略大于显示尺寸最划算：
@@ -125,7 +127,17 @@ object ThumbnailStore {
         val target = fileFor(context, photo, maxEdge)
         if (target.isFile && target.length() > 0L) return target
         val key = target.path
-        inFlight[key]?.let { return it.await() }
+        if (!lowPriority) {
+            // 可见请求：若同一文件的预取还在低优先级队列里排队，不能等它。
+            // 直接用可见信号量再解码一次；写入是 temp + rename，两份结果一致。
+            val pending = inFlight[key]
+            if (pending != null && pendingLowPriority.contains(key)) {
+                return createFile(context, photo, maxEdge, target, lowPriority = false)
+            }
+            pending?.let { return it.await() }
+        } else {
+            inFlight[key]?.let { return it.await() }
+        }
         val job = ioScope.async {
             createFile(context, photo, maxEdge, target, lowPriority)
         }
@@ -134,10 +146,12 @@ object ThumbnailStore {
             job.cancel()
             return existing.await()
         }
+        if (lowPriority) pendingLowPriority += key
         return try {
             job.await()
         } finally {
             inFlight.remove(key, job)
+            pendingLowPriority -= key
         }
     }
 
@@ -151,6 +165,8 @@ object ThumbnailStore {
         if (target.isFile && target.length() > 0L) return@withContext target
         val gate = if (lowPriority) prefetchSemaphore else semaphore
         gate.withPermit {
+            // 已拿到许可，不再处于“排队”状态，可见请求可以安全复用这个任务。
+            if (lowPriority) pendingLowPriority -= target.path
             if (target.isFile && target.length() > 0L) return@withPermit target
             val bitmap = runCatching { decode(context, photo, maxEdge) }.getOrNull()
                 ?: return@withPermit null
