@@ -550,40 +550,61 @@ internal fun sortedGroups(
     return ordered.map { it.third } + unvalued.map { it.third }
 }
 
-private val photoNameComparator: Comparator<ScannedPhoto> =
-    compareBy<ScannedPhoto> { it.namePinyin ?: PinyinKey.of(it.name) }
-        .thenBy { it.relPath }
+/**
+ * 装饰-排序-还原：拼音键与文本小写键只在装饰阶段算一次。
+ * PinyinKey.of 逐字符分配字符串，放到比较器里会被调用 O(n log n) 次。
+ */
+private data class NameKey(val pinyin: String, val relPath: String)
+private data class Decorated(val photo: ScannedPhoto, val name: NameKey, val value: Any?)
+
+private val nameComparator: Comparator<Decorated> =
+    compareBy<Decorated> { it.name.pinyin }.thenBy { it.name.relPath }
 
 internal fun sortPhotos(
     photos: List<ScannedPhoto>,
     mode: PhotoSort,
     descending: Boolean,
 ): List<ScannedPhoto> {
-    fun ordered(comparator: Comparator<ScannedPhoto>): List<ScannedPhoto> {
-        return photos.sortedWith(if (descending) comparator.reversed() else comparator)
+    val decorated = photos.map { photo ->
+        Decorated(
+            photo = photo,
+            name = NameKey(photo.namePinyin ?: PinyinKey.of(photo.name), photo.relPath),
+            value = when (mode) {
+                PhotoSort.Date -> photo.displayTime
+                PhotoSort.Size -> photo.size
+                PhotoSort.Camera -> photo.camera?.lowercase()?.takeIf { it.isNotBlank() }
+                PhotoSort.Lens -> photo.lens?.lowercase()?.takeIf { it.isNotBlank() }
+                PhotoSort.Format -> photo.name.substringAfterLast('.', "")
+                    .ifBlank { null }?.lowercase()
+                PhotoSort.Place -> photo.city?.lowercase()?.takeIf { it.isNotBlank() }
+                PhotoSort.Added -> photo.lastModified
+                PhotoSort.Name -> null
+            },
+        )
     }
 
-    fun textSort(selector: (ScannedPhoto) -> String?): List<ScannedPhoto> {
-        val unknown = photos.filter { selector(it).isNullOrBlank() }
-            .sortedWith(photoNameComparator)
-        val known = photos.filterNot { selector(it).isNullOrBlank() }
-        val comparator = compareBy<ScannedPhoto> { selector(it)!!.lowercase() }
-            .then(photoNameComparator)
+    fun ordered(valueOf: (Decorated) -> Comparable<*>): List<Decorated> {
+        val comparator = compareBy<Decorated> { valueOf(it) }.then(nameComparator)
+        return decorated.sortedWith(if (descending) comparator.reversed() else comparator)
+    }
+
+    fun textSort(): List<Decorated> {
+        val unknown = decorated.filter { it.value == null }.sortedWith(nameComparator)
+        val known = decorated.filterNot { it.value == null }
+        val comparator = compareBy<Decorated> { it.value as String }.then(nameComparator)
         return known.sortedWith(if (descending) comparator.reversed() else comparator) + unknown
     }
 
-    return when (mode) {
-        PhotoSort.Name -> ordered(photoNameComparator)
-        PhotoSort.Date -> ordered(compareBy<ScannedPhoto> { it.displayTime }.then(photoNameComparator))
-        PhotoSort.Size -> ordered(compareBy<ScannedPhoto> { it.size }.then(photoNameComparator))
-        PhotoSort.Camera -> textSort { it.camera }
-        PhotoSort.Lens -> textSort { it.lens }
-        PhotoSort.Format -> textSort { it.name.substringAfterLast('.', "").ifBlank { null } }
-        PhotoSort.Place -> textSort { it.city }
-        PhotoSort.Added -> ordered(
-            compareBy<ScannedPhoto> { it.lastModified }.then(photoNameComparator),
+    val ordered = when (mode) {
+        PhotoSort.Name -> decorated.sortedWith(
+            if (descending) nameComparator.reversed() else nameComparator,
         )
+        PhotoSort.Date -> ordered { it.value as Long }
+        PhotoSort.Size -> ordered { it.value as Long }
+        PhotoSort.Added -> ordered { it.value as Long }
+        PhotoSort.Camera, PhotoSort.Lens, PhotoSort.Format, PhotoSort.Place -> textSort()
     }
+    return ordered.map { it.photo }
 }
 
 internal data class DeleteRequest(

@@ -15,6 +15,8 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import coil3.ImageLoader
 import coil3.compose.AsyncImage
+import coil3.compose.useExistingImageAsPlaceholder
+import coil3.request.ImageRequest
 import io.github.shaoxianshi.gallery.R
 import io.github.shaoxianshi.gallery.core.data.saf.ScannedPhoto
 import io.github.shaoxianshi.gallery.core.data.saf.ThumbnailStore
@@ -28,24 +30,42 @@ fun CachedPhotoImage(
     modifier: Modifier = Modifier,
     contentDescription: String? = null,
     contentScale: ContentScale = ContentScale.Crop,
+    thumbnailEdge: Int = ThumbnailStore.DEFAULT_MAX_EDGE,
 ) {
     val context = LocalContext.current
-    var thumbnail by remember(photo.uri, photo.size, photo.lastModified) {
-        mutableStateOf(ThumbnailStore.cached(context, photo))
+    // 与 PhotoTile 一致：首选精确尺寸，没有则复用任意已生成的尺寸，避免空位闪烁。
+    var thumbnail by remember(photo.uri, photo.size, photo.lastModified, thumbnailEdge) {
+        mutableStateOf(
+            ThumbnailStore.cached(context, photo, thumbnailEdge)
+                ?: ThumbnailStore.cachedAny(context, photo, thumbnailEdge),
+        )
     }
-    var failed by remember(photo.uri, photo.size, photo.lastModified) {
+    var failed by remember(photo.uri, photo.size, photo.lastModified, thumbnailEdge) {
         mutableStateOf(false)
     }
-    LaunchedEffect(photo.uri, photo.size, photo.lastModified) {
-        if (thumbnail == null && !failed) {
-            val file = ThumbnailStore.ensure(context, photo)
-            if (file == null) failed = true else thumbnail = file
+    LaunchedEffect(photo.uri, photo.size, photo.lastModified, thumbnailEdge) {
+        if (!failed) {
+            val file = ThumbnailStore.ensure(context, photo, thumbnailEdge)
+            if (file == null) {
+                if (thumbnail == null) failed = true
+            } else {
+                thumbnail = file
+            }
         }
     }
-    val model: Any? = thumbnail ?: if (failed) photo.uri else null
-    if (model != null) {
+    val imageRequest = remember(thumbnail, failed, thumbnailEdge) {
+        val data = thumbnail ?: if (failed) photo.uri else null
+        data?.let {
+            ImageRequest.Builder(context)
+                .data(it)
+                .size(thumbnailEdge)
+                .useExistingImageAsPlaceholder(true)
+                .build()
+        }
+    }
+    if (imageRequest != null) {
         AsyncImage(
-            model = model,
+            model = imageRequest,
             imageLoader = imageLoader,
             contentDescription = contentDescription,
             contentScale = contentScale,

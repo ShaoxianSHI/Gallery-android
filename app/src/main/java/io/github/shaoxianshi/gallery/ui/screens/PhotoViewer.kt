@@ -10,7 +10,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.navigationBars
@@ -34,7 +33,6 @@ import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -328,7 +326,7 @@ internal fun PhotoViewer(
                         }
                     }
 
-                    else -> ViewerInfoPage(
+                    else -> FullPhotoInfoSheet(
                         photo = current,
                         events = if (current.eventIds.isNotEmpty()) {
                             events.filter { it.id in current.eventIds }
@@ -390,29 +388,6 @@ private const val VIEWER_IMAGE_PAGE = 0
 private const val VIEWER_INFO_PAGE = 1
 
 /** 信息页：和原来的底部浮层长得一样，只是现在是大图页上方的一页。 */
-@Composable
-private fun ViewerInfoPage(
-    photo: ScannedPhoto,
-    events: List<EventEntity>,
-) {
-    Box(modifier = Modifier.fillMaxSize()) {
-        Surface(
-            modifier = Modifier
-                .align(Alignment.BottomCenter)
-                .fillMaxWidth()
-                .fillMaxHeight(0.94f)
-                .clip(RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp)),
-            color = MaterialTheme.colorScheme.background,
-        ) {
-            PhotoInfoScreen(
-                photo = photo,
-                events = events,
-                modifier = Modifier.fillMaxWidth(),
-            )
-        }
-    }
-}
-
 private enum class AlbumAction { Copy, Move }
 
 @Composable

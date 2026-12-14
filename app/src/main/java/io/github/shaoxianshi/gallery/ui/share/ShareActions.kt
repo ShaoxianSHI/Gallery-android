@@ -9,12 +9,7 @@ import io.github.shaoxianshi.gallery.core.data.saf.ScannedPhoto
 
 
 internal fun sharePhoto(context: Context, photo: ScannedPhoto) {
-    val intent = Intent(Intent.ACTION_SEND).apply {
-        type = photo.mimeType.ifBlank { "image/*" }
-        putExtra(Intent.EXTRA_STREAM, photo.uri)
-        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-    }
-    context.startActivity(Intent.createChooser(intent, null))
+    shareUri(context, photo.uri, photo.mimeType)
 }
 
 internal fun sharePhotos(context: Context, photos: List<ScannedPhoto>) {

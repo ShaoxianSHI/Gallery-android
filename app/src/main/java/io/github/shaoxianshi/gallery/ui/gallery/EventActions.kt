@@ -11,6 +11,7 @@ import io.github.shaoxianshi.gallery.core.data.index.withStored
 import io.github.shaoxianshi.gallery.core.data.saf.DesktopEventSync
 import io.github.shaoxianshi.gallery.core.data.saf.ScannedPhoto
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -20,12 +21,10 @@ internal class EventActions(
     private val context: Context,
     private val scope: CoroutineScope,
     private val photoDao: PhotoDao,
-    private val libraryUri: () -> String,
-    private val photos: () -> List<ScannedPhoto>,
-    private val viewerPhotos: () -> List<ScannedPhoto>,
-    private val onPhotos: (List<ScannedPhoto>) -> Unit,
-    private val onViewerPhotos: (List<ScannedPhoto>) -> Unit,
-    private val onEvents: (List<EventEntity>) -> Unit,
+    private val libraryUri: StateFlow<String>,
+    private val photos: StateFlow<List<ScannedPhoto>>,
+    private val viewerPhotos: StateFlow<List<ScannedPhoto>>,
+    private val sink: GalleryStateSink,
     private val onToast: (Int) -> Unit,
 ) {
     fun create(
@@ -38,7 +37,7 @@ internal class EventActions(
             operation = {
                 DesktopEventSync.create(
                     context = context,
-                    treeUri = Uri.parse(libraryUri()),
+                    treeUri = Uri.parse(libraryUri.value),
                     dao = photoDao,
                     draft = draft,
                     targets = targets.map { it.relPath },
@@ -55,7 +54,7 @@ internal class EventActions(
             operation = {
                 DesktopEventSync.update(
                     context = context,
-                    treeUri = Uri.parse(libraryUri()),
+                    treeUri = Uri.parse(libraryUri.value),
                     dao = photoDao,
                     event = event,
                     draft = draft,
@@ -70,7 +69,7 @@ internal class EventActions(
             operation = {
                 DesktopEventSync.delete(
                     context = context,
-                    treeUri = Uri.parse(libraryUri()),
+                    treeUri = Uri.parse(libraryUri.value),
                     dao = photoDao,
                     event = event,
                 )
@@ -93,7 +92,7 @@ internal class EventActions(
             operation = {
                 DesktopEventSync.assignMany(
                     context = context,
-                    treeUri = Uri.parse(libraryUri()),
+                    treeUri = Uri.parse(libraryUri.value),
                     dao = photoDao,
                     events = events,
                     targets = targets.map { it.relPath },
@@ -114,7 +113,7 @@ internal class EventActions(
         onSuccess: () -> Unit = {},
     ) {
         if (events.isEmpty()) return
-        val relPath = photos().firstOrNull { it.uri.toString() == photoUri }?.relPath
+        val relPath = photos.value.firstOrNull { it.uri.toString() == photoUri }?.relPath
         if (relPath == null) {
             onToast(R.string.event_sync_failed)
             return
@@ -123,7 +122,7 @@ internal class EventActions(
             operation = {
                 DesktopEventSync.setCoverMany(
                     context = context,
-                    treeUri = Uri.parse(libraryUri()),
+                    treeUri = Uri.parse(libraryUri.value),
                     dao = photoDao,
                     events = events,
                     relPath = relPath,
@@ -153,7 +152,7 @@ internal class EventActions(
             operation = {
                 DesktopEventSync.leaveMany(
                     context = context,
-                    treeUri = Uri.parse(libraryUri()),
+                    treeUri = Uri.parse(libraryUri.value),
                     dao = photoDao,
                     events = events,
                     targets = targets.map { it.relPath },
@@ -169,7 +168,7 @@ internal class EventActions(
             operation = {
                 DesktopEventSync.clearCover(
                     context = context,
-                    treeUri = Uri.parse(libraryUri()),
+                    treeUri = Uri.parse(libraryUri.value),
                     dao = photoDao,
                     event = event,
                 )
@@ -198,7 +197,7 @@ internal class EventActions(
     }
 
     private suspend fun refreshAfterSync() {
-        onEvents(withContext(Dispatchers.IO) { photoDao.events() })
+        sink.setEvents(withContext(Dispatchers.IO) { photoDao.events() })
         val stored = withContext(Dispatchers.IO) {
             photoDao.all().associateBy { it.uri }
         }
@@ -209,7 +208,7 @@ internal class EventActions(
             return withStored(stored[uri.toString()])
                 .withEventBindings(bindings[relPath].orEmpty())
         }
-        onPhotos(photos().map { it.refreshed() })
-        onViewerPhotos(viewerPhotos().map { it.refreshed() })
+        sink.setPhotos(photos.value.map { it.refreshed() })
+        sink.setViewerPhotos(viewerPhotos.value.map { it.refreshed() })
     }
 }

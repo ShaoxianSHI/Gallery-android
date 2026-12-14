@@ -6,6 +6,7 @@ import io.github.shaoxianshi.gallery.ScanService
 import io.github.shaoxianshi.gallery.core.data.index.EventEntity
 import io.github.shaoxianshi.gallery.core.data.index.PhotoDao
 import io.github.shaoxianshi.gallery.core.data.index.PhotoEntity
+import io.github.shaoxianshi.gallery.core.data.index.PhotoEventBinding
 import io.github.shaoxianshi.gallery.core.data.index.toEntity
 import io.github.shaoxianshi.gallery.core.data.index.withEventBindings
 import io.github.shaoxianshi.gallery.core.data.index.withFallback
@@ -13,10 +14,12 @@ import io.github.shaoxianshi.gallery.core.data.index.withStored
 import io.github.shaoxianshi.gallery.core.data.saf.DesktopEventSync
 import io.github.shaoxianshi.gallery.core.data.saf.DesktopIndexSync
 import io.github.shaoxianshi.gallery.core.data.saf.SafPhotoScanner
+import io.github.shaoxianshi.gallery.core.data.saf.ThumbnailStore
 import io.github.shaoxianshi.gallery.core.data.saf.ScannedPhoto
 import io.github.shaoxianshi.gallery.core.data.saf.isVideo
 import io.github.shaoxianshi.gallery.core.data.settings.AppSettings
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
@@ -34,25 +37,21 @@ internal class LibraryScanController(
     private val context: Context,
     private val scope: CoroutineScope,
     private val photoDao: PhotoDao,
-    private val libraryUri: () -> String,
-    private val scanning: () -> Boolean,
-    private val photos: () -> List<ScannedPhoto>,
-    private val onScanning: (Boolean) -> Unit,
-    private val onError: (String?) -> Unit,
-    private val onPhotos: (List<ScannedPhoto>) -> Unit,
-    private val onFolderCount: (Int) -> Unit,
-    private val onFolders: (List<String>) -> Unit,
-    private val onLastScan: (Long) -> Unit,
-    private val onEvents: (List<EventEntity>) -> Unit,
+    private val libraryUri: StateFlow<String>,
+    private val scanning: StateFlow<Boolean>,
+    private val photos: StateFlow<List<ScannedPhoto>>,
+    private val sink: GalleryStateSink,
 ) {
+    private val guard = ScanGuard()
+
     fun start() {
-        val uriText = libraryUri()
-        if (uriText.isBlank() || scanning()) return
+        val uriText = libraryUri.value
+        if (uriText.isBlank() || scanning.value || !guard.acquire()) return
         scope.launch {
             ScanService.start(context)
             try {
-                onScanning(true)
-                onError(null)
+                sink.setScanning(true)
+                sink.setScanError(null)
                 val treeUri = Uri.parse(uriText)
                 val structural = withContext(Dispatchers.IO) {
                     SafPhotoScanner.scan(
@@ -62,8 +61,8 @@ internal class LibraryScanController(
                     )
                 }
                 if (!structural.ok) {
-                    onError(structural.error)
-                    onScanning(false)
+                    sink.setScanError(structural.error)
+                    sink.setScanning(false)
                     return@launch
                 }
                 val previous = withContext(Dispatchers.IO) {
@@ -76,12 +75,14 @@ internal class LibraryScanController(
                     photo.withStored(previous[photo.uri.toString()])
                         .withEventBindings(bindings[photo.relPath].orEmpty())
                 }
-                onPhotos(merged)
-                onFolderCount(structural.folderCount)
-                onFolders(structural.folders)
-                onScanning(false)
+                // 发布点 1：结构扫描结果，网格立刻可用。
+                var current = merged
+                sink.setPhotos(current)
+                sink.setFolderCount(structural.folderCount)
+                sink.setFolders(structural.folders)
+                sink.setScanning(false)
                 val now = System.currentTimeMillis()
-                onLastScan(now)
+                sink.setLastScanAt(now)
                 AppSettings.saveLastScan(context, now)
                 AppSettings.saveAlbumFolders(context, structural.folders)
                 withContext(Dispatchers.IO) {
@@ -91,25 +92,23 @@ internal class LibraryScanController(
                 withContext(Dispatchers.IO) {
                     DesktopEventSync.import(context, treeUri, photoDao)
                 }
-                onEvents(withContext(Dispatchers.IO) { photoDao.events() })
+                sink.setEvents(withContext(Dispatchers.IO) { photoDao.events() })
                 val indexStatus = withContext(Dispatchers.IO) {
                     DesktopIndexSync.import(context, treeUri, photoDao)
                 }
                 if (!indexStatus.ok) {
                     android.util.Log.w("Gallery", "desktop index: ${indexStatus.error}")
                 }
-                val desktopStored = withContext(Dispatchers.IO) {
-                    photoDao.all().associateBy { it.uri }
+                // 桌面数据先累积到本地快照，不逐阶段发布，避免反复触发整页重算。
+                current = withContext(Dispatchers.IO) {
+                    val stored: Map<String, PhotoEntity> = photoDao.all().associateBy { it.uri }
+                    val eventBindings: Map<String, List<PhotoEventBinding>> =
+                        photoDao.eventBindings().groupBy { it.relPath }
+                    current.map {
+                        it.withStored(stored[it.uri.toString()])
+                            .withEventBindings(eventBindings[it.relPath].orEmpty())
+                    }
                 }
-                val desktopBindings = withContext(Dispatchers.IO) {
-                    photoDao.eventBindings().groupBy { it.relPath }
-                }
-                onPhotos(
-                    photos().map {
-                        it.withStored(desktopStored[it.uri.toString()])
-                            .withEventBindings(desktopBindings[it.relPath].orEmpty())
-                    },
-                )
 
                 // 第二阶段：网格已经可用，只补新增/变更/缺尺寸的照片。
                 // 文件没变且宽高已齐的照片没有必要每次重扫都读 512KB 头。
@@ -121,9 +120,10 @@ internal class LibraryScanController(
                     "scan: enrich ${toEnrich.size}/${structural.photos.size}",
                 )
                 val enrichedByPath = HashMap<String, ScannedPhoto>(toEnrich.size)
+                // 一次构建，批次之间原地更新；不再每 16 张重建一次全表 Map。
+                val currentByPath = HashMap(current.associateBy { it.relPath })
                 val ioLimit = Semaphore(4)
                 for (batch in toEnrich.chunked(16)) {
-                    val currentByPath = photos().associateBy { it.relPath }
                     val enriched = coroutineScope {
                         batch.map { base ->
                             async(Dispatchers.IO) {
@@ -134,33 +134,34 @@ internal class LibraryScanController(
                             }
                         }.awaitAll()
                     }
-                    enriched.forEach { enrichedByPath[it.relPath] = it }
-                    val currentPaths = currentByPath.keys
-                    val changed = enriched.filter { it.relPath in currentPaths }
-                    if (changed.isNotEmpty()) {
+                    enriched.forEach { item ->
+                        enrichedByPath[item.relPath] = item
+                        currentByPath[item.relPath] = item
+                    }
+                    if (enriched.isNotEmpty()) {
                         withContext(Dispatchers.IO) {
-                            photoDao.upsertEnriched(changed.map { it.toEntity() })
+                            photoDao.upsertEnriched(enriched.map { it.toEntity() })
                         }
                     }
                 }
-                onPhotos(
-                    photos().map { photo ->
-                        enrichedByPath[photo.relPath]?.withFallback(photo) ?: photo
-                    },
-                )
-                val finalState = withContext(Dispatchers.IO) {
-                    photoDao.all().associateBy { it.uri }
+                current = current.map { photo ->
+                    enrichedByPath[photo.relPath]?.withFallback(photo) ?: photo
                 }
-                val finalBindings = withContext(Dispatchers.IO) {
-                    photoDao.eventBindings().groupBy { it.relPath }
-                }
-                onPhotos(
-                    photos().map {
+                // 发布点 2：桌面导入 + 补全后的最终状态。
+                current = withContext(Dispatchers.IO) {
+                    val finalState: Map<String, PhotoEntity> =
+                        photoDao.all().associateBy { it.uri }
+                    val finalBindings: Map<String, List<PhotoEventBinding>> =
+                        photoDao.eventBindings().groupBy { it.relPath }
+                    current.map {
                         it.withStored(finalState[it.uri.toString()])
                             .withEventBindings(finalBindings[it.relPath].orEmpty())
-                    },
-                )
+                    }
+                }
+                sink.setPhotos(current)
+                ThumbnailStore.prune(context, current)
             } finally {
+                guard.release()
                 ScanService.stop(context)
             }
         }

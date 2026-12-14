@@ -6,10 +6,12 @@ import android.provider.DocumentsContract
 import android.widget.Toast
 import io.github.shaoxianshi.gallery.R
 import io.github.shaoxianshi.gallery.core.data.index.PhotoDao
+import io.github.shaoxianshi.gallery.core.data.saf.DesktopEventSync
 import io.github.shaoxianshi.gallery.core.data.saf.ScannedPhoto
 import io.github.shaoxianshi.gallery.core.data.saf.SafJournal
 import io.github.shaoxianshi.gallery.core.data.saf.TrashService
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -19,12 +21,10 @@ internal class DeleteActions(
     private val context: Context,
     private val scope: CoroutineScope,
     private val photoDao: PhotoDao,
-    private val libraryUri: () -> String,
-    private val photos: () -> List<ScannedPhoto>,
-    private val viewerPhotos: () -> List<ScannedPhoto>,
-    private val onPhotos: (List<ScannedPhoto>) -> Unit,
-    private val onViewerPhotos: (List<ScannedPhoto>) -> Unit,
-    private val onViewerClosed: () -> Unit,
+    private val libraryUri: StateFlow<String>,
+    private val photos: StateFlow<List<ScannedPhoto>>,
+    private val viewerPhotos: StateFlow<List<ScannedPhoto>>,
+    private val sink: GalleryStateSink,
     private val onPrepared: (DeleteRequest) -> Unit,
 ) {
     fun prepare(items: List<ScannedPhoto>) {
@@ -48,20 +48,23 @@ internal class DeleteActions(
             }
             val paths = succeeded.map { it.relPath }.toSet()
             withContext(Dispatchers.IO) {
-                photoDao.deleteWithFts(succeeded.map { it.uri.toString() })
+                photoDao.deleteWithFts(
+                    succeeded.map { it.uri.toString() },
+                    succeeded.map { DesktopEventSync.normalizeRelPath(it.relPath) },
+                )
                 succeeded.forEach { photo ->
                     SafJournal.appendDelete(
                         context,
-                        Uri.parse(libraryUri()),
+                        Uri.parse(libraryUri.value),
                         photo.relPath,
                         photo.size,
                         "permanent",
                     )
                 }
             }
-            onPhotos(photos().filterNot { it.relPath in paths })
-            onViewerPhotos(viewerPhotos().filterNot { it.relPath in paths })
-            if (succeeded.isNotEmpty()) onViewerClosed()
+            sink.setPhotos(photos.value.filterNot { it.relPath in paths })
+            sink.setViewerPhotos(viewerPhotos.value.filterNot { it.relPath in paths })
+            if (succeeded.isNotEmpty()) sink.setViewerIndex(null)
             if (succeeded.size < items.size) {
                 Toast.makeText(
                     context,
@@ -81,20 +84,23 @@ internal class DeleteActions(
         scope.launch {
             val paths = items.map { it.relPath }.toSet()
             withContext(Dispatchers.IO) {
-                photoDao.deleteWithFts(items.map { it.uri.toString() })
+                photoDao.deleteWithFts(
+                    items.map { it.uri.toString() },
+                    items.map { DesktopEventSync.normalizeRelPath(it.relPath) },
+                )
                 items.forEach { photo ->
                     SafJournal.appendDelete(
                         context,
-                        Uri.parse(libraryUri()),
+                        Uri.parse(libraryUri.value),
                         photo.relPath,
                         photo.size,
                         "system_trash",
                     )
                 }
             }
-            onPhotos(photos().filterNot { it.relPath in paths })
-            onViewerPhotos(viewerPhotos().filterNot { it.relPath in paths })
-            onViewerClosed()
+            sink.setPhotos(photos.value.filterNot { it.relPath in paths })
+            sink.setViewerPhotos(viewerPhotos.value.filterNot { it.relPath in paths })
+            sink.setViewerIndex(null)
         }
     }
 }

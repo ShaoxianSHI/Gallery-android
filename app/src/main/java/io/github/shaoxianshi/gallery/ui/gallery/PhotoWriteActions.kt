@@ -9,8 +9,10 @@ import io.github.shaoxianshi.gallery.core.collation.PinyinKey
 import io.github.shaoxianshi.gallery.core.data.index.PhotoDao
 import io.github.shaoxianshi.gallery.core.data.index.toEntity
 import io.github.shaoxianshi.gallery.core.data.saf.DesktopEventSync
+import io.github.shaoxianshi.gallery.core.data.saf.DocumentPaths
 import io.github.shaoxianshi.gallery.core.data.saf.ScannedPhoto
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -20,22 +22,21 @@ internal class PhotoWriteActions(
     private val context: Context,
     private val scope: CoroutineScope,
     private val photoDao: PhotoDao,
-    private val libraryUri: () -> String,
-    private val photos: () -> List<ScannedPhoto>,
-    private val viewerPhotos: () -> List<ScannedPhoto>,
-    private val onPhotos: (List<ScannedPhoto>) -> Unit,
-    private val onViewerPhotos: (List<ScannedPhoto>) -> Unit,
-    private val onViewerClosed: () -> Unit,
+    private val libraryUri: StateFlow<String>,
+    private val photos: StateFlow<List<ScannedPhoto>>,
+    private val viewerPhotos: StateFlow<List<ScannedPhoto>>,
+    private val sink: GalleryStateSink,
     private val onScan: () -> Unit,
     private val onToast: (Int) -> Unit,
+    private val onToastText: (String) -> Unit,
 ) {
     fun toggleFavorite(photo: ScannedPhoto) {
         val next = !photo.favorite
-        onPhotos(
-            photos().map { if (it.relPath == photo.relPath) it.copy(favorite = next) else it },
+        sink.setPhotos(
+            photos.value.map { if (it.relPath == photo.relPath) it.copy(favorite = next) else it },
         )
-        onViewerPhotos(
-            viewerPhotos().map {
+        sink.setViewerPhotos(
+            viewerPhotos.value.map {
                 if (it.relPath == photo.relPath) it.copy(favorite = next) else it
             },
         )
@@ -47,14 +48,7 @@ internal class PhotoWriteActions(
     }
 
     fun rename(photo: ScannedPhoto, raw: String) {
-        val trimmed = raw.trim()
-        val extension = photo.name.substringAfterLast('.', "")
-        val newName = when {
-            trimmed.isBlank() || '/' in trimmed || '\\' in trimmed -> null
-            '.' in trimmed -> trimmed
-            extension.isNotBlank() -> "$trimmed.$extension"
-            else -> trimmed
-        }
+        val newName = resolveRenameTarget(photo.name, raw)
         when {
             newName == null -> onToast(R.string.rename_failed)
             newName == photo.name -> Unit
@@ -89,9 +83,9 @@ internal class PhotoWriteActions(
                 if (photo.hasEventBinding()) {
                     relocateBinding(photo.relPath, newRelPath)
                 }
-                onPhotos(photos().map { if (it.relPath == photo.relPath) updated else it })
-                onViewerPhotos(
-                    viewerPhotos().map { if (it.relPath == photo.relPath) updated else it },
+                sink.setPhotos(photos.value.map { if (it.relPath == photo.relPath) updated else it })
+                sink.setViewerPhotos(
+                    viewerPhotos.value.map { if (it.relPath == photo.relPath) updated else it },
                 )
                 onToast(R.string.rename_done)
             }
@@ -188,21 +182,33 @@ internal class PhotoWriteActions(
 
     private fun copyFile(photo: ScannedPhoto, parent: Uri?, name: String): Boolean {
         if (parent == null) return false
+        var created: Uri? = null
         return runCatching {
             val resolver = context.contentResolver
-            val created = DocumentsContract.createDocument(
+            val target = DocumentsContract.createDocument(
                 resolver,
                 parent,
                 photo.mimeType.ifBlank { "application/octet-stream" },
                 name,
             ) ?: return@runCatching false
+            created = target
             resolver.openInputStream(photo.uri)?.use { input ->
-                resolver.openOutputStream(created)?.use { output -> input.copyTo(output) }
+                resolver.openOutputStream(target)?.use { output -> input.copyTo(output) }
+                    ?: return@runCatching false
             } ?: return@runCatching false
             true
         }.onFailure {
             android.util.Log.w("Gallery", "copy failed: ${photo.name}", it)
-        }.getOrDefault(false)
+        }.getOrDefault(false).also { ok ->
+            // 拷贝失败不留空文件/半截文件；下一次扫描也不会把它当成有效照片。
+            if (!ok) {
+                created?.let { target ->
+                    runCatching {
+                        DocumentsContract.deleteDocument(context.contentResolver, target)
+                    }
+                }
+            }
+        }
     }
 
     fun copyToAlbum(photo: ScannedPhoto, folder: String) {
@@ -212,25 +218,7 @@ internal class PhotoWriteActions(
             return
         }
         scope.launch {
-            val copied = withContext(Dispatchers.IO) {
-                runCatching {
-                    val resolver = context.contentResolver
-                    val created = DocumentsContract.createDocument(
-                        resolver,
-                        parent,
-                        photo.mimeType.ifBlank { "application/octet-stream" },
-                        photo.name,
-                    ) ?: return@runCatching false
-                    resolver.openInputStream(photo.uri)?.use { input ->
-                        resolver.openOutputStream(created)?.use { output ->
-                            input.copyTo(output)
-                        }
-                    } ?: return@runCatching false
-                    true
-                }.onFailure {
-                    android.util.Log.w("Gallery", "copy failed", it)
-                }.getOrDefault(false)
-            }
+            val copied = withContext(Dispatchers.IO) { copyFile(photo, parent, photo.name) }
             if (copied) {
                 onToast(R.string.copy_done)
                 onScan()
@@ -242,15 +230,10 @@ internal class PhotoWriteActions(
 
     fun moveToAlbum(photo: ScannedPhoto, folder: String) {
         val parent = albumParent(folder)
-        val tree = Uri.parse(libraryUri())
+        val tree = Uri.parse(libraryUri.value)
         val sourceParent = runCatching {
-            val sourceId = DocumentsContract.getDocumentId(photo.uri)
-            val sourceParentId = sourceId.substringBeforeLast('/', "")
-            if (sourceParentId.isBlank()) {
-                null
-            } else {
-                DocumentsContract.buildDocumentUriUsingTree(tree, sourceParentId)
-            }
+            DocumentPaths.parentDocumentId(DocumentsContract.getDocumentId(photo.uri))
+                ?.let { DocumentsContract.buildDocumentUriUsingTree(tree, it) }
         }.getOrNull()
         if (parent == null || sourceParent == null) {
             onToast(R.string.move_failed)
@@ -281,7 +264,7 @@ internal class PhotoWriteActions(
                 relocateBinding(photo.relPath, newRelPath)
             }
             onToast(R.string.move_done)
-            onViewerClosed()
+            sink.setViewerIndex(null)
             onScan()
         }
     }
@@ -292,18 +275,15 @@ internal class PhotoWriteActions(
             onToast(R.string.move_failed)
             return
         }
-        val tree = Uri.parse(libraryUri())
+        val tree = Uri.parse(libraryUri.value)
         scope.launch {
             val moved = withContext(Dispatchers.IO) {
                 items.mapNotNull { photo ->
                     runCatching {
-                        val sourceId = DocumentsContract.getDocumentId(photo.uri)
-                        val sourceParentId = sourceId.substringBeforeLast('/', "")
-                        if (sourceParentId.isBlank()) return@runCatching null
-                        val sourceParent = DocumentsContract.buildDocumentUriUsingTree(
-                            tree,
-                            sourceParentId,
-                        )
+                        val parentId = DocumentPaths.parentDocumentId(
+                            DocumentsContract.getDocumentId(photo.uri),
+                        ) ?: return@runCatching null
+                        val sourceParent = DocumentsContract.buildDocumentUriUsingTree(tree, parentId)
                         val newUri = DocumentsContract.moveDocument(
                             context.contentResolver,
                             photo.uri,
@@ -330,19 +310,22 @@ internal class PhotoWriteActions(
                 }
             }
             relocateBindings(bindingMoves)
-            if (moved.isNotEmpty()) {
-                onToast(R.string.move_done)
-                onScan()
-            } else {
-                onToast(R.string.move_failed)
+            val failed = items.size - moved.size
+            when {
+                moved.isEmpty() -> onToast(R.string.move_failed)
+                failed > 0 -> onToastText(
+                    context.getString(R.string.move_some_failed, moved.size, failed),
+                )
+                else -> onToast(R.string.move_done)
             }
+            if (moved.isNotEmpty()) onScan()
         }
     }
 
     /** 文件路径变了以后，把桌面 events.db 与本地 photo_events 的绑定一起迁移。 */
     private suspend fun relocateBindings(mapping: Map<String, String>) {
         if (mapping.isEmpty()) return
-        val tree = libraryUri().takeIf { it.isNotBlank() }?.let(Uri::parse) ?: return
+        val tree = libraryUri.value.takeIf { it.isNotBlank() }?.let(Uri::parse) ?: return
         withContext(Dispatchers.IO) {
             runCatching {
                 DesktopEventSync.relocatePaths(context, tree, photoDao, mapping)
@@ -367,9 +350,9 @@ internal class PhotoWriteActions(
 
     private fun albumParent(folder: String): Uri? {
         return runCatching {
-            val tree = Uri.parse(libraryUri())
+            val tree = Uri.parse(libraryUri.value)
             val rootId = DocumentsContract.getTreeDocumentId(tree)
-            val targetId = if (folder.isBlank()) rootId else "$rootId/$folder"
+            val targetId = DocumentPaths.childDocumentId(rootId, folder) ?: return@runCatching null
             DocumentsContract.buildDocumentUriUsingTree(tree, targetId)
         }.getOrNull()
     }

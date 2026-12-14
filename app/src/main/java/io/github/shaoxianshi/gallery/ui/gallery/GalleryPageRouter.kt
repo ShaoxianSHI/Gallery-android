@@ -126,8 +126,9 @@ internal fun GalleryPageRouter(
         facetFilterMode = state.facetFilterMode,
         facetFilterKey = state.facetFilterKey,
     )
-    val levelPhotos = remember(state.photos, state.events, searchFilter) {
-        filterPhotos(state.photos, state.events, searchFilter)
+    val eventLookup = remember(state.events) { EventLookup(state.events) }
+    val levelPhotos = remember(state.photos, eventLookup, searchFilter) {
+        filterPhotos(state.photos, eventLookup, searchFilter)
     }
     pageStateHolder.SaveableStateProvider(state.page.name) {
         when (state.page) {

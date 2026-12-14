@@ -3,6 +3,7 @@ package io.github.shaoxianshi.gallery.ui.gallery
 import io.github.shaoxianshi.gallery.R
 import android.Manifest
 import android.app.Activity
+import android.app.Application
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
@@ -13,6 +14,10 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.result.IntentSenderRequest
 import androidx.core.content.ContextCompat
+import androidx.lifecycle.SavedStateViewModelFactory
+import androidx.savedstate.SavedStateRegistryOwner
+import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.ViewModelStoreOwner
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.grid.items
@@ -24,6 +29,8 @@ import androidx.compose.material3.DrawerValue
 import androidx.compose.material3.rememberDrawerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -79,6 +86,7 @@ import io.github.shaoxianshi.gallery.core.data.settings.ActionContext
 import io.github.shaoxianshi.gallery.core.data.settings.AppSettings
 import io.github.shaoxianshi.gallery.core.data.settings.NavigationConfig
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -93,7 +101,31 @@ private data class AlbumNameRequest(
 
 @Composable
 fun GalleryApp() {
-    val nav = GalleryNavigationState.remember()
+    val contextForVm = LocalContext.current
+    val owner = contextForVm as ViewModelStoreOwner
+    val vmFactory = SavedStateViewModelFactory(
+        contextForVm.applicationContext as Application,
+        owner as SavedStateRegistryOwner,
+    )
+    val vm = ViewModelProvider(owner, vmFactory)[GalleryViewModel::class.java]
+    val libraryUri by vm.libraryUri.collectAsState()
+    val libraryReady by vm.libraryReady.collectAsState()
+    val probe by vm.probe.collectAsState()
+    val photos by vm.photos.collectAsState()
+    val events by vm.events.collectAsState()
+    val folders by vm.folders.collectAsState()
+    val folderCount by vm.folderCount.collectAsState()
+    val scanning by vm.scanning.collectAsState()
+    val scanError by vm.scanError.collectAsState()
+    val lastScanAt by vm.lastScanAt.collectAsState()
+    val viewerPhotos by vm.viewerPhotos.collectAsState()
+    val viewerIndex by vm.viewerIndex.collectAsState()
+
+    val nav = GalleryNavigationState.remember().also {
+        // 多选集合由 ViewModel 的 SavedStateHandle 持有，旋转/进程恢复后仍在。
+        it.selectedPaths = vm.selectedPaths
+        it.selectedGroupKeys = vm.selectedGroupKeys
+    }
     var startupNavApplied by rememberSaveable { mutableStateOf(false) }
     fun applyFirstNavigation(config: NavigationConfig) {
         val first = config.tabs.firstNotNullOfOrNull(NavItem::byKey) ?: NavItem.All
@@ -103,17 +135,11 @@ fun GalleryApp() {
         startupNavApplied = true
     }
     var navConfigLoaded by remember { mutableStateOf(false) }
-    var libraryUri by remember { mutableStateOf("") }
+    // 启动阶段禁止写回：必须等 libraryUri 与 navConfig 都加载完，否则会把库级配置
+    // 误写到应用级 NAV_TABS，表现为重装后底部导航被重置。
+    var settingsStartupLoaded by remember { mutableStateOf(false) }
     var navConfig by remember { mutableStateOf(NavigationConfig()) }
     var showSettings by remember { mutableStateOf(false) }
-    var probe by remember { mutableStateOf<LibraryProbe?>(null) }
-    var photos by remember { mutableStateOf<List<ScannedPhoto>>(emptyList()) }
-    var folders by remember { mutableStateOf<List<String>>(emptyList()) }
-    var folderCount by remember { mutableIntStateOf(0) }
-    var scanning by remember { mutableStateOf(false) }
-    var scanError by remember { mutableStateOf<String?>(null) }
-    var viewerPhotos by remember { mutableStateOf<List<ScannedPhoto>>(emptyList()) }
-    var viewerIndex by remember { mutableStateOf<Int?>(null) }
     var slideshowLaunch by remember { mutableStateOf<SlideshowLaunch?>(null) }
     var deleteRequest by remember { mutableStateOf<DeleteRequest?>(null) }
     var pendingTrash by remember { mutableStateOf<List<ScannedPhoto>>(emptyList()) }
@@ -131,10 +157,48 @@ fun GalleryApp() {
         resetPhotoGridScroll()
         resetGroupGridScroll()
         nav.pendingScroll = null
+        vm.setPhotoScroll(0, 0)
+        vm.setGroupScroll(0, 0)
+    }
+
+    // 多选与滚动位置写入 ViewModel 的 SavedStateHandle，进程被杀后仍可恢复。
+    LaunchedEffect(Unit) {
+        snapshotFlow { nav.selectedPaths }
+            .distinctUntilChanged()
+            .collect { vm.setSelectedPaths(it) }
+    }
+    LaunchedEffect(Unit) {
+        snapshotFlow { nav.selectedGroupKeys }
+            .distinctUntilChanged()
+            .collect { vm.setSelectedGroupKeys(it) }
+    }
+    LaunchedEffect(Unit) {
+        snapshotFlow {
+            photosGridState.firstVisibleItemIndex to photosGridState.firstVisibleItemScrollOffset
+        }.distinctUntilChanged().collect { (index, offset) ->
+            vm.setPhotoScroll(index, offset)
+        }
+    }
+    LaunchedEffect(Unit) {
+        snapshotFlow {
+            groupGridState.firstVisibleItemIndex to groupGridState.firstVisibleItemScrollOffset
+        }.distinctUntilChanged().collect { (index, offset) ->
+            vm.setGroupScroll(index, offset)
+        }
+    }
+    var scrollRestored by remember { mutableStateOf(false) }
+    LaunchedEffect(photos.size) {
+        if (scrollRestored || photos.isEmpty()) return@LaunchedEffect
+        if (vm.photoScrollIndex > 0) {
+            photosGridState.scrollToItem(vm.photoScrollIndex, vm.photoScrollOffset)
+        }
+        if (vm.groupScrollIndex > 0) {
+            groupGridState.scrollToItem(vm.groupScrollIndex, vm.groupScrollOffset)
+        }
+        scrollRestored = true
     }
 
     var pendingPermissionDelete by remember { mutableStateOf<List<ScannedPhoto>>(emptyList()) }
-    var lastScanAt by remember { mutableStateOf(0L) }
     var showSortDialog by remember { mutableStateOf(false) }
     var showGridDialog by remember { mutableStateOf(false) }
     var albumDialog by remember { mutableStateOf<AlbumNameRequest?>(null) }
@@ -142,7 +206,6 @@ fun GalleryApp() {
     fun pushCurrentLevel() {
         nav.pushLevel(nav.currentLevel(photosGridState, groupGridState, navConfig))
     }
-    var events by remember { mutableStateOf<List<EventEntity>>(emptyList()) }
     var showNewEvent by remember { mutableStateOf(false) }
     var newEventKind by remember { mutableStateOf(EventKind.Trip) }
     var showEditEvents by remember { mutableStateOf(false) }
@@ -169,39 +232,44 @@ fun GalleryApp() {
     ) { uri ->
         if (uri != null) {
             persistPermission(context, uri)
-            libraryUri = uri.toString()
-            photos = emptyList()
-            lastScanAt = 0L
+            vm.setLibraryReady(false)
+            vm.setLibraryUri(uri.toString())
+            vm.setPhotos(emptyList())
+            vm.setEvents(emptyList())
+            vm.setLastScanAt(0L)
             resetAllGridScrolls()
             navConfigLoaded = false
             scope.launch {
                 navConfig = AppSettings.loadLibraryNavigation(context, uri.toString())
                     ?: NavigationConfig()
                 navConfigLoaded = true
-                photoDao.clear()
+                photoDao.resetLibrary()
                 AppSettings.saveLibraryUri(context, uri.toString())
                 AppSettings.saveLastScan(context, 0L)
                 AppSettings.saveAlbumFolders(context, emptyList())
                 applyFirstNavigation(navConfig)
+                vm.setLibraryReady(true)
             }
         }
     }
 
     LaunchedEffect(Unit) {
-        libraryUri = AppSettings.loadLibraryUri(context)
-        val loadedNav = if (libraryUri.isNotBlank()) {
-            AppSettings.loadLibraryNavigation(context, libraryUri)
-                ?: AppSettings.loadNavigation(context)
-        } else {
-            AppSettings.loadNavigation(context)
-        }
+        // 不能用 libraryUri：它来自 collectAsState，本协程里刚 set 还没重组，仍是旧值，
+        // 会导致永远读应用级配置、再把应用级配置写回库级，覆盖用户按库保存的导航。
+        val loadedUri = AppSettings.loadLibraryUri(context)
+        vm.setLibraryUri(loadedUri)
+        val loadedNav = resolveInitialNavigation(
+            libraryUri = loadedUri,
+            libraryConfig = { AppSettings.loadLibraryNavigation(context, it) },
+            appConfig = { AppSettings.loadNavigation(context) },
+        )
         navConfig = loadedNav
         navConfigLoaded = true
         // 首次进入按底栏第一项落位，不要再停在“全部”这种可能不在底栏的模式上。
         if (!startupNavApplied) {
             applyFirstNavigation(loadedNav)
         }
-        lastScanAt = AppSettings.loadLastScan(context)
+        vm.setLastScanAt(AppSettings.loadLastScan(context))
         val (loaded, loadedEvents, loadedFolders) = withContext(Dispatchers.IO) {
             Triple(
                 photoDao.allWithEvents(),
@@ -209,11 +277,11 @@ fun GalleryApp() {
                 AppSettings.loadAlbumFolders(context),
             )
         }
-        photos = loaded
-        events = loadedEvents
-        folders = loadedFolders
-        folderCount = loadedFolders.size.takeIf { it > 0 }
-            ?: loaded.map { it.folder }.filter { it.isNotBlank() }.distinct().size
+        vm.setPhotos(loaded)
+        vm.setEvents(loadedEvents)
+        vm.setFolders(loadedFolders)
+        vm.setFolderCount(loadedFolders.size.takeIf { it > 0 }
+            ?: loaded.map { it.folder }.filter { it.isNotBlank() }.distinct().size)
         if (libraryUri.isNotBlank()) {
             val eventStatus = withContext(Dispatchers.IO) {
                 DesktopEventSync.import(
@@ -223,7 +291,7 @@ fun GalleryApp() {
                 )
             }
             if (eventStatus.ok) {
-                events = withContext(Dispatchers.IO) { photoDao.events() }
+                vm.setEvents(withContext(Dispatchers.IO) { photoDao.events() })
             }
             val indexStatus = withContext(Dispatchers.IO) {
                 DesktopIndexSync.import(
@@ -241,25 +309,25 @@ fun GalleryApp() {
             val bindings = withContext(Dispatchers.IO) {
                 photoDao.eventBindings().groupBy { it.relPath }
             }
-            photos = photos.map { photo ->
+            vm.setPhotos(photos.map { photo ->
                 photo.withStored(stored[photo.uri.toString()])
                     .withEventBindings(bindings[photo.relPath].orEmpty())
-            }
+            })
         }
     }
 
     LaunchedEffect(libraryUri) {
-        scanError = null
+        vm.setScanError(null)
         nav.folderFilter = null
         nav.dateFilter = null
         nav.dateGroupFilter = null
         if (libraryUri.isBlank()) {
-            probe = null
+            vm.setProbe(null)
             return@LaunchedEffect
         }
-        probe = withContext(Dispatchers.IO) {
+        vm.setProbe(withContext(Dispatchers.IO) {
             SafLibraryProbe.probe(context, Uri.parse(libraryUri))
-        }
+        })
     }
 
     val navItems = remember(navConfig.tabs) {
@@ -336,16 +404,10 @@ fun GalleryApp() {
             context = context,
             scope = scope,
             photoDao = photoDao,
-            libraryUri = { libraryUri },
-            scanning = { scanning },
-            photos = { photos },
-            onScanning = { scanning = it },
-            onError = { scanError = it },
-            onPhotos = { photos = it },
-            onFolderCount = { folderCount = it },
-            onFolders = { folders = it },
-            onLastScan = { lastScanAt = it },
-            onEvents = { events = it },
+            libraryUri = vm.libraryUri,
+            scanning = vm.scanning,
+            photos = vm.photos,
+            sink = vm,
         )
     }
     val startScanInternal: () -> Unit = { scanController.start() }
@@ -377,16 +439,18 @@ fun GalleryApp() {
         startScan()
     }
 
-    LaunchedEffect(libraryUri, probe?.ok) {
+    LaunchedEffect(libraryUri, probe?.ok, libraryReady) {
         val stale = System.currentTimeMillis() - lastScanAt > 5 * 60_000L
-        if (libraryUri.isNotBlank() && probe?.ok == true && (photos.isEmpty() || stale) && !scanning) {
+        if (libraryReady && libraryUri.isNotBlank() && probe?.ok == true &&
+            (photos.isEmpty() || stale) && !scanning
+        ) {
             startScan()
         }
     }
 
     // 显示设置按库保存：切库时各自读取，互不覆盖。
-    LaunchedEffect(navConfig, navConfigLoaded, libraryUri) {
-        if (!navConfigLoaded) return@LaunchedEffect
+    LaunchedEffect(navConfig, navConfigLoaded, libraryUri, settingsStartupLoaded) {
+        if (!navConfigLoaded || !settingsStartupLoaded) return@LaunchedEffect
         delay(250)
         if (libraryUri.isNotBlank()) {
             AppSettings.saveLibraryNavigation(context, libraryUri, navConfig)
@@ -400,12 +464,10 @@ fun GalleryApp() {
             context = context,
             scope = scope,
             photoDao = photoDao,
-            libraryUri = { libraryUri },
-            photos = { photos },
-            viewerPhotos = { viewerPhotos },
-            onPhotos = { photos = it },
-            onViewerPhotos = { viewerPhotos = it },
-            onViewerClosed = { viewerIndex = null },
+            libraryUri = vm.libraryUri,
+            photos = vm.photos,
+            viewerPhotos = vm.viewerPhotos,
+            sink = vm,
             onPrepared = { deleteRequest = it },
         )
     }
@@ -479,6 +541,10 @@ fun GalleryApp() {
         Toast.makeText(context, resources.getString(resId), Toast.LENGTH_SHORT).show()
     }
 
+    fun toastText(text: String) {
+        Toast.makeText(context, text, Toast.LENGTH_SHORT).show()
+    }
+
     fun openFolderExternal(folder: String?) {
         val tree = libraryUri.takeIf { it.isNotBlank() }?.let(Uri::parse) ?: return
         if (!SafFolders.openFolder(context, tree, folder)) {
@@ -529,14 +595,13 @@ fun GalleryApp() {
             context = context,
             scope = scope,
             photoDao = photoDao,
-            libraryUri = { libraryUri },
-            photos = { photos },
-            viewerPhotos = { viewerPhotos },
-            onPhotos = { photos = it },
-            onViewerPhotos = { viewerPhotos = it },
-            onViewerClosed = { viewerIndex = null },
+            libraryUri = vm.libraryUri,
+            photos = vm.photos,
+            viewerPhotos = vm.viewerPhotos,
+            sink = vm,
             onScan = startScan,
             onToast = { toast(it) },
+            onToastText = { toastText(it) },
         )
     }
     val toggleFavorite: (ScannedPhoto) -> Unit = photoActions::toggleFavorite
@@ -579,12 +644,10 @@ fun GalleryApp() {
             context = context,
             scope = scope,
             photoDao = photoDao,
-            libraryUri = { libraryUri },
-            photos = { photos },
-            viewerPhotos = { viewerPhotos },
-            onPhotos = { photos = it },
-            onViewerPhotos = { viewerPhotos = it },
-            onEvents = { events = it },
+            libraryUri = vm.libraryUri,
+            photos = vm.photos,
+            viewerPhotos = vm.viewerPhotos,
+            sink = vm,
             onToast = { toast(it) },
         )
     }
@@ -678,21 +741,24 @@ fun GalleryApp() {
     }
 
     fun clearLibrary() {
-        libraryUri = ""
-        probe = null
-        photos = emptyList()
-        folders = emptyList()
-        folderCount = 0
+        vm.setLibraryReady(false)
+        vm.setLibraryUri("")
+        vm.setProbe(null)
+        vm.setPhotos(emptyList())
+        vm.setEvents(emptyList())
+        vm.setFolders(emptyList())
+        vm.setFolderCount(0)
         nav.folderFilter = null
         nav.dateFilter = null
         nav.dateGroupFilter = null
         nav.favoriteOnly = false
         resetAllGridScrolls()
-        lastScanAt = 0L
+        vm.setLastScanAt(0L)
         scope.launch {
-            photoDao.clear()
+            photoDao.resetLibrary()
             AppSettings.saveLibraryUri(context, "")
             AppSettings.saveLastScan(context, 0L)
+            vm.setLibraryReady(true)
         }
     }
 
@@ -859,8 +925,8 @@ fun GalleryApp() {
                 },
                 onOpenPhoto = { list, index ->
                     nav.selectedPaths = emptySet()
-                    viewerPhotos = list
-                    viewerIndex = index
+                    vm.setViewerPhotos(list)
+                    vm.setViewerIndex(index)
                 },
                 onShareMany = shareMany,
                 onDeleteMany = { items -> requestDelete(items) },
@@ -1067,7 +1133,7 @@ fun GalleryApp() {
         showDelete = navConfig.viewerDelete,
         albumOptions = albumOptions,
         onDismiss = {
-            viewerIndex = null
+            vm.setViewerIndex(null)
         },
         onShare = { photo -> sharePhoto(context, photo) },
         onEdit = editPhoto,
@@ -1078,7 +1144,7 @@ fun GalleryApp() {
         onSetEventCover = { selected, uri -> eventActions.setCoverMany(selected, uri) },
         onSlideshow = { list, index ->
             SlideshowLaunch.from(list, index)?.let { launch ->
-                viewerIndex = null
+                vm.setViewerIndex(null)
                 slideshowLaunch = launch
             }
         },

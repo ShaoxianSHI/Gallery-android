@@ -39,8 +39,9 @@ internal fun filterPhotos(
     lookup: EventLookup,
     filter: PhotoFilter,
 ): List<ScannedPhoto> {
+    val needsDate = filter.dateFilter != null || filter.dateGroupFilter != null
     return photos.filter { photo ->
-        val date = photo.localDate()
+        val date = if (needsDate) photo.localDate() else null
         (filter.kindFilter == MediaKind.All ||
             (filter.kindFilter == MediaKind.Videos) == photo.isVideo) &&
             (!filter.placeOnly || !photo.city.isNullOrBlank()) &&
@@ -49,7 +50,7 @@ internal fun filterPhotos(
             (filter.dateFilter == null || date == filter.dateFilter) &&
             (
                 filter.dateGroupFilter == null ||
-                    dateGroupKeyMatches(date, filter.dateGroupFilter)
+                    dateGroupKeyMatches(date!!, filter.dateGroupFilter)
                 ) &&
             (
                 filter.eventFilterName == null ||

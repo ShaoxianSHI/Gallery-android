@@ -1,13 +1,9 @@
 package io.github.shaoxianshi.gallery.ui.screens
 
-import android.content.ComponentName
 import android.content.Context
-import android.content.Intent
 import android.net.Uri
 import android.provider.DocumentsContract
 import android.provider.OpenableColumns
-import android.text.format.Formatter
-import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -49,7 +45,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import io.github.shaoxianshi.gallery.ExternalViewerActivity
 import io.github.shaoxianshi.gallery.R
 import io.github.shaoxianshi.gallery.core.data.saf.SafMetadataReader
 import io.github.shaoxianshi.gallery.core.data.saf.ScannedPhoto
@@ -57,12 +52,11 @@ import io.github.shaoxianshi.gallery.core.data.saf.isVideo
 import io.github.shaoxianshi.gallery.ui.dialogs.DialogRow
 import io.github.shaoxianshi.gallery.ui.dialogs.GalleryAlertDialog
 import io.github.shaoxianshi.gallery.ui.share.copyPhotoUrisToClipboard
+import io.github.shaoxianshi.gallery.ui.share.editUri
+import io.github.shaoxianshi.gallery.ui.share.openUriWithOther
+import io.github.shaoxianshi.gallery.ui.share.shareUri
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import java.time.Instant
-import java.time.ZoneId
-import java.time.format.DateTimeFormatter
-import java.util.Locale
 
 private val ExternalChromeBackground = Color.Black.copy(alpha = 0.58f)
 
@@ -136,12 +130,12 @@ internal fun ExternalViewerScreen(
                     ExternalCircleAction(
                         icon = Icons.Default.Edit,
                         contentDescription = stringResource(R.string.viewer_edit),
-                        onClick = { editPhoto(context, uri, mimeType) },
+                        onClick = { editUri(context, uri, mimeType) },
                     )
                     ExternalCircleAction(
                         icon = Icons.Default.Share,
                         contentDescription = stringResource(R.string.viewer_share),
-                        onClick = { sharePhoto(context, uri, mimeType) },
+                        onClick = { shareUri(context, uri, mimeType) },
                     )
                     ExternalCircleAction(
                         icon = Icons.Default.MoreVert,
@@ -155,14 +149,14 @@ internal fun ExternalViewerScreen(
 
     if (showMore) {
         ExternalMoreDialog(
-            onOpenWith = { showMore = false; openWithOther(context, uri, mimeType) },
+            onOpenWith = { showMore = false; openUriWithOther(context, uri, mimeType) },
             onCopy = { showMore = false; copyPhotoUrisToClipboard(context, listOf(photo)) },
             onInfo = { showMore = false; showInfo = true },
             onDismiss = { showMore = false },
         )
     }
     if (showInfo) {
-        ExternalInfoDialog(photo = photo, onDismiss = { showInfo = false })
+        CompactPhotoInfoDialog(photo = photo, onDismiss = { showInfo = false })
     }
 }
 
@@ -199,7 +193,7 @@ private fun ExternalInfoHeader(photo: ScannedPhoto, modifier: Modifier = Modifie
                 )
                 Spacer(Modifier.width(6.dp))
                 Text(
-                    text = formatExternalDate(date),
+                    text = formatViewerDate(date),
                     color = Color.White.copy(alpha = 0.82f),
                     style = MaterialTheme.typography.bodyMedium,
                 )
@@ -268,44 +262,6 @@ private fun ExternalMoreDialog(
             leading = { Icon(Icons.Default.Info, contentDescription = null) },
             onClick = onInfo,
         )
-    }
-}
-
-@Composable
-private fun ExternalInfoDialog(photo: ScannedPhoto, onDismiss: () -> Unit) {
-    val context = LocalContext.current
-    val date = photo.capturedAt ?: photo.lastModified.takeIf { it > 0L }
-    GalleryAlertDialog(
-        onDismissRequest = onDismiss,
-        title = stringResource(R.string.info_title),
-    ) {
-        ExternalInfoRow(stringResource(R.string.info_title_row), photo.name)
-        date?.let {
-            ExternalInfoRow(stringResource(R.string.info_date), formatExternalDate(it))
-        }
-        if (photo.width != null && photo.height != null) {
-            ExternalInfoRow(
-                stringResource(R.string.info_resolution),
-                "${photo.width} × ${photo.height}",
-            )
-        }
-        ExternalInfoRow(
-            stringResource(R.string.info_size),
-            Formatter.formatShortFileSize(context, photo.size),
-        )
-        ExternalInfoRow(stringResource(R.string.info_uri), photo.uri.toString())
-    }
-}
-
-@Composable
-private fun ExternalInfoRow(label: String, value: String) {
-    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-        Text(
-            text = label,
-            style = MaterialTheme.typography.labelLarge,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-        Text(text = value, style = MaterialTheme.typography.bodyLarge)
     }
 }
 
@@ -396,59 +352,4 @@ private fun loadExternalMediaInfo(
         height = metadata.height,
         capturedAt = metadata.capturedAt,
     )
-}
-
-private fun formatExternalDate(millis: Long): String {
-    val locale = Locale.getDefault()
-    val pattern = if (locale.language.startsWith("zh")) {
-        "yyyy年M月d日 · HH:mm"
-    } else {
-        "MMM d, yyyy · HH:mm"
-    }
-    return Instant.ofEpochMilli(millis)
-        .atZone(ZoneId.systemDefault())
-        .format(DateTimeFormatter.ofPattern(pattern, locale))
-}
-
-private fun editPhoto(context: Context, uri: Uri, mimeType: String) {
-    val intent = Intent(Intent.ACTION_EDIT).apply {
-        setDataAndType(uri, mimeType)
-        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-    }
-    if (intent.resolveActivity(context.packageManager) == null) {
-        Toast.makeText(
-            context,
-            context.getString(R.string.external_view_edit_unavailable),
-            Toast.LENGTH_SHORT,
-        ).show()
-        return
-    }
-    runCatching {
-        context.startActivity(Intent.createChooser(intent, null))
-    }
-}
-
-private fun sharePhoto(context: Context, uri: Uri, mimeType: String) {
-    val intent = Intent(Intent.ACTION_SEND).apply {
-        type = mimeType
-        putExtra(Intent.EXTRA_STREAM, uri)
-        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-    }
-    runCatching {
-        context.startActivity(Intent.createChooser(intent, null))
-    }
-}
-
-private fun openWithOther(context: Context, uri: Uri, mimeType: String) {
-    val intent = Intent(Intent.ACTION_VIEW).apply {
-        setDataAndType(uri, mimeType)
-        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-    }
-    val chooser = Intent.createChooser(intent, null).apply {
-        putExtra(
-            Intent.EXTRA_EXCLUDE_COMPONENTS,
-            arrayOf(ComponentName(context, ExternalViewerActivity::class.java)),
-        )
-    }
-    runCatching { context.startActivity(chooser) }
 }

@@ -224,6 +224,7 @@
     <string name="copy_failed">Copy failed</string>
     <string name="move_done">Moved</string>
     <string name="move_failed">Move failed</string>
+    <string name="move_some_failed">Moved %1$d, failed to move %2$d</string>
     <string name="album_new">New album</string>
     <string name="album_rename">Rename album</string>
     <string name="album_name_hint">Album name</string>
