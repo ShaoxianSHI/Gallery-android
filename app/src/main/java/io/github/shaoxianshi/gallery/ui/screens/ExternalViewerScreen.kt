@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -62,6 +63,8 @@ import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Locale
+
+private val ExternalChromeBackground = Color.Black.copy(alpha = 0.58f)
 
 private data class ExternalMediaInfo(
     val name: String? = null,
@@ -119,10 +122,15 @@ internal fun ExternalViewerScreen(
             if (!photo.isVideo) {
                 Row(
                     modifier = Modifier
-                        .align(Alignment.BottomEnd)
+                        .align(Alignment.BottomCenter)
+                        .fillMaxWidth()
+                        .background(ExternalChromeBackground)
                         .navigationBarsPadding()
-                        .padding(20.dp),
-                    horizontalArrangement = Arrangement.spacedBy(16.dp),
+                        .padding(horizontal = 20.dp, vertical = 10.dp),
+                    horizontalArrangement = Arrangement.spacedBy(
+                        space = 16.dp,
+                        alignment = Alignment.End,
+                    ),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     ExternalCircleAction(
@@ -168,8 +176,10 @@ private fun ExternalInfoHeader(photo: ScannedPhoto, modifier: Modifier = Modifie
     }
     Column(
         modifier = modifier
+            .fillMaxWidth()
+            .background(ExternalChromeBackground)
             .statusBarsPadding()
-            .padding(horizontal = 18.dp, vertical = 14.dp),
+            .padding(horizontal = 18.dp, vertical = 12.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         Text(
