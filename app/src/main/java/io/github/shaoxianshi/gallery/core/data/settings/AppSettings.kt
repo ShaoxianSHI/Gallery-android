@@ -42,6 +42,21 @@ object AppSettings {
     private val LAST_SCAN = longPreferencesKey("last_scan_at")
     private val ALBUM_FOLDERS = stringPreferencesKey("album_folders")
 
+    /**
+     * 桌面 events.db 已写回、但本地 Room 重建失败。下次启动的 import() 成功后自动清除。
+     */
+    private val PENDING_EVENT_IMPORT = booleanPreferencesKey("pending_event_import")
+
+    suspend fun pendingEventImport(context: Context): Boolean {
+        return context.galleryDataStore.data.first()[PENDING_EVENT_IMPORT] == true
+    }
+
+    suspend fun setPendingEventImport(context: Context, pending: Boolean) {
+        context.galleryDataStore.edit { prefs ->
+            if (pending) prefs[PENDING_EVENT_IMPORT] = true else prefs.remove(PENDING_EVENT_IMPORT)
+        }
+    }
+
     suspend fun loadLibraryUri(context: Context): String {
         return context.galleryDataStore.data.first()[LIBRARY_URI].orEmpty()
     }

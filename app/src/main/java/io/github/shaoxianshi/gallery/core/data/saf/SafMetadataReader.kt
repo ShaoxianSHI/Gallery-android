@@ -63,7 +63,7 @@ object SafMetadataReader {
                 // HEIC / PNG 经常没有 EXIF 宽高；用解码边界补上，
                 // 否则马赛克会把这些照片当成 1:1。
                 val bounds = if (rawWidth == null || rawHeight == null) {
-                    readImageBounds(context, uri)
+                    readImageBounds(bytes)
                 } else {
                     null
                 }
@@ -88,13 +88,11 @@ object SafMetadataReader {
         }.getOrDefault(Metadata())
     }
 
-    /** 只读图片头，拿真实像素宽高；HEIC / PNG 的 EXIF 常常没有尺寸。 */
-    private fun readImageBounds(context: Context, uri: Uri): Pair<Int, Int>? {
+    /** 用已经读进来的文件头拿像素宽高，避免为同一张照片再开一次流。 */
+    private fun readImageBounds(bytes: ByteArray): Pair<Int, Int>? {
         return runCatching {
             val options = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-            context.contentResolver.openInputStream(uri)?.use { stream ->
-                BitmapFactory.decodeStream(stream, null, options)
-            }
+            BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options)
             if (options.outWidth > 0 && options.outHeight > 0) {
                 options.outWidth to options.outHeight
             } else {

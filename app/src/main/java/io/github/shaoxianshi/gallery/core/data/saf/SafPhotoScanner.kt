@@ -147,10 +147,15 @@ object SafPhotoScanner {
             val selection = if (prefix.isEmpty()) {
                 null
             } else {
-                "${MediaStore.Files.FileColumns.RELATIVE_PATH} LIKE ?"
+                "${MediaStore.Files.FileColumns.RELATIVE_PATH} LIKE ? ESCAPE '\\'"
             }
-            val selectionArgs = if (prefix.isEmpty()) null else arrayOf("$prefix%")
+            val selectionArgs = if (prefix.isEmpty()) {
+                null
+            } else {
+                arrayOf("${escapeLikeLiteral(prefix)}%")
+            }
             val photos = mutableListOf<ScannedPhoto>()
+            val folderCandidates = HashSet<String>()
             context.contentResolver.query(
                 collection,
                 projection,
@@ -184,11 +189,24 @@ object SafPhotoScanner {
                 while (cursor.moveToNext()) {
                     if (trashedIndex >= 0 && cursor.getInt(trashedIndex) != 0) continue
                     val name = cursor.getString(nameIndex) ?: continue
+                    if (name.startsWith(".")) continue
+                    val relative = cursor.getString(relativeIndex) ?: ""
+                    // LIKE 对 ASCII 不区分大小写；这里再做一次逐字符精确匹配。
+                    if (!relative.startsWith(prefix)) continue
+                    if (relative.split('/').any { it.startsWith(".") }) continue
+                    val relFolder = relative.removePrefix(prefix).removeSuffix("/")
+                    // 文件夹直接从 RELATIVE_PATH 推导，不必再逐目录遍历 SAF（目录多时很慢）。
+                    if (relFolder.isNotBlank()) {
+                        folderCandidates += relFolder
+                        var parent = relFolder
+                        while ('/' in parent) {
+                            parent = parent.substringBeforeLast('/')
+                            folderCandidates += parent
+                        }
+                    }
                     val mime = cursor.getString(mimeIndex) ?: ""
                     val size = cursor.getLong(sizeIndex)
                     if (!isMedia(name, mime)) continue
-                    val relative = cursor.getString(relativeIndex) ?: ""
-                    val relFolder = relative.removePrefix(prefix).removeSuffix("/")
                     val relPath = if (relFolder.isEmpty()) name else "$relFolder/$name"
                     val documentId = "primary:$relative$name"
                     val width = widthIndex.takeIf { it >= 0 }
@@ -221,8 +239,9 @@ object SafPhotoScanner {
             } else {
                 android.util.Log.d("Gallery", "media store fast path: ${photos.size} rows")
                 photos.sortBy { it.namePinyin ?: PinyinKey.of(it.name) }
-                val folders = collectFolders(context, treeUri).ifEmpty {
-                    photos.map { it.folder }.filter { it.isNotBlank() }.distinct()
+                val folders = folderCandidates.sorted().ifEmpty {
+                    // 只有 MediaStore 一行都没有时才退回逐目录遍历（例如空库）。
+                    collectFolders(context, treeUri)
                 }
                 ScanResult(
                     photos = photos,

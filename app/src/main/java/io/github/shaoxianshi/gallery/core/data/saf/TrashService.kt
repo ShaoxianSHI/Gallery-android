@@ -67,7 +67,15 @@ object TrashService {
             val mediaVolume = if (volume == "primary") {
                 MediaStore.VOLUME_EXTERNAL_PRIMARY
             } else {
-                volume
+                // SAF 的 volume 字符串与 MediaStore 的 volume 名可能大小写不同，
+                // 从系统实际挂载列表里匹配，匹配不到就退回永久删除。
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                    MediaStore.getExternalVolumeNames(context)
+                        .firstOrNull { it.equals(volume, ignoreCase = true) }
+                        ?: return null
+                } else {
+                    return null
+                }
             }
             val collection = when {
                 mimeType.startsWith("image/") ->

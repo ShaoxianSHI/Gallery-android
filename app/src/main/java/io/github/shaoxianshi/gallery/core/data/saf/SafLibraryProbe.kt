@@ -39,8 +39,6 @@ data class LibraryProbe(
  */
 data class SharedConfig(
     val recursive: Boolean,
-    val thumbnailMaxEdge: Long?,
-    val maxCacheBytes: Long?,
     val movieSite: String?,
     val albumCovers: Map<String, String>,
     /** 放映间隔，1..30 秒；桌面默认 3 秒。 */
@@ -135,8 +133,7 @@ object SafLibraryProbe {
         val slideshow = result.getTable("slideshow")
         return SharedConfig(
             recursive = result.getBoolean("recursive") ?: true,
-            thumbnailMaxEdge = result.getLong("thumbnail_max_edge"),
-            maxCacheBytes = result.getLong("max_cache_bytes"),
+            // thumbnail_max_edge / max_cache_bytes 是桌面缓存规格，按数据契约不读取。
             movieSite = result.getString("movie_site"),
             albumCovers = covers,
             slideshowIntervalSeconds = (slideshow?.getLong("interval_seconds") ?: 3L)

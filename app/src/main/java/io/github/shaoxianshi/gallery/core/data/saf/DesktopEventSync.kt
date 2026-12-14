@@ -7,9 +7,10 @@ import android.net.Uri
 import io.github.shaoxianshi.gallery.core.data.events.EventDraft
 import io.github.shaoxianshi.gallery.core.data.events.EventKind
 import io.github.shaoxianshi.gallery.core.data.index.EventEntity
+import io.github.shaoxianshi.gallery.core.data.index.DesktopBinding
 import io.github.shaoxianshi.gallery.core.data.index.PhotoDao
-import io.github.shaoxianshi.gallery.core.data.index.PhotoEventEntity
 import io.github.shaoxianshi.gallery.core.data.index.sqlChunks
+import io.github.shaoxianshi.gallery.core.data.settings.AppSettings
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlin.coroutines.cancellation.CancellationException
@@ -128,9 +129,12 @@ object DesktopEventSync {
         return runCatching {
             val snapshot = DesktopDbSnapshot.read(context, treeUri, "events.db")
                 ?: return Status(error = "找不到 .gallery/events.db").also {
+                    // 新库没有 events.db：清掉上一库的事件与绑定，不能留着按 relPath 串到新库。
+                    runCatching { dao.resetEvents() }
                     android.util.Log.w("Gallery", "desktop events: ${it.error}")
                 }
             val status = importSnapshot(context, snapshot, dao)
+            if (status.ok) AppSettings.setPendingEventImport(context, false)
             android.util.Log.d(
                 "Gallery",
                 "desktop events: events=${status.events} bindings=${status.bindings} " +
@@ -390,7 +394,10 @@ object DesktopEventSync {
             } finally {
                 DesktopDbSnapshot.cleanup(cache)
             }
-                importLocked(context, treeUri, dao)
+                val status = importLocked(context, treeUri, dao)
+                // 桌面文件已写回但本地镜像没重建成功：持久化标记，下次启动重试 import。
+                if (!status.ok) AppSettings.setPendingEventImport(context, true)
+                status
             }.getOrElse { error ->
                 if (error is CancellationException) throw error
                 Status(error = error.message ?: error::class.java.simpleName)
@@ -589,16 +596,13 @@ object DesktopEventSync {
     private suspend fun applyToRoom(dao: PhotoDao, data: DesktopData): Status {
         val photos = dao.all()
         val byRelPath = photos.associateBy { normalizeRelPath(it.relPath) }
-        val roomIdByDesktop = mutableMapOf<Long, Long>()
-        val nameByDesktop = mutableMapOf<Long, String>()
+        val photoUrisByPath = byRelPath.mapValues { (_, photo) -> photo.uri }
 
-        data.events.forEach { event ->
-            val existing = dao.eventByDesktopId(event.desktopId)
+        val events = data.events.map { event ->
             val coverRelPath = event.coverPath?.let(::normalizeRelPath)
-            val entity = EventEntity(
-                id = existing?.id ?: 0,
+            EventEntity(
                 name = event.title,
-                coverUri = coverRelPath?.let { byRelPath[it]?.uri?.toString() },
+                coverUri = coverRelPath?.let { byRelPath[it]?.uri },
                 kind = event.kind,
                 startedOn = event.startedOn,
                 endedOn = event.endedOn,
@@ -606,52 +610,16 @@ object DesktopEventSync {
                 fieldsJson = event.fieldsJson,
                 desktopId = event.desktopId,
             )
-            val roomId = dao.upsertEvent(entity)
-            roomIdByDesktop[event.desktopId] = roomId
-            nameByDesktop[event.desktopId] = event.title
+        }
+        val bindings = data.bindings.map { (rawPath, desktopId) ->
+            DesktopBinding(normalizeRelPath(rawPath), desktopId)
         }
 
-        if (roomIdByDesktop.isEmpty()) {
-            dao.deleteAllDesktopEvents()
-        } else {
-            dao.desktopEvents()
-                .filter { it.desktopId !in roomIdByDesktop }
-                .forEach { stale -> dao.deleteEventById(stale.id) }
-        }
-        dao.clearPhotoEvents()
-
-        var unmatched = 0
-        val rows = ArrayList<PhotoEventEntity>()
-        data.bindings.forEach { (rawPath, desktopId) ->
-            val path = normalizeRelPath(rawPath)
-            val roomId = roomIdByDesktop[desktopId]
-            if (roomId != null && path in byRelPath) {
-                rows += PhotoEventEntity(path, roomId)
-            } else {
-                unmatched += 1
-            }
-        }
-        if (rows.isNotEmpty()) {
-            dao.upsertPhotoEvents(rows)
-        }
-
-        val primaryByPath = rows.groupBy { it.relPath }.mapValues { (_, items) ->
-            items.minByOrNull { it.eventId }!!
-        }
-        val nameByRoomId = roomIdByDesktop.mapValues { (desktopId, _) ->
-            nameByDesktop[desktopId].orEmpty()
-        }
-        photos.forEach { photo ->
-            val primary = primaryByPath[normalizeRelPath(photo.relPath)]
-            val eventName = primary?.let { nameByRoomId[it.eventId] }
-            if (photo.eventId != primary?.eventId || photo.eventName != eventName) {
-                dao.setPhotoEvent(photo.uri, primary?.eventId, eventName)
-            }
-        }
-
+        // 一个事务里重建 events / photo_events / photos 主事件，避免半截状态。
+        val unmatched = dao.replaceDesktopData(events, bindings, photoUrisByPath)
         return Status(
             events = data.events.size,
-            bindings = rows.size,
+            bindings = data.bindings.size - unmatched,
             unmatched = unmatched,
         )
     }

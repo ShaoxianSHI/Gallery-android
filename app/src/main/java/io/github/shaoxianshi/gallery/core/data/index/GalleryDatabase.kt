@@ -93,6 +93,9 @@ data class PhotoEventBinding(
     val eventName: String,
 )
 
+/** 桌面 events.db 的一条原始绑定，path 已由调用方归一化。 */
+data class DesktopBinding(val relPath: String, val desktopId: Long)
+
 fun PhotoEntity.toScannedPhoto(): ScannedPhoto {
     return ScannedPhoto(
         uri = Uri.parse(uri),
@@ -232,14 +235,69 @@ abstract class PhotoDao {
     @Query("SELECT * FROM events ORDER BY name")
     abstract suspend fun events(): List<EventEntity>
 
-    @Query("SELECT * FROM events WHERE desktopId = :desktopId LIMIT 1")
-    abstract suspend fun eventByDesktopId(desktopId: Long): EventEntity?
+    @Query("DELETE FROM events")
+    abstract suspend fun clearAllEvents()
 
-    @Query("SELECT * FROM events WHERE desktopId IS NOT NULL")
-    abstract suspend fun desktopEvents(): List<EventEntity>
+    /** 事件表整体重建时，photos 上的“主事件”冗余字段也要一起清掉。 */
+    @Query("UPDATE photos SET eventId = NULL, eventName = NULL")
+    abstract suspend fun clearPhotoEventFields()
 
-    @Query("DELETE FROM events WHERE desktopId IS NOT NULL")
-    abstract suspend fun deleteAllDesktopEvents()
+    @Transaction
+    open suspend fun resetEvents() {
+        clearAllEvents()
+        clearPhotoEvents()
+        clearPhotoEventFields()
+    }
+
+    /**
+     * 从桌面 events.db 快照整体重建事件镜像。整段在一个事务里：
+     * 中途失败时不会留下“事件已删、绑定未建”的半截状态。
+     *
+     * [photoUrisByPath] 的 key 是归一化后的 relPath，由上层提供，避免数据层依赖 SAF 归一化规则。
+     * 返回无法匹配到照片的绑定条数。
+     */
+    @Transaction
+    open suspend fun replaceDesktopData(
+        events: List<EventEntity>,
+        bindings: List<DesktopBinding>,
+        photoUrisByPath: Map<String, String>,
+    ): Int {
+        clearAllEvents()
+        clearPhotoEvents()
+
+        val roomIdByDesktop = HashMap<Long, Long>()
+        val nameByRoomId = HashMap<Long, String>()
+        events.forEach { event ->
+            val roomId = upsertEvent(event.copy(id = 0))
+            event.desktopId?.let { roomIdByDesktop[it] = roomId }
+            nameByRoomId[roomId] = event.name
+        }
+
+        var unmatched = 0
+        val rows = ArrayList<PhotoEventEntity>(bindings.size)
+        bindings.forEach { binding ->
+            val roomId = roomIdByDesktop[binding.desktopId]
+            if (roomId == null || binding.relPath !in photoUrisByPath) {
+                unmatched++
+            } else {
+                rows += PhotoEventEntity(binding.relPath, roomId)
+            }
+        }
+        upsertPhotoEvents(rows)
+
+        val primaryByPath = rows.groupBy { it.relPath }
+            .mapValues { (_, items) -> items.minByOrNull { it.eventId }!! }
+        val current = all().associateBy { it.uri }
+        photoUrisByPath.forEach { (path, uri) ->
+            val photo = current[uri] ?: return@forEach
+            val primary = primaryByPath[path]
+            val name = primary?.let { nameByRoomId[it.eventId] }
+            if (photo.eventId != primary?.eventId || photo.eventName != name) {
+                setPhotoEvent(uri, primary?.eventId, name)
+            }
+        }
+        return unmatched
+    }
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     abstract suspend fun upsertPhotoEvents(items: List<PhotoEventEntity>)
@@ -282,23 +340,6 @@ abstract class PhotoDao {
     @Query("DELETE FROM events WHERE id = :id")
     abstract suspend fun deleteEventById(id: Long)
 
-    @Query("UPDATE photos SET eventId = :id, eventName = :name WHERE uri IN (:uris)")
-    abstract suspend fun assignEventChunk(uris: List<String>, id: Long, name: String)
-
-    /** SQLite 单语句绑定变量上限约 999，批量操作统一按 [SQL_CHUNK] 分批。 */
-    @Transaction
-    open suspend fun assignEvent(uris: List<String>, id: Long, name: String) {
-        uris.sqlChunks().forEach { chunk ->
-            assignEventChunk(chunk, id, name)
-        }
-    }
-
-    @Query("UPDATE photos SET eventName = :name WHERE eventId = :id")
-    abstract suspend fun renameEventPhotos(id: Long, name: String)
-
-    @Query("UPDATE photos SET eventId = NULL, eventName = NULL WHERE eventId = :id")
-    abstract suspend fun clearEventPhotos(id: Long)
-
     @Query("UPDATE events SET coverUri = :coverUri WHERE id = :id")
     abstract suspend fun setEventCover(id: Long, coverUri: String?)
 
@@ -314,11 +355,29 @@ abstract class PhotoDao {
     @Query("DELETE FROM photo_fts")
     abstract suspend fun clearFts()
 
+    /** 切库/解除库：所有表一起清空，避免旧库事件按 relPath 串到新库照片上。 */
+    @Transaction
+    open suspend fun resetLibrary() {
+        clear()
+        clearFts()
+        clearAllEvents()
+        clearPhotoEvents()
+        clearPhotoEventFields()
+    }
+
     @Query("DELETE FROM photos WHERE uri IN (:uris)")
     abstract suspend fun deleteByUris(uris: List<String>)
 
     @Query("DELETE FROM photo_fts WHERE uri IN (:uris)")
     abstract suspend fun deleteFtsByUris(uris: List<String>)
+
+    // FTS4 的 rowid 不是普通列，SELECT * 不含它，必须显式列出。
+    @Query("SELECT rowid, uri, name, folder FROM photo_fts")
+    abstract suspend fun allFts(): List<PhotoFtsEntity>
+
+    /** 删除照片时同步清掉 relPath 事件绑定，避免同路径新照片继承旧事件。 */
+    @Query("DELETE FROM photo_events WHERE relPath IN (:paths)")
+    abstract suspend fun deleteBindingsByPaths(paths: List<String>)
 
     @Query(
         "SELECT p.* FROM photos p JOIN photo_fts ON p.uri = photo_fts.uri " +
@@ -348,9 +407,12 @@ abstract class PhotoDao {
         // 只删除真正消失的文件，避免超过 SQLite 绑定变量上限。
         val mergedUris = merged.mapTo(HashSet(merged.size)) { it.uri }
         val removed = existing.keys.filterNot { it in mergedUris }
-        removed.sqlChunks().forEach { chunk -> deleteByUris(chunk) }
-        clearFts()
-        upsertFts(merged.map { it.toFts() })
+        removed.sqlChunks().forEach { chunk ->
+            deleteByUris(chunk)
+            deleteFtsByUris(chunk)
+        }
+        // FTS 只更新真正变化的行，不再先 clearFts() 全表重建。
+        upsertFts(changedFtsRows(allFts(), merged.map { it.toFts() }))
     }
 
     /** 第二阶段补全时同步更新 FTS。收藏是本地状态，不被扫描结果覆盖。 */
@@ -372,12 +434,17 @@ abstract class PhotoDao {
         upsertFts(merged.map { it.toFts() })
     }
 
+    /**
+     * [relPaths] 只在真正删除文件（而非重命名/移动）时传入：
+     * 重命名/移动需要保留并迁移 photo_events，不能先删掉。
+     */
     @Transaction
-    open suspend fun deleteWithFts(uris: List<String>) {
+    open suspend fun deleteWithFts(uris: List<String>, relPaths: List<String> = emptyList()) {
         uris.sqlChunks().forEach { chunk ->
             deleteByUris(chunk)
             deleteFtsByUris(chunk)
         }
+        relPaths.sqlChunks().forEach { chunk -> deleteBindingsByPaths(chunk) }
     }
 
     companion object {
@@ -389,6 +456,15 @@ abstract class PhotoDao {
 /** 去重后按 SQLite 绑定变量上限分批；DAO 与桌面 events.db 写回共用。 */
 internal fun List<String>.sqlChunks(): List<List<String>> =
     distinct().chunked(PhotoDao.SQL_CHUNK)
+
+/** FTS 增量：只返回 URI 不存在或字段已变化的行。 */
+internal fun changedFtsRows(
+    old: List<PhotoFtsEntity>,
+    new: List<PhotoFtsEntity>,
+): List<PhotoFtsEntity> {
+    val byUri = old.associateBy { it.uri }
+    return new.filter { byUri[it.uri] != it }
+}
 
 private fun PhotoEntity.toFts(): PhotoFtsEntity {
     return PhotoFtsEntity(
@@ -511,7 +587,7 @@ private val MIGRATION_8_9 = object : Migration(8, 9) {
         PhotoEventEntity::class,
     ],
     version = 9,
-    exportSchema = false,
+    exportSchema = true,
 )
 abstract class GalleryDatabase : RoomDatabase() {
     abstract fun photoDao(): PhotoDao
@@ -520,22 +596,25 @@ abstract class GalleryDatabase : RoomDatabase() {
         @Volatile
         private var instance: GalleryDatabase? = null
 
+        /** instrumented 测试用同一组迁移，避免测试与生产走两套路径。 */
+        internal val MIGRATIONS = arrayOf(
+            MIGRATION_1_2,
+            MIGRATION_2_3,
+            MIGRATION_3_4,
+            MIGRATION_4_5,
+            MIGRATION_5_6,
+            MIGRATION_6_7,
+            MIGRATION_7_8,
+            MIGRATION_8_9,
+        )
+
         fun get(context: Context): GalleryDatabase {
             return instance ?: synchronized(this) {
                 instance ?: Room.databaseBuilder(
                     context.applicationContext,
                     GalleryDatabase::class.java,
                     "gallery.db",
-                ).addMigrations(
-                    MIGRATION_1_2,
-                    MIGRATION_2_3,
-                    MIGRATION_3_4,
-                    MIGRATION_4_5,
-                    MIGRATION_5_6,
-                    MIGRATION_6_7,
-                    MIGRATION_7_8,
-                    MIGRATION_8_9,
-                ).build().also { instance = it }
+                ).addMigrations(*MIGRATIONS).build().also { instance = it }
             }
         }
     }
