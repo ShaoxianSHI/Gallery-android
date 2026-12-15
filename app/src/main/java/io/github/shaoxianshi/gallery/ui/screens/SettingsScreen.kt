@@ -65,6 +65,7 @@ import io.github.shaoxianshi.gallery.R
 import io.github.shaoxianshi.gallery.core.data.events.EventKind
 import io.github.shaoxianshi.gallery.core.data.settings.DateGrouping
 import io.github.shaoxianshi.gallery.core.data.settings.NavigationConfig
+import io.github.shaoxianshi.gallery.core.data.settings.ThemeStyle
 import io.github.shaoxianshi.gallery.core.data.settings.ActionPlacement
 import io.github.shaoxianshi.gallery.core.data.settings.ActionContext
 import io.github.shaoxianshi.gallery.ui.components.eventKindIcon
@@ -81,6 +82,8 @@ private enum class SettingsPage(@param:StringRes val label: Int) {
 fun SettingsScreen(
     libraryUri: String,
     libraryName: String,
+    themeStyle: ThemeStyle,
+    onThemeStyleChange: (ThemeStyle) -> Unit,
     config: NavigationConfig,
     onConfigChange: (NavigationConfig) -> Unit,
     onPick: () -> Unit,
@@ -125,7 +128,33 @@ fun SettingsScreen(
             }
         }
 
-        if (page == SettingsPage.Main)         Card(modifier = Modifier.fillMaxWidth()) {
+        if (page == SettingsPage.Main) Card(modifier = Modifier.fillMaxWidth()) {
+            Column(
+                modifier = Modifier.padding(12.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Text(
+                    text = stringResource(R.string.settings_appearance),
+                    style = MaterialTheme.typography.titleMedium,
+                )
+                Text(
+                    text = stringResource(R.string.settings_theme_hint),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    ThemeStyle.entries.forEach { style ->
+                        FilterChip(
+                            selected = themeStyle == style,
+                            onClick = { onThemeStyleChange(style) },
+                            label = { Text(stringResource(style.label)) },
+                        )
+                    }
+                }
+            }
+        }
+
+        if (page == SettingsPage.Main) Card(modifier = Modifier.fillMaxWidth()) {
             Column(
                 modifier = Modifier.padding(12.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp),

@@ -147,13 +147,13 @@ fun PhotoTile(
                     .align(Alignment.TopEnd)
                     .padding(6.dp)
                     .size(22.dp)
-                    .background(Color(0xFF2F6F5E), CircleShape),
+                    .background(MaterialTheme.colorScheme.primary, CircleShape),
                 contentAlignment = Alignment.Center,
             ) {
                 Icon(
                     imageVector = Icons.Default.Check,
                     contentDescription = null,
-                    tint = Color.White,
+                    tint = MaterialTheme.colorScheme.onPrimary,
                     modifier = Modifier.size(14.dp),
                 )
             }

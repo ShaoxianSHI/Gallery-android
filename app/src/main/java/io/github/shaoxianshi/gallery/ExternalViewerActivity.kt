@@ -9,6 +9,13 @@ import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import io.github.shaoxianshi.gallery.core.data.settings.AppSettings
+import io.github.shaoxianshi.gallery.core.data.settings.ThemeStyle
 import io.github.shaoxianshi.gallery.ui.screens.ExternalViewerScreen
 import io.github.shaoxianshi.gallery.ui.theme.GalleryTheme
 
@@ -31,7 +38,11 @@ class ExternalViewerActivity : ComponentActivity() {
             navigationBarStyle = SystemBarStyle.dark(Color.TRANSPARENT),
         )
         setContent {
-            GalleryTheme {
+            var themeStyle by remember { mutableStateOf(ThemeStyle.Default) }
+            LaunchedEffect(Unit) {
+                themeStyle = AppSettings.loadThemeStyle(applicationContext)
+            }
+            GalleryTheme(style = themeStyle) {
                 ExternalViewerScreen(
                     uri = target.first,
                     mimeType = target.second,

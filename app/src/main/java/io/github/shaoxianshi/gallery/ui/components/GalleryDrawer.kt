@@ -27,6 +27,7 @@ import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Sort
 import androidx.compose.material.icons.filled.ViewAgenda
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalDrawerSheet
@@ -44,9 +45,11 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import io.github.shaoxianshi.gallery.core.data.settings.ThemeStyle
 import io.github.shaoxianshi.gallery.ui.dialogs.DialogCloseButton
 import io.github.shaoxianshi.gallery.ui.dialogs.GalleryAlertDialog
 import io.github.shaoxianshi.gallery.ui.gallery.GroupLayout
+import io.github.shaoxianshi.gallery.ui.theme.LocalThemeStyle
 
 
 @Composable
@@ -73,15 +76,27 @@ internal fun GalleryDrawer(
         }.getOrNull().orEmpty()
     }
 
+    val thingsStyle = LocalThemeStyle.current == ThemeStyle.Things3
     ModalDrawerSheet(
         modifier = Modifier
             .fillMaxHeight()
             .width(320.dp),
+        drawerContainerColor = if (thingsStyle) {
+            MaterialTheme.colorScheme.surfaceContainer
+        } else {
+            MaterialTheme.colorScheme.surfaceContainerLow
+        },
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .background(MaterialTheme.colorScheme.primaryContainer)
+                .background(
+                    if (thingsStyle) {
+                        MaterialTheme.colorScheme.surfaceContainer
+                    } else {
+                        MaterialTheme.colorScheme.primaryContainer
+                    },
+                )
                 .padding(horizontal = 20.dp, vertical = 20.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
@@ -137,6 +152,9 @@ internal fun GalleryDrawer(
                     Text(stringResource(R.string.tab_settings))
                 }
             }
+        }
+        if (thingsStyle) {
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
         }
 
         Column(

@@ -41,6 +41,7 @@ object AppSettings {
     private val SEARCH_HISTORY = stringPreferencesKey("search_history")
     private val LAST_SCAN = longPreferencesKey("last_scan_at")
     private val ALBUM_FOLDERS = stringPreferencesKey("album_folders")
+    private val THEME_STYLE = stringPreferencesKey("theme_style")
 
     /**
      * 桌面 events.db 已写回、但本地 Room 重建失败。下次启动的 import() 成功后自动清除。
@@ -55,6 +56,14 @@ object AppSettings {
         context.galleryDataStore.edit { prefs ->
             if (pending) prefs[PENDING_EVENT_IMPORT] = true else prefs.remove(PENDING_EVENT_IMPORT)
         }
+    }
+
+    suspend fun loadThemeStyle(context: Context): ThemeStyle {
+        return ThemeStyle.fromStorage(context.galleryDataStore.data.first()[THEME_STYLE])
+    }
+
+    suspend fun saveThemeStyle(context: Context, style: ThemeStyle) {
+        context.galleryDataStore.edit { prefs -> prefs[THEME_STYLE] = style.name }
     }
 
     suspend fun loadLibraryUri(context: Context): String {

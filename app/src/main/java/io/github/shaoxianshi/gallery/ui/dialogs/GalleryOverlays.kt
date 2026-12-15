@@ -11,12 +11,15 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import io.github.shaoxianshi.gallery.R
 import io.github.shaoxianshi.gallery.core.data.settings.NavigationConfig
+import io.github.shaoxianshi.gallery.core.data.settings.ThemeStyle
 import io.github.shaoxianshi.gallery.ui.screens.SettingsScreen
 
 @Composable
 internal fun SettingsOverlay(
     libraryUri: String,
     libraryName: String,
+    themeStyle: ThemeStyle,
+    onThemeStyleChange: (ThemeStyle) -> Unit,
     config: NavigationConfig,
     onConfigChange: (NavigationConfig) -> Unit,
     onPick: () -> Unit,
@@ -35,6 +38,8 @@ internal fun SettingsOverlay(
             SettingsScreen(
                 libraryUri = libraryUri,
                 libraryName = libraryName,
+                themeStyle = themeStyle,
+                onThemeStyleChange = onThemeStyleChange,
                 config = config,
                 onConfigChange = onConfigChange,
                 onPick = onPick,

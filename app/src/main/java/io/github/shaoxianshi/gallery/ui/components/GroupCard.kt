@@ -22,12 +22,14 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil3.ImageLoader
 import io.github.shaoxianshi.gallery.core.data.saf.ScannedPhoto
-import io.github.shaoxianshi.gallery.ui.components.CachedPhotoImage
+import io.github.shaoxianshi.gallery.core.data.settings.ThemeStyle
+import io.github.shaoxianshi.gallery.ui.theme.LocalThemeStyle
 
 
 @Composable
@@ -46,10 +48,11 @@ internal fun GroupCard(
             onClick = onClick,
             onLongClick = onLongClick,
         ),
-        border = if (selected) {
-            BorderStroke(2.dp, MaterialTheme.colorScheme.primary)
-        } else {
-            null
+        border = when {
+            selected -> BorderStroke(2.dp, MaterialTheme.colorScheme.primary)
+            LocalThemeStyle.current == ThemeStyle.Things3 ->
+                BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+            else -> null
         },
     ) {
         Box {
@@ -101,6 +104,11 @@ internal fun GroupCard(
                 Text(
                     text = stringResource(R.string.folders_count, count),
                     style = MaterialTheme.typography.bodySmall,
+                    color = if (LocalThemeStyle.current == ThemeStyle.Things3) {
+                        MaterialTheme.colorScheme.onSurfaceVariant
+                    } else {
+                        Color.Unspecified
+                    },
                 )
             }
         }

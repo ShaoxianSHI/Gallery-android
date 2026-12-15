@@ -33,6 +33,10 @@
 
     <string name="settings_title">Settings</string>
     <string name="settings_close">Close</string>
+    <string name="settings_appearance">Appearance</string>
+    <string name="settings_theme_hint">Choose the color palette and typography</string>
+    <string name="theme_classic">Classic (Material You)</string>
+    <string name="theme_things3">Things 3</string>
     <string name="settings_page_general">General</string>
     <string name="settings_page_display">Display &amp; navigation</string>
     <string name="settings_page_actions">Buttons &amp; menus</string>

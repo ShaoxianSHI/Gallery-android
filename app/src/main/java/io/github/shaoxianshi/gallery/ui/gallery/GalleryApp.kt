@@ -85,6 +85,8 @@ import io.github.shaoxianshi.gallery.ui.screens.SlideshowOverlay
 import io.github.shaoxianshi.gallery.core.data.settings.ActionContext
 import io.github.shaoxianshi.gallery.core.data.settings.AppSettings
 import io.github.shaoxianshi.gallery.core.data.settings.NavigationConfig
+import io.github.shaoxianshi.gallery.core.data.settings.ThemeStyle
+import io.github.shaoxianshi.gallery.ui.theme.GalleryTheme
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.delay
@@ -101,6 +103,32 @@ private data class AlbumNameRequest(
 
 @Composable
 fun GalleryApp() {
+    val themeContext = LocalContext.current
+    val themeScope = rememberCoroutineScope()
+    var themeStyle by remember { mutableStateOf(ThemeStyle.Default) }
+    LaunchedEffect(Unit) {
+        themeStyle = AppSettings.loadThemeStyle(themeContext)
+    }
+    GalleryTheme(style = themeStyle) {
+        GalleryAppContent(
+            themeStyle = themeStyle,
+            onThemeStyleChange = { style ->
+                if (style != themeStyle) {
+                    themeStyle = style
+                    themeScope.launch {
+                        AppSettings.saveThemeStyle(themeContext, style)
+                    }
+                }
+            },
+        )
+    }
+}
+
+@Composable
+private fun GalleryAppContent(
+    themeStyle: ThemeStyle,
+    onThemeStyleChange: (ThemeStyle) -> Unit,
+) {
     val contextForVm = LocalContext.current
     val owner = contextForVm as ViewModelStoreOwner
     val vmFactory = SavedStateViewModelFactory(
@@ -1006,6 +1034,8 @@ fun GalleryApp() {
         SettingsOverlay(
             libraryUri = libraryUri,
             libraryName = probe?.displayName.orEmpty(),
+            themeStyle = themeStyle,
+            onThemeStyleChange = onThemeStyleChange,
             config = navConfig,
             onConfigChange = { navConfig = it },
             onPick = {

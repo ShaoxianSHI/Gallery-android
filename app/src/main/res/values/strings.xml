@@ -33,6 +33,10 @@
 
     <string name="settings_title">设置</string>
     <string name="settings_close">关闭</string>
+    <string name="settings_appearance">外观</string>
+    <string name="settings_theme_hint">选择界面的配色与排版风格</string>
+    <string name="theme_classic">经典（Material You）</string>
+    <string name="theme_things3">Things 3</string>
     <string name="settings_page_general">常规</string>
     <string name="settings_page_display">显示与导航</string>
     <string name="settings_page_actions">按钮与菜单</string>

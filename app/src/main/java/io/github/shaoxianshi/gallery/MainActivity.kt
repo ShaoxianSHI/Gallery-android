@@ -7,7 +7,6 @@ import androidx.activity.enableEdgeToEdge
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.tooling.preview.Preview
 import io.github.shaoxianshi.gallery.ui.gallery.GalleryApp
-import io.github.shaoxianshi.gallery.ui.theme.GalleryTheme
 
 
 class MainActivity : ComponentActivity() {
@@ -15,9 +14,7 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         setContent {
-            GalleryTheme {
-                GalleryApp()
-            }
+            GalleryApp()
         }
     }
 }
@@ -25,7 +22,5 @@ class MainActivity : ComponentActivity() {
 @Preview(showBackground = true)
 @Composable
 private fun GalleryAppPreview() {
-    GalleryTheme {
-        GalleryApp()
-    }
+    GalleryApp()
 }
