@@ -513,7 +513,7 @@ internal fun PhotosTopBar(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 4.dp, vertical = 4.dp),
+                .padding(vertical = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             IconButton(
@@ -551,7 +551,7 @@ internal fun PhotosTopBar(
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier
                     .weight(1f)
-                    .padding(horizontal = 4.dp),
+                    .padding(horizontal = 2.dp),
             )
             outsideActions.filter { isVisible(it) }.forEach { action ->
                 key(action) {
