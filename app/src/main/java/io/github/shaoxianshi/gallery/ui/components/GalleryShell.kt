@@ -1,8 +1,8 @@
 package io.github.shaoxianshi.gallery.ui.components
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
@@ -11,7 +11,6 @@ import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.DrawerState
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalNavigationDrawer
@@ -23,6 +22,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
@@ -48,69 +48,67 @@ internal fun GalleryShell(
     ) {
         Scaffold(
             bottomBar = {
-                if (thingsStyle) {
-                    // Things 3 风格：全宽工具栏 + 细分隔线，选中项只用蓝色图标和文字。
-                    Column(
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 24.dp, vertical = 12.dp),
+                ) {
+                    val navBarInset = WindowInsets.navigationBars
+                        .asPaddingValues()
+                        .calculateBottomPadding()
+                    val shape = RoundedCornerShape(28.dp)
+                    Box(
+                        modifier = Modifier
+                            .matchParentSize()
+                            .padding(bottom = navBarInset + 8.dp)
+                            .then(
+                                if (thingsStyle) {
+                                    Modifier.shadow(8.dp, shape, clip = false)
+                                } else {
+                                    Modifier
+                                },
+                            )
+                            .clip(shape)
+                            .background(MaterialTheme.colorScheme.surfaceContainer)
+                            .then(
+                                if (thingsStyle) {
+                                    Modifier.border(
+                                        1.dp,
+                                        MaterialTheme.colorScheme.outlineVariant,
+                                        shape,
+                                    )
+                                } else {
+                                    Modifier
+                                },
+                            ),
+                    )
+                    NavigationBar(
+                        // 留出与圆角底板的内边距，避免首尾选中指示条贴住底板边缘。
                         modifier = Modifier
                             .fillMaxWidth()
-                            .background(MaterialTheme.colorScheme.surfaceContainer),
+                            .padding(horizontal = 8.dp),
+                        containerColor = Color.Transparent,
+                        tonalElevation = 0.dp,
                     ) {
-                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                        NavigationBar(
-                            containerColor = MaterialTheme.colorScheme.surfaceContainer,
-                            tonalElevation = 0.dp,
-                        ) {
-                            navItems.forEach { item ->
-                                val label = stringResource(item.label)
-                                NavigationBarItem(
-                                    selected = selectedNavKey == item.key,
-                                    onClick = { onSelectNav(item) },
-                                    icon = { Icon(item.icon, contentDescription = label) },
-                                    label = { Text(label) },
-                                    colors = NavigationBarItemDefaults.colors(
+                        navItems.forEach { item ->
+                            val label = stringResource(item.label)
+                            NavigationBarItem(
+                                selected = selectedNavKey == item.key,
+                                onClick = { onSelectNav(item) },
+                                icon = { Icon(item.icon, contentDescription = label) },
+                                label = { Text(label) },
+                                colors = if (thingsStyle) {
+                                    NavigationBarItemDefaults.colors(
                                         selectedIconColor = MaterialTheme.colorScheme.primary,
                                         selectedTextColor = MaterialTheme.colorScheme.primary,
                                         indicatorColor = Color.Transparent,
                                         unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
                                         unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    ),
-                                )
-                            }
-                        }
-                    }
-                } else {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 24.dp, vertical = 12.dp),
-                    ) {
-                        val navBarInset = WindowInsets.navigationBars
-                            .asPaddingValues()
-                            .calculateBottomPadding()
-                        Box(
-                            modifier = Modifier
-                                .matchParentSize()
-                                .padding(bottom = navBarInset + 8.dp)
-                                .clip(RoundedCornerShape(28.dp))
-                                .background(MaterialTheme.colorScheme.surfaceContainer),
-                        )
-                        NavigationBar(
-                            // 留出与圆角底板的内边距，避免首尾选中指示条贴住底板边缘。
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 8.dp),
-                            containerColor = Color.Transparent,
-                            tonalElevation = 0.dp,
-                        ) {
-                            navItems.forEach { item ->
-                                val label = stringResource(item.label)
-                                NavigationBarItem(
-                                    selected = selectedNavKey == item.key,
-                                    onClick = { onSelectNav(item) },
-                                    icon = { Icon(item.icon, contentDescription = label) },
-                                    label = { Text(label) },
-                                )
-                            }
+                                    )
+                                } else {
+                                    NavigationBarItemDefaults.colors()
+                                },
+                            )
                         }
                     }
                 }
