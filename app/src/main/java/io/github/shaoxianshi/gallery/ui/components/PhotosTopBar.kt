@@ -273,6 +273,9 @@ internal fun PhotosTopBar(
         folderExternal -> Icons.Default.Folder
         else -> UiAction.External.icon
     }
+    PreloadPackageIcons(
+        listOf(folderPackage, mapPackage, calendarPackage, externalIconPackage),
+    )
 
     fun targetPhotos(): List<ScannedPhoto> = when (actionContext) {
         ActionContext.GroupSelected -> selectedGroupPhotos

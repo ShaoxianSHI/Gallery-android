@@ -8,7 +8,11 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.produceState
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.ImageBitmap
@@ -23,6 +27,7 @@ import io.github.shaoxianshi.gallery.core.data.events.MovieLinkTarget
 import io.github.shaoxianshi.gallery.core.data.events.MovieLinks
 import io.github.shaoxianshi.gallery.core.data.index.EventEntity
 import io.github.shaoxianshi.gallery.core.data.saf.ScannedPhoto
+import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -130,22 +135,66 @@ internal fun PackageIcon(
     }
 }
 
+private val packageIconCache = ConcurrentHashMap<String, ImageBitmap>()
+private val missingPackageIcons = ConcurrentHashMap.newKeySet<String>()
+
+private suspend fun loadPackageIcon(context: Context, packageName: String): ImageBitmap? {
+    packageIconCache[packageName]?.let { return it }
+    if (missingPackageIcons.contains(packageName)) return null
+    val icon = withContext(Dispatchers.IO) {
+        runCatching {
+            context.packageManager
+                .getApplicationIcon(packageName)
+                .toBitmap(width = 96, height = 96, config = Bitmap.Config.ARGB_8888)
+                .asImageBitmap()
+        }.getOrNull()
+    }
+    if (icon != null) {
+        packageIconCache[packageName] = icon
+    } else {
+        missingPackageIcons.add(packageName)
+    }
+    return icon
+}
+
+/**
+ * 提前解码当前页面可能用到的外部应用图标。
+ *
+ * 顶栏在日历 / 相册 / 地点等视图之间切换时，外部打开按钮会换成不同的应用图标；
+ * 提前缓存后切换时能直接命中缓存，不会先闪回 Material 占位图标。
+ */
 @Composable
-internal fun rememberPackageIcon(packageName: String?): ImageBitmap? {
+internal fun PreloadPackageIcons(packages: Collection<String?>) {
     val context = LocalContext.current
-    val state = produceState<ImageBitmap?>(initialValue = null, packageName) {
-        value = if (packageName.isNullOrBlank()) {
-            null
-        } else {
-            withContext(Dispatchers.IO) {
-                runCatching {
-                    context.packageManager
-                        .getApplicationIcon(packageName)
-                        .toBitmap(width = 96, height = 96, config = Bitmap.Config.ARGB_8888)
-                        .asImageBitmap()
-                }.getOrNull()
+    val keys = packages
+        .filterNotNull()
+        .filter { it.isNotBlank() }
+        .distinct()
+        .sorted()
+    LaunchedEffect(keys) {
+        keys.forEach { packageName ->
+            if (!packageIconCache.containsKey(packageName) && !missingPackageIcons.contains(packageName)) {
+                loadPackageIcon(context, packageName)
             }
         }
     }
-    return state.value
+}
+
+@Composable
+internal fun rememberPackageIcon(packageName: String?): ImageBitmap? {
+    val context = LocalContext.current
+    val key = packageName?.takeIf { it.isNotBlank() }
+    var bitmap by remember(key) {
+        mutableStateOf(key?.let { packageIconCache[it] })
+    }
+    LaunchedEffect(key) {
+        if (key == null) {
+            bitmap = null
+            return@LaunchedEffect
+        }
+        if (bitmap == null) {
+            bitmap = loadPackageIcon(context, key)
+        }
+    }
+    return bitmap
 }

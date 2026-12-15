@@ -31,6 +31,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import io.github.shaoxianshi.gallery.R
 import io.github.shaoxianshi.gallery.core.data.calendar.CalendarLauncher
+import io.github.shaoxianshi.gallery.core.data.places.MapLauncher
 import io.github.shaoxianshi.gallery.core.data.settings.ActionContext
 import io.github.shaoxianshi.gallery.core.data.settings.NavigationConfig
 import io.github.shaoxianshi.gallery.core.data.settings.UiAction
@@ -57,6 +58,9 @@ internal fun CalendarTopBar(
     val calendarPackage = remember(config.calendarApp) {
         CalendarLauncher.packageFor(localContext, config.calendarApp)
     }
+    val folderPackage = remember { resolveFolderPackage(localContext) }
+    val mapPackage = remember { MapLauncher.installedPackage(localContext) }
+    PreloadPackageIcons(listOf(calendarPackage, folderPackage, mapPackage))
     val supported = if (hasSelection) SELECTION_ACTIONS else CALENDAR_ACTIONS
     val outside = config.actions(context).filter { action ->
         action in supported && config.placement(context, action) == "outside"
