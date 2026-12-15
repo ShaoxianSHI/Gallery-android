@@ -390,6 +390,7 @@ fun CalendarScreen(
             when (level) {
                 CalendarLevel.Week -> WeekView(
                     start = weekStartAtPage(page),
+                    isCurrent = page == weekPager.settledPage,
                     byHour = byHour,
                     selectedKeys = selectedKeys,
                     selectionActive = hasSelection,
@@ -557,6 +558,7 @@ private fun MonthView(
 @Composable
 private fun WeekView(
     start: LocalDate,
+    isCurrent: Boolean,
     byHour: Map<Pair<LocalDate, Int>, List<ScannedPhoto>>,
     selectedKeys: Set<String>,
     selectionActive: Boolean,
@@ -574,10 +576,14 @@ private fun WeekView(
             }
         } ?: 8
     }
-    val listState = rememberLazyListState()
+    val listState = rememberLazyListState(initialFirstVisibleItemIndex = firstHour)
 
-    LaunchedEffect(start, firstHour) {
-        listState.scrollToItem(firstHour)
+    // 预加载相邻页面时列表可能还没真正布局，滚动会被忽略；
+    // 等这一页成为当前页后再对齐一次，确保每次都落在有照片的第一个小时。
+    LaunchedEffect(start, firstHour, isCurrent) {
+        if (isCurrent) {
+            listState.scrollToItem(firstHour)
+        }
     }
 
     Column(modifier = modifier.fillMaxWidth()) {
