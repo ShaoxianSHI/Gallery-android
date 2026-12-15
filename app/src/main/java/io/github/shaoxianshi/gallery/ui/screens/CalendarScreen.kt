@@ -8,14 +8,13 @@ import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -26,9 +25,14 @@ import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.ChevronLeft
+import androidx.compose.material.icons.filled.ChevronRight
+import androidx.compose.material.icons.filled.Today
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -41,6 +45,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLocale
 import androidx.compose.ui.res.stringResource
@@ -48,7 +53,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import coil3.ImageLoader
 import io.github.shaoxianshi.gallery.R
 import io.github.shaoxianshi.gallery.core.data.saf.ScannedPhoto
@@ -103,6 +107,11 @@ private data class CalendarAlbumTransfer(
 
 private fun cellKey(date: LocalDate, hour: Int? = null): String {
     return if (hour == null) date.toString() else "$date#$hour"
+}
+
+private fun weekdayLabel(dayOfWeek: DayOfWeek, locale: Locale): String {
+    val short = dayOfWeek.getDisplayName(TextStyle.SHORT, locale)
+    return if (locale.language.startsWith("zh")) short.takeLast(1) else short
 }
 
 @Composable
@@ -302,17 +311,19 @@ fun CalendarScreen(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 16.dp),
+                .padding(horizontal = 8.dp),
+            horizontalArrangement = Arrangement.spacedBy(2.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            TextButton(
+            IconButton(
                 onClick = { previousPeriod() },
-                modifier = Modifier
-                    .width(28.dp)
-                    .height(36.dp),
-                contentPadding = PaddingValues(0.dp),
+                modifier = Modifier.size(44.dp),
             ) {
-                Text("◀", fontSize = 20.sp)
+                Icon(
+                    imageVector = Icons.Default.ChevronLeft,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary,
+                )
             }
             Text(
                 text = when (level) {
@@ -328,95 +339,43 @@ fun CalendarScreen(
                         stringResource(R.string.calendar_month, month.year, month.monthValue)
                 },
                 modifier = Modifier.weight(1f),
-                style = MaterialTheme.typography.titleMedium,
+                style = MaterialTheme.typography.bodyLarge,
+                color = MaterialTheme.colorScheme.onBackground,
+                fontWeight = FontWeight.SemiBold,
                 textAlign = TextAlign.Center,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
-            TextButton(
+            IconButton(
                 onClick = { nextPeriod() },
-                modifier = Modifier
-                    .width(28.dp)
-                    .height(36.dp),
-                contentPadding = PaddingValues(0.dp),
+                modifier = Modifier.size(44.dp),
             ) {
-                Text("▶", fontSize = 20.sp)
+                Icon(
+                    imageVector = Icons.Default.ChevronRight,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary,
+                )
             }
-            Row(
-                modifier = Modifier.padding(start = 12.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically,
+            Spacer(Modifier.width(4.dp))
+            CalendarLevelToggle(
+                level = level,
+                onSelect = { next ->
+                    if (next != level) {
+                        levelName = next.name
+                        clearSelection()
+                    }
+                },
+            )
+            Spacer(Modifier.width(4.dp))
+            IconButton(
+                onClick = ::goToday,
+                modifier = Modifier.size(44.dp),
             ) {
-                TextButton(
-                    onClick = {
-                        if (level != CalendarLevel.Month) {
-                            levelName = CalendarLevel.Month.name
-                            clearSelection()
-                        }
-                    },
-                    modifier = Modifier
-                        .width(32.dp)
-                        .height(36.dp),
-                    contentPadding = PaddingValues(0.dp),
-                ) {
-                    Text(
-                        text = stringResource(R.string.calendar_month_view),
-                        style = MaterialTheme.typography.labelLarge,
-                        fontWeight = if (level == CalendarLevel.Month) {
-                            FontWeight.Bold
-                        } else {
-                            FontWeight.Normal
-                        },
-                        color = if (level == CalendarLevel.Month) {
-                            MaterialTheme.colorScheme.primary
-                        } else {
-                            MaterialTheme.colorScheme.onSurfaceVariant
-                        },
-                    )
-                }
-                TextButton(
-                    onClick = {
-                        if (level != CalendarLevel.Week) {
-                            levelName = CalendarLevel.Week.name
-                            clearSelection()
-                        }
-                    },
-                    modifier = Modifier
-                        .width(32.dp)
-                        .height(36.dp),
-                    contentPadding = PaddingValues(0.dp),
-                ) {
-                    Text(
-                        text = stringResource(R.string.calendar_week_view),
-                        style = MaterialTheme.typography.labelLarge,
-                        fontWeight = if (level == CalendarLevel.Week) {
-                            FontWeight.Bold
-                        } else {
-                            FontWeight.Normal
-                        },
-                        color = if (level == CalendarLevel.Week) {
-                            MaterialTheme.colorScheme.primary
-                        } else {
-                            MaterialTheme.colorScheme.onSurfaceVariant
-                        },
-                    )
-                }
-                Box(
-                    modifier = Modifier
-                        .width(44.dp)
-                        .height(26.dp)
-                        .clip(RoundedCornerShape(8.dp))
-                        .background(
-                            MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f),
-                        )
-                        .clickable(onClick = ::goToday),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Text(
-                        text = stringResource(R.string.calendar_today),
-                        style = MaterialTheme.typography.labelLarge,
-                    )
-                }
+                Icon(
+                    imageVector = Icons.Default.Today,
+                    contentDescription = stringResource(R.string.calendar_today),
+                    tint = MaterialTheme.colorScheme.primary,
+                )
             }
         }
 
@@ -425,7 +384,7 @@ fun CalendarScreen(
             modifier = Modifier
                 .fillMaxWidth()
                 .weight(1f)
-                .padding(horizontal = 16.dp),
+                .padding(horizontal = 20.dp),
         ) { page ->
             // 每个页面自带星期标题和日期格子，翻页时整块内容一起平移。
             when (level) {
@@ -478,6 +437,53 @@ fun CalendarScreen(
 }
 
 @Composable
+private fun CalendarLevelToggle(
+    level: CalendarLevel,
+    onSelect: (CalendarLevel) -> Unit,
+) {
+    val outerShape = RoundedCornerShape(10.dp)
+    Row(
+        modifier = Modifier
+            .clip(outerShape)
+            .background(MaterialTheme.colorScheme.surfaceContainer)
+            .border(1.dp, MaterialTheme.colorScheme.outlineVariant, outerShape)
+            .padding(2.dp),
+        horizontalArrangement = Arrangement.spacedBy(2.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        CalendarLevel.entries.forEach { entry ->
+            val selected = level == entry
+            Box(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(8.dp))
+                    .background(
+                        if (selected) MaterialTheme.colorScheme.primary else Color.Transparent,
+                    )
+                    .clickable { onSelect(entry) }
+                    .padding(horizontal = 10.dp, vertical = 6.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    text = stringResource(
+                        if (entry == CalendarLevel.Month) {
+                            R.string.calendar_month_view
+                        } else {
+                            R.string.calendar_week_view
+                        },
+                    ),
+                    style = MaterialTheme.typography.labelLarge,
+                    color = if (selected) {
+                        MaterialTheme.colorScheme.onPrimary
+                    } else {
+                        MaterialTheme.colorScheme.onSurfaceVariant
+                    },
+                )
+            }
+        }
+    }
+}
+
+@Composable
 private fun MonthView(
     month: YearMonth,
     today: LocalDate,
@@ -497,23 +503,29 @@ private fun MonthView(
         modifier = Modifier
             .fillMaxSize()
             .verticalScroll(rememberScrollState()),
-        verticalArrangement = Arrangement.spacedBy(2.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
-        Row(modifier = Modifier.fillMaxWidth()) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
             for (day in 0..6) {
                 Text(
-                    text = LocalDate.of(2024, 1, 7 + day)
-                        .dayOfWeek
-                        .getDisplayName(TextStyle.SHORT, locale),
+                    text = weekdayLabel(
+                        LocalDate.of(2024, 1, 7 + day).dayOfWeek,
+                        locale,
+                    ),
                     modifier = Modifier.weight(1f),
-                    style = MaterialTheme.typography.labelSmall,
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    textAlign = TextAlign.Center,
                 )
             }
         }
         for (row in 0 until rows) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(2.dp),
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
             ) {
                 for (column in 0..6) {
                     val dayNumber = row * 7 + column - leading + 1
@@ -534,7 +546,7 @@ private fun MonthView(
                             modifier = Modifier.weight(1f),
                         )
                     } else {
-                        Box(modifier = Modifier.weight(1f))
+                        Spacer(modifier = Modifier.weight(1f))
                     }
                 }
             }
@@ -578,27 +590,32 @@ private fun WeekView(
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
                     Text(
-                        text = date.dayOfWeek.getDisplayName(TextStyle.SHORT, locale),
-                        style = MaterialTheme.typography.labelSmall,
-                        color = if (date == today) {
-                            MaterialTheme.colorScheme.primary
-                        } else {
-                            MaterialTheme.colorScheme.onSurface
-                        },
-                    )
-                    Text(
-                        text = "${date.monthValue}/${date.dayOfMonth}",
-                        style = MaterialTheme.typography.bodySmall,
+                        text = weekdayLabel(date.dayOfWeek, locale),
+                        style = MaterialTheme.typography.labelMedium,
                         color = if (date == today) {
                             MaterialTheme.colorScheme.primary
                         } else {
                             MaterialTheme.colorScheme.onSurfaceVariant
                         },
                     )
+                    Text(
+                        text = date.dayOfMonth.toString(),
+                        style = MaterialTheme.typography.bodyMedium.copy(
+                            fontFeatureSettings = "tnum",
+                            fontWeight = if (date == today) FontWeight.Bold else FontWeight.Medium,
+                        ),
+                        color = if (date == today) {
+                            MaterialTheme.colorScheme.primary
+                        } else {
+                            MaterialTheme.colorScheme.onSurface
+                        },
+                        maxLines = 1,
+                        softWrap = false,
+                    )
                 }
             }
         }
-        Spacer(Modifier.height(4.dp))
+        Spacer(Modifier.height(6.dp))
         LazyColumn(state = listState, modifier = Modifier.fillMaxSize()) {
             items(24) { hour ->
                 Row(modifier = Modifier.fillMaxWidth()) {
@@ -606,7 +623,7 @@ private fun WeekView(
                         text = String.format(Locale.US, "%02d:00", hour),
                         modifier = Modifier
                             .width(44.dp)
-                            .padding(top = 3.dp, end = 4.dp),
+                            .padding(top = 4.dp, end = 4.dp),
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -615,18 +632,22 @@ private fun WeekView(
                         val photos = byHour[date to hour].orEmpty()
                         val key = cellKey(date, hour)
                         val selected = key in selectedKeys
-                        val shape = RoundedCornerShape(5.dp)
+                        val shape = RoundedCornerShape(8.dp)
                         Box(
                             modifier = Modifier
                                 .weight(1f)
-                                .height(44.dp)
-                                .padding(1.dp)
+                                .height(46.dp)
+                                .padding(1.5.dp)
                                 .clip(shape)
                                 .background(
                                     if (date == today) {
-                                        MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.35f)
+                                        lerp(
+                                            MaterialTheme.colorScheme.surfaceContainer,
+                                            MaterialTheme.colorScheme.primary,
+                                            0.10f,
+                                        )
                                     } else {
-                                        MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f)
+                                        MaterialTheme.colorScheme.surfaceContainer
                                     },
                                 )
                                 .combinedClickable(
@@ -694,61 +715,104 @@ private fun DayCell(
     imageLoader: ImageLoader,
     modifier: Modifier = Modifier,
 ) {
-    val shape = RoundedCornerShape(6.dp)
+    val shape = RoundedCornerShape(10.dp)
+    val hasPhotos = photos.isNotEmpty()
+    val cover = photos.firstOrNull()
+    val primary = MaterialTheme.colorScheme.primary
+    val dayColor = when {
+        cover != null -> Color.White
+        selected -> MaterialTheme.colorScheme.onPrimary
+        isToday -> primary
+        hasPhotos -> MaterialTheme.colorScheme.onSurface
+        else -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.55f)
+    }
     Box(
         modifier = modifier
-            .aspectRatio(1f)
+            .height(56.dp)
             .clip(shape)
             .background(
-                if (isToday) MaterialTheme.colorScheme.primaryContainer
-                else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
+                if (selected) {
+                    primary
+                } else {
+                    MaterialTheme.colorScheme.surfaceContainer
+                },
+            )
+            .then(
+                if (isToday && !selected) {
+                    Modifier.border(1.dp, primary, shape)
+                } else {
+                    Modifier
+                },
             )
             .combinedClickable(
-                enabled = photos.isNotEmpty(),
+                enabled = hasPhotos,
                 onClick = onClick,
                 onLongClick = onLongClick,
             ),
     ) {
-        if (photos.isNotEmpty()) {
+        if (cover != null) {
             CachedPhotoImage(
-                photo = photos.first(),
+                photo = cover,
                 imageLoader = imageLoader,
                 modifier = Modifier.fillMaxSize(),
             )
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .background(Color.Black.copy(alpha = 0.35f)),
-            )
+            if (selected) {
+                Box(
+                    modifier = Modifier
+                        .matchParentSize()
+                        .background(primary.copy(alpha = 0.16f)),
+                )
+            }
         }
         Text(
             text = date.dayOfMonth.toString(),
             modifier = Modifier
                 .align(Alignment.TopStart)
-                .padding(4.dp),
-            style = MaterialTheme.typography.labelSmall,
-            fontWeight = if (isToday) FontWeight.Bold else FontWeight.Normal,
-            color = if (photos.isNotEmpty()) {
-                Color.White
-            } else {
-                MaterialTheme.colorScheme.onSurfaceVariant
-            },
+                .padding(4.dp)
+                .then(
+                    if (cover != null) {
+                        Modifier
+                            .clip(RoundedCornerShape(5.dp))
+                            .background(
+                                if (selected) {
+                                    primary
+                                } else {
+                                    Color.Black.copy(alpha = 0.52f)
+                                },
+                            )
+                            .padding(horizontal = 4.dp, vertical = 1.dp)
+                    } else {
+                        Modifier.padding(2.dp)
+                    },
+                ),
+            style = MaterialTheme.typography.bodyMedium.copy(
+                fontFeatureSettings = "tnum",
+                fontWeight = if (selected || isToday) FontWeight.Bold else FontWeight.Medium,
+            ),
+            color = dayColor,
+            maxLines = 1,
         )
-        if (photos.isNotEmpty()) {
+        if (photos.size > 1) {
             Text(
-                text = photos.size.toString(),
+                text = if (photos.size > 99) "99+" else photos.size.toString(),
                 modifier = Modifier
                     .align(Alignment.BottomEnd)
-                    .padding(4.dp),
-                style = MaterialTheme.typography.labelSmall,
+                    .padding(4.dp)
+                    .clip(RoundedCornerShape(4.dp))
+                    .background(
+                        if (selected) primary else Color.Black.copy(alpha = 0.55f),
+                    )
+                    .padding(horizontal = 4.dp, vertical = 1.dp),
                 color = Color.White,
+                style = MaterialTheme.typography.labelSmall,
+                maxLines = 1,
             )
         }
-        if (selected) {
+        if (selected && cover != null) {
             Box(
                 modifier = Modifier
                     .matchParentSize()
-                    .border(2.dp, MaterialTheme.colorScheme.primary, shape),
+                    .border(2.5.dp, primary, shape),
             )
         }
     }
