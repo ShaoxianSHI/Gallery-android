@@ -293,6 +293,8 @@ private fun GalleryAppContent(
         )
         navConfig = loadedNav
         navConfigLoaded = true
+        // 库 URI 与库级配置都已就绪，允许后续的用户修改落盘。
+        settingsStartupLoaded = true
         // 首次进入按底栏第一项落位，不要再停在“全部”这种可能不在底栏的模式上。
         if (!startupNavApplied) {
             applyFirstNavigation(loadedNav)
@@ -480,8 +482,11 @@ private fun GalleryAppContent(
     LaunchedEffect(navConfig, navConfigLoaded, libraryUri, settingsStartupLoaded) {
         if (!navConfigLoaded || !settingsStartupLoaded) return@LaunchedEffect
         delay(250)
-        if (libraryUri.isNotBlank()) {
-            AppSettings.saveLibraryNavigation(context, libraryUri, navConfig)
+        // 启动时 libraryUri 组合状态可能比 settingsStartupLoaded 晚一帧更新，
+        // 这里直接取 ViewModel 的同步值，避免把库级配置写到应用级。
+        val currentUri = vm.libraryUri.value
+        if (currentUri.isNotBlank()) {
+            AppSettings.saveLibraryNavigation(context, currentUri, navConfig)
         } else {
             AppSettings.saveNavigation(context, navConfig)
         }
