@@ -73,4 +73,32 @@ class MosaicLayoutTest {
         assertEquals(MOSAIC_SPAN_COUNT, spans.sum())
         assertTrue(spans.all { it > 0 })
     }
+
+    @Test
+    fun scrollTargetSkipsSpacerAndMapsProgress() {
+        val layout = MosaicLayout(
+            items = listOf(
+                MosaicLayoutItem(entry = null, key = "h", span = 100, heightPx = 50f, trailingGapPx = 0f, yPx = 10f),
+                MosaicLayoutItem(entry = null, key = "a", span = 100, heightPx = 100f, trailingGapPx = 0f, yPx = 70f),
+                MosaicLayoutItem(
+                    entry = null,
+                    key = "sp",
+                    span = 100,
+                    heightPx = 100f,
+                    trailingGapPx = 0f,
+                    spacer = true,
+                    yPx = 70f,
+                ),
+                MosaicLayoutItem(entry = null, key = "b", span = 100, heightPx = 100f, trailingGapPx = 0f, yPx = 180f),
+            ),
+            positions = emptyMap(),
+            contentHeightPx = 290f,
+        )
+        // 视口 120，maxScroll 170。
+        assertEquals(0 to 0, mosaicScrollTarget(layout, 0f, 120f))
+        // 0.5 * 170 = 85：标题已滚走，第一个可见条目是 a，偏移 85 - 70 = 15。
+        assertEquals(1 to 15, mosaicScrollTarget(layout, 0.5f, 120f))
+        // 进度 1 时滚动 170，落在 gap 中，吸附到下一行的 b。
+        assertEquals(3 to 0, mosaicScrollTarget(layout, 1f, 120f))
+    }
 }

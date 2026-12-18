@@ -85,6 +85,8 @@ import io.github.shaoxianshi.gallery.ui.grid.buildMosaicLayout
 import io.github.shaoxianshi.gallery.ui.grid.gridIsHeaderKey
 import io.github.shaoxianshi.gallery.ui.grid.gridPhotoCell
 import io.github.shaoxianshi.gallery.ui.grid.mosaicScrollProgress
+import io.github.shaoxianshi.gallery.ui.grid.mosaicScrollTarget
+import io.github.shaoxianshi.gallery.ui.grid.uniformGridScrollTarget
 import io.github.shaoxianshi.gallery.ui.grid.rememberMosaicFlightController
 import io.github.shaoxianshi.gallery.ui.grid.rememberGridPinchGesture
 import io.github.shaoxianshi.gallery.ui.grid.ScrubberLabel
@@ -676,7 +678,9 @@ internal fun PhotosScreen(
                 missing.forEach { inProgress += it }
                 try {
                     // 小批次 + 独立的低优先级信号量：可见格子不会被预取挤在后面。
-                    missing.chunked(6).forEach { chunk ->
+                    // 批大小与预取并发一致（2 路）：窗口一变最多只浪费这一小批，
+                    // 不会让已经划走的旧范围长时间占住预取队列。
+                    missing.chunked(2).forEach { chunk ->
                         // 批次跑到一半时视野可能已经换了：若 wanted 已指向新窗口，
                         // 剩下的旧范围就不再解码，让当前可见的内容先拿到线程。
                         if (!isStillCurrent(wanted.value, window)) return@collect
@@ -958,6 +962,20 @@ internal fun PhotosScreen(
                         state = groupGridState,
                         progressProvider = { groupGridMetrics().first },
                         contentHeightProvider = { groupGridMetrics().second },
+                        scrollTargetProvider = { progress ->
+                            val info = groupGridState.layoutInfo
+                            val cardHeight = info.visibleItemsInfo.firstOrNull()
+                                ?.size?.height?.toFloat() ?: 0f
+                            uniformGridScrollTarget(
+                                progress = progress,
+                                itemCount = info.totalItemsCount,
+                                columns = groupColumns,
+                                itemHeight = cardHeight,
+                                spacing = groupSpacingPx,
+                                padding = groupPaddingPx,
+                                viewportHeight = info.viewportSize.height.toFloat(),
+                            )
+                        },
                         modifier = Modifier
                             .align(Alignment.CenterEnd)
                             .fillMaxHeight()
@@ -1267,6 +1285,18 @@ internal fun PhotosScreen(
                                     mosaicFlight.currentContentHeight(mosaicColumns)
                                 mosaicActive && layout != null -> layout.contentHeightPx
                                 else -> gridFlight.currentContentHeight(gridColumns)
+                            }
+                        },
+                        scrollTargetProvider = { progress ->
+                            val layout = mosaicLayout
+                            val info = gridState.layoutInfo
+                            when {
+                                mosaicActive && layout != null -> mosaicScrollTarget(
+                                    layout = layout,
+                                    progress = progress,
+                                    viewportHeight = info.viewportSize.height.toFloat(),
+                                )
+                                else -> gridFlight.scrollTarget(gridColumns, progress)
                             }
                         },
                         modifier = Modifier

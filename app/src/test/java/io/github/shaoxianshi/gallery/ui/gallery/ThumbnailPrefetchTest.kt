@@ -5,7 +5,7 @@ import org.junit.Test
 
 class ThumbnailPrefetchTest {
     @Test
-    fun windowIsBoundedAndNearestFirst() {
+    fun windowIsBoundedAndNearestFirstAndSkipsVisible() {
         val targets = prefetchTargets(
             window = PrefetchWindow(first = 50, last = 54, ahead = 4),
             itemCount = 100,
@@ -13,8 +13,9 @@ class ThumbnailPrefetchTest {
             inProgress = emptySet(),
             limit = 10,
         )
-        // 范围 46..58，距离 50 最近的先取：50,49,51,48,52,47,53,46,54,55
-        assertEquals(listOf(50, 49, 51, 48, 52, 47, 53, 46, 54, 55), targets)
+        // 范围 46..58，可见的 50..54 由格子自己加载；其余按距可见范围由近到远：
+        // 距离 1 的 49/55，距离 2 的 48/56，依此类推。
+        assertEquals(listOf(49, 55, 48, 56, 47, 57, 46, 58), targets)
     }
 
     @Test
@@ -25,7 +26,8 @@ class ThumbnailPrefetchTest {
             done = setOf(10, 12),
             inProgress = setOf(9),
         )
-        assertEquals(listOf(11, 8, 13), targets)
+        // 可见 10..11 不取，12 已完成，9 在途，只剩 8 与 13。
+        assertEquals(listOf(8, 13), targets)
     }
 
     @Test
@@ -35,8 +37,16 @@ class ThumbnailPrefetchTest {
             prefetchTargets(PrefetchWindow(0, 0, 4), 0, emptySet(), emptySet()),
         )
         assertEquals(
-            listOf(0, 1, 2),
-            prefetchTargets(PrefetchWindow(0, 1, 4), 3, emptySet(), emptySet()),
+            listOf(1, 2),
+            prefetchTargets(PrefetchWindow(0, 0, 4), 3, emptySet(), emptySet()),
+        )
+    }
+
+    @Test
+    fun limitKeepsNearestTargetsOnly() {
+        assertEquals(
+            listOf(9, 11),
+            prefetchTargets(PrefetchWindow(10, 10, 4), 100, emptySet(), emptySet(), limit = 2),
         )
     }
 }

@@ -7,14 +7,16 @@ import android.graphics.ImageDecoder
 import android.media.MediaMetadataRetriever
 import android.os.Build
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Deferred
-import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.async
 import kotlinx.coroutines.withContext
 import java.io.File
+import java.io.IOException
+import java.nio.file.AtomicMoveNotSupportedException
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption
 import java.security.MessageDigest
 import java.util.concurrent.ConcurrentHashMap
 import kotlin.math.max
@@ -36,7 +38,6 @@ object ThumbnailStore {
     private val semaphore = Semaphore(6)
     /** 预取单独限流：可见格子的 ensure 不与预取争抢名额。 */
     private val prefetchSemaphore = Semaphore(2)
-    private val ioScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     /**
      * 网格每进一格都会在组合阶段查询缩略图文件。文件名的摘要和十六进制编码
@@ -44,11 +45,6 @@ object ThumbnailStore {
      * 组合阶段只剩一次 stat，滚动时主线程几乎零成本。
      */
     private val names = ConcurrentHashMap<String, String>()
-
-    /** 正在生成的任务：同一张照片在多个分组/预取里同时出现时只解码一次。 */
-    private val inFlight = ConcurrentHashMap<String, Deferred<File?>>()
-    /** 仍为低优先级、可能在信号量上排队的 key；可见请求遇到时改走可见信号量。 */
-    private val pendingLowPriority: MutableSet<String> = ConcurrentHashMap.newKeySet()
 
     /**
      * 按格子像素选缩略图边长。源图略大于显示尺寸最划算：
@@ -118,6 +114,14 @@ object ThumbnailStore {
             }
     }
 
+    /**
+     * 在调用方协程里生成缩略图，不再起独立于调用方的后台任务。
+     *
+     * 快速拖动滚动条时，中间划过的格子会立刻离开组合，其 LaunchedEffect 被取消；
+     * 解码必须跟着取消，否则成百上千个已经不可见的解码任务会排在信号量上，
+     * 把真正停在底部的可见格子堵住。并发写同一目标用各自的临时文件 + 原子替换，
+     * 可见请求与预取即使同时解码同一张图也不会互相删掉对方的文件。
+     */
     suspend fun ensure(
         context: Context,
         photo: ScannedPhoto,
@@ -126,33 +130,7 @@ object ThumbnailStore {
     ): File? {
         val target = fileFor(context, photo, maxEdge)
         if (target.isFile && target.length() > 0L) return target
-        val key = target.path
-        if (!lowPriority) {
-            // 可见请求：若同一文件的预取还在低优先级队列里排队，不能等它。
-            // 直接用可见信号量再解码一次；写入是 temp + rename，两份结果一致。
-            val pending = inFlight[key]
-            if (pending != null && pendingLowPriority.contains(key)) {
-                return createFile(context, photo, maxEdge, target, lowPriority = false)
-            }
-            pending?.let { return it.await() }
-        } else {
-            inFlight[key]?.let { return it.await() }
-        }
-        val job = ioScope.async {
-            createFile(context, photo, maxEdge, target, lowPriority)
-        }
-        val existing = inFlight.putIfAbsent(key, job)
-        if (existing != null) {
-            job.cancel()
-            return existing.await()
-        }
-        if (lowPriority) pendingLowPriority += key
-        return try {
-            job.await()
-        } finally {
-            inFlight.remove(key, job)
-            pendingLowPriority -= key
-        }
+        return createFile(context, photo, maxEdge, target, lowPriority)
     }
 
     private suspend fun createFile(
@@ -165,29 +143,62 @@ object ThumbnailStore {
         if (target.isFile && target.length() > 0L) return@withContext target
         val gate = if (lowPriority) prefetchSemaphore else semaphore
         gate.withPermit {
-            // 已拿到许可，不再处于“排队”状态，可见请求可以安全复用这个任务。
-            if (lowPriority) pendingLowPriority -= target.path
             if (target.isFile && target.length() > 0L) return@withPermit target
+            currentCoroutineContext().ensureActive()
             val bitmap = runCatching { decode(context, photo, maxEdge) }.getOrNull()
                 ?: return@withPermit null
             try {
+                currentCoroutineContext().ensureActive()
                 val scaled = scaleDown(bitmap, maxEdge)
-                target.parentFile?.mkdirs()
-                val temp = File(target.parentFile, "${target.name}.tmp")
-                temp.outputStream().use { out ->
-                    scaled.compress(Bitmap.CompressFormat.JPEG, 86, out)
+                try {
+                    val dir = target.parentFile ?: return@withPermit null
+                    dir.mkdirs()
+                    val temp = try {
+                        File.createTempFile("${target.name}.", ".tmp", dir)
+                    } catch (_: IOException) {
+                        return@withPermit null
+                    }
+                    try {
+                        val written = temp.outputStream().use { out ->
+                            scaled.compress(Bitmap.CompressFormat.JPEG, 86, out)
+                        }
+                        if (!written) return@withPermit null
+                        currentCoroutineContext().ensureActive()
+                        if (temp.length() <= 0L) return@withPermit null
+                        try {
+                            replaceFile(temp, target)
+                        } catch (_: IOException) {
+                            return@withPermit null
+                        }
+                        target.takeIf { it.isFile && it.length() > 0L }
+                    } finally {
+                        if (temp.exists()) temp.delete()
+                    }
+                } finally {
+                    if (scaled !== bitmap) scaled.recycle()
                 }
-                if (scaled !== bitmap) scaled.recycle()
-                if (temp.length() <= 0L) {
-                    temp.delete()
-                    return@withPermit null
-                }
-                if (target.exists()) target.delete()
-                temp.renameTo(target)
-                target.takeIf { it.isFile && it.length() > 0L }
             } finally {
                 bitmap.recycle()
             }
+        }
+    }
+
+    /** 同一目录内的 rename 是原子的；避免先删目标再改名留下“文件不存在”的空窗。 */
+    private fun replaceFile(source: File, target: File) {
+        val src = source.toPath()
+        val dst = target.toPath()
+        try {
+            Files.move(
+                src,
+                dst,
+                StandardCopyOption.ATOMIC_MOVE,
+                StandardCopyOption.REPLACE_EXISTING,
+            )
+        } catch (_: AtomicMoveNotSupportedException) {
+            Files.move(src, dst, StandardCopyOption.REPLACE_EXISTING)
+        } catch (_: IOException) {
+            // 某些文件系统不支持对已存在目标做原子替换，退回普通替换（同目录仍尽力保持完整）。
+            Files.move(src, dst, StandardCopyOption.REPLACE_EXISTING)
         }
     }
 

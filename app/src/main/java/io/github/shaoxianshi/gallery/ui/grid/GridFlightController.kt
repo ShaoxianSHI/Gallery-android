@@ -55,6 +55,10 @@ class GridFlightController(
     private val spacingPx = with(density) { 4.dp.toPx() }
     private val paddingPx = with(density) { 12.dp.toPx() }
     private val fallbackHeaderPx = with(density) { 36.dp.toPx() }
+    /** 条目里有没有分区标题；避免每次求布局时都扫一遍整个库。 */
+    private val hasHeaders = model.entries.any { it.photo == null }
+    /** 首次量到真实标题高度后记住，标题滚出视野时不要退回可能不同的估算值。 */
+    private var measuredHeaderPx: Float? = null
 
     private data class LayoutKey(
         val columns: Int,
@@ -84,10 +88,16 @@ class GridFlightController(
             ?.size?.width?.toFloat()
             ?.takeIf { it > 0f }
             ?: gridPhotoCell(viewportWidth, columns, spacingPx, paddingPx)
-        val header = info.visibleItemsInfo
+        val visibleHeader = info.visibleItemsInfo
             .firstOrNull { gridIsHeaderKey(it.key) }
             ?.size?.height?.toFloat()
-            ?: if (model.entries.any { it.photo == null }) fallbackHeaderPx else 0f
+            ?.takeIf { it > 0f }
+        if (visibleHeader != null) measuredHeaderPx = visibleHeader
+        val header = when {
+            !hasHeaders -> 0f
+            visibleHeader != null -> visibleHeader
+            else -> measuredHeaderPx ?: fallbackHeaderPx
+        }
         val key = LayoutKey(
             columns = columns,
             cell = cell.roundToInt(),
@@ -263,11 +273,23 @@ class GridFlightController(
         }
         val info = gridState.layoutInfo
         if (info.visibleItemsInfo.isEmpty()) return 0f
-        return snapshot(
+        // 非过渡期每帧只要进度：直接换算首个可见项，不构造全部可见项映射。
+        val layout = layoutFor(
             columns = columns,
             viewportWidth = info.viewportSize.width,
-            viewportHeight = info.viewportSize.height,
-        ).fraction
+        )
+        val item = info.visibleItemsInfo.firstOrNull { layout.positions.containsKey(it.key) }
+            ?: return 0f
+        val position = layout.positions[item.key] ?: return 0f
+        val originY = item.offset.y.toFloat() - position.y
+        val viewport = info.viewportSize.height.toFloat().coerceAtLeast(1f)
+        val maxScroll = (layout.contentHeight - viewport).coerceAtLeast(0f)
+        val scroll = (-paddingPx - originY).coerceAtLeast(0f)
+        return if (maxScroll > 0f) {
+            (scroll / maxScroll).coerceIn(0f, 1f)
+        } else {
+            0f
+        }
     }
 
     fun currentContentHeight(columns: Int): Float {
@@ -283,6 +305,23 @@ class GridFlightController(
             columns = columns,
             viewportWidth = info.viewportSize.width,
         ).contentHeight
+    }
+
+    /** 把滚动条进度换算成目标条目，供拖动时直接定位而不是逐行量过去。 */
+    fun scrollTarget(columns: Int, progress: Float): Pair<Int, Int>? {
+        val info = gridState.layoutInfo
+        if (info.visibleItemsInfo.isEmpty()) return null
+        val layout = layoutFor(
+            columns = columns,
+            viewportWidth = info.viewportSize.width,
+        )
+        return gridScrollTarget(
+            entries = model.entries,
+            positions = layout.positions,
+            contentHeight = layout.contentHeight,
+            viewportHeight = info.viewportSize.height.toFloat(),
+            progress = progress,
+        )
     }
 }
 

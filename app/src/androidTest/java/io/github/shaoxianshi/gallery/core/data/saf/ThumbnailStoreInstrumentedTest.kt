@@ -1,6 +1,7 @@
 package io.github.shaoxianshi.gallery.core.data.saf
 
 import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.net.Uri
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -55,5 +56,24 @@ class ThumbnailStoreInstrumentedTest {
         queued.awaitAll()
         prefetchOfShared.await()
         Unit
+    }
+
+    @Test
+    fun concurrentWritersForSamePhotoKeepValidFile(): Unit = runBlocking {
+        val context = ApplicationProvider.getApplicationContext<android.content.Context>()
+        val shared = sampleJpeg("shared_concurrent.jpg")
+        val photo = photo(shared)
+        val results = withTimeout(10_000) {
+            (1..16).map { i ->
+                async {
+                    ThumbnailStore.ensure(context, photo, 256, lowPriority = i % 2 == 0)
+                }
+            }.awaitAll()
+        }
+        val target = results.firstNotNullOf { it }
+        assertTrue(target.isFile && target.length() > 0L)
+        val options = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeFile(target.path, options)
+        assertTrue(options.outWidth > 0 && options.outHeight > 0)
     }
 }

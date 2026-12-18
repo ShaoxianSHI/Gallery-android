@@ -23,6 +23,8 @@ internal data class MosaicLayoutItem(
     val heightPx: Float,
     val trailingGapPx: Float,
     val spacer: Boolean = false,
+    /** 条目在内容坐标里的顶边（含内容内边距），用于滚动条按像素反查条目。 */
+    val yPx: Float = 0f,
 )
 
 internal data class MosaicLayout(
@@ -109,6 +111,7 @@ internal fun buildMosaicLayout(
                 span = spans[i],
                 heightPx = row.tileHeightPx,
                 trailingGapPx = gap,
+                yPx = y,
             )
             positions[cell.entry.key] = GridRect(
                 x = x,
@@ -126,6 +129,7 @@ internal fun buildMosaicLayout(
                 heightPx = row.tileHeightPx,
                 trailingGapPx = 0f,
                 spacer = true,
+                yPx = y,
             )
         }
         y += row.tileHeightPx + spacingPx
@@ -153,6 +157,7 @@ internal fun buildMosaicLayout(
                 span = spanCount,
                 heightPx = headerHeightPx,
                 trailingGapPx = 0f,
+                yPx = y,
             )
             positions[entry.key] = GridRect(paddingPx, y, contentWidthPx, headerHeightPx)
             y += headerHeightPx + spacingPx
@@ -292,4 +297,33 @@ internal fun mosaicScrollProgress(
     val scroll = (position.y - item.offset.y - paddingPx).coerceAtLeast(0f)
     val maxScroll = (layout.contentHeightPx - info.viewportSize.height).coerceAtLeast(0f)
     return if (maxScroll > 0f) (scroll / maxScroll).coerceIn(0f, 1f) else 0f
+}
+
+/**
+ * 把滚动条进度换算成 LazyGrid 的 (itemIndex, scrollOffset)。
+ *
+ * 拖动条不能连续 dispatchRawDelta 跨大段距离：LazyGrid 会从当前首项逐行量到目标，
+ * 把中间几千张照片全部组合/测量一遍，主线程一次卡几百毫秒。直接定位到目标条目即可。
+ */
+internal fun mosaicScrollTarget(
+    layout: MosaicLayout,
+    progress: Float,
+    viewportHeight: Float,
+): Pair<Int, Int>? {
+    if (layout.items.isEmpty() || viewportHeight <= 0f) return null
+    val maxScroll = (layout.contentHeightPx - viewportHeight).coerceAtLeast(0f)
+    if (maxScroll <= 0f) return 0 to 0
+    val scrollPx = progress.coerceIn(0f, 1f) * maxScroll
+    var lo = 0
+    var hi = layout.items.size
+    while (lo < hi) {
+        val mid = (lo + hi) ushr 1
+        val item = layout.items[mid]
+        if (item.yPx + item.heightPx > scrollPx) hi = mid else lo = mid + 1
+    }
+    val index = if (lo < layout.items.size) lo else layout.items.lastIndex
+    val item = layout.items[index]
+    val maxOffset = (item.heightPx.roundToInt() - 1).coerceAtLeast(0)
+    val offset = (scrollPx - item.yPx).coerceAtLeast(0f).roundToInt().coerceAtMost(maxOffset)
+    return index to offset
 }
