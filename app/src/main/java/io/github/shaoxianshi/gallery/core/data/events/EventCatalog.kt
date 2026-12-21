@@ -2,6 +2,7 @@ package io.github.shaoxianshi.gallery.core.data.events
 
 import androidx.annotation.StringRes
 import io.github.shaoxianshi.gallery.R
+import io.github.shaoxianshi.gallery.core.collation.PinyinKey
 import io.github.shaoxianshi.gallery.core.data.index.EventEntity
 import io.github.shaoxianshi.gallery.core.data.saf.ScannedPhoto
 import io.github.shaoxianshi.gallery.core.data.saf.localDate
@@ -192,6 +193,24 @@ fun prefillEventDraft(
         endedOn = days.lastOrNull()?.toString().orEmpty(),
         fields = fields,
     )
+}
+
+/**
+ * 事件选择列表统一按事件时间从新到旧：优先开始日期，缺失时退回结束日期；
+ * 无日期的事件排在最后，同一天先按创建顺序、再按名称拼音兜底。
+ */
+fun eventsNewestFirst(events: List<EventEntity>): List<EventEntity> {
+    fun dateKey(event: EventEntity): String =
+        event.startedOn?.trim().orEmpty().ifBlank { event.endedOn?.trim().orEmpty() }
+    return events
+        .map { it to dateKey(it) }
+        .sortedWith(
+            compareByDescending<Pair<EventEntity, String>> { it.second.isNotEmpty() }
+                .thenByDescending { it.second }
+                .thenByDescending { it.first.desktopId ?: it.first.id }
+                .thenBy { PinyinKey.of(it.first.name) },
+        )
+        .map { it.first }
 }
 
 private fun commonPlace(photos: List<ScannedPhoto>): String {

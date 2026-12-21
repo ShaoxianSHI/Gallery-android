@@ -37,6 +37,7 @@ import androidx.compose.ui.unit.dp
 import io.github.shaoxianshi.gallery.R
 import io.github.shaoxianshi.gallery.core.data.events.EventDraft
 import io.github.shaoxianshi.gallery.core.data.events.EventKind
+import io.github.shaoxianshi.gallery.core.data.events.eventsNewestFirst
 import io.github.shaoxianshi.gallery.core.data.events.prefillEventDraft
 import io.github.shaoxianshi.gallery.core.data.index.EventEntity
 import io.github.shaoxianshi.gallery.core.data.saf.ScannedPhoto
@@ -147,8 +148,9 @@ internal fun LeaveEventsDialog(
     onRemove: (List<EventEntity>) -> Unit,
     onDismiss: () -> Unit,
 ) {
+    val orderedEvents = remember(events) { eventsNewestFirst(events) }
     var selectedIds by remember { mutableStateOf<Set<Long>>(emptySet()) }
-    val selected = events.filter { it.id in selectedIds }
+    val selected = orderedEvents.filter { it.id in selectedIds }
     GalleryAlertDialog(
         onDismissRequest = onDismiss,
         title = stringResource(R.string.event_leave),
@@ -176,13 +178,13 @@ internal fun LeaveEventsDialog(
                 .heightIn(max = 420.dp)
                 .verticalScroll(rememberScrollState()),
         ) {
-            if (events.isEmpty()) {
+            if (orderedEvents.isEmpty()) {
                 Text(
                     text = stringResource(R.string.event_none),
                     modifier = Modifier.padding(8.dp),
                 )
             }
-            events.forEach { event ->
+            orderedEvents.forEach { event ->
                 EventRow(
                     event = event,
                     checked = event.id in selectedIds,
@@ -220,9 +222,10 @@ private fun EventPickerDialog(
     onConfirm: ((List<EventEntity>) -> Unit)? = null,
     onNewEvent: ((EventKind) -> Unit)? = null,
 ) {
+    val orderedEvents = remember(events) { eventsNewestFirst(events) }
     var selectedKind by remember { mutableStateOf<EventKind?>(null) }
     var selectedIds by remember { mutableStateOf<Set<Long>>(emptySet()) }
-    val selectedEvents = events.filter { it.id in selectedIds }
+    val selectedEvents = orderedEvents.filter { it.id in selectedIds }
 
     GalleryAlertDialog(
         onDismissRequest = onDismiss,
@@ -283,7 +286,7 @@ private fun EventPickerDialog(
                     modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
                 )
                 EventKind.entries.forEach { entry ->
-                    val count = events.count { EventKind.fromId(it.kind) == entry }
+                    val count = orderedEvents.count { EventKind.fromId(it.kind) == entry }
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -318,7 +321,7 @@ private fun EventPickerDialog(
                     }
                 }
             } else {
-                val filtered = events.filter { EventKind.fromId(it.kind) == kind }
+                val filtered = orderedEvents.filter { EventKind.fromId(it.kind) == kind }
                 if (filtered.isEmpty()) {
                     Text(
                         text = stringResource(R.string.event_none),
